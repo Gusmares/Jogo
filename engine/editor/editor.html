@@ -11,55 +11,72 @@
 <!-- NEON ENGINE: carrega o MESMO mundo do jogo (todos os scripts do index.html, menos o laço do jogo) e põe as ferramentas por cima. Código em editor/. -->
 <div id="edApp">
   <header id="edTop">
-    <div class="ed-brand"><b>NEON</b> ENGINE <button id="edProject" class="ed-project" title="Projeto aberto — clique para trocar"><span id="edProjName">Projeto</span><small id="edMapName">maps/world.json</small></button><i id="edDirty" title="Alterações não salvas"></i></div>
-    <div class="ed-group" role="toolbar" aria-label="Ferramentas">
-      <button data-tool="select" title="Selecionar (Q)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg></button>
-      <button data-tool="translate" title="Mover (W)"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg></button>
-      <button data-tool="rotate" title="Girar (E)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></svg></button>
-      <button data-tool="scale" title="Escala (R)"><svg viewBox="0 0 24 24"><path d="M4 20h7v-7H4zM13 11l7-7M15 4h5v5"/></svg></button>
+    <div class="ed-topline">
+      <div class="ed-brand"><span class="ed-mark">N</span><span class="ed-wordmark"><b>NEON</b><small>ENGINE</small></span></div>
+      <button id="edProject" class="ed-project" title="Projeto aberto — clique para trocar"><span id="edProjName">Projeto</span><small id="edMapName">maps/world.json</small><span class="ed-project-caret">⌄</span></button>
+      <i id="edDirty" title="Alterações não salvas"></i><span class="ed-save-state"></span>
+      <div class="ed-mode-tools" aria-label="Ferramentas de personagem">
+        <span class="ed-mode-label">PERSONAGEM</span>
+        <button id="edAnim" class="toggle" title="Editor de animação do esqueleto (Y)"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v6M12 10l-5 3M12 10l5 3M12 14l-4 7M12 14l4 7"/></svg><span>Animação</span></button>
+        <button id="edSocket" class="toggle" title="Sockets e anexos de arma (K)"><svg viewBox="0 0 24 24"><path d="M3 12h9l2-3h7v4h-5l-2 3H7v4H3z"/></svg><span>Sockets</span></button>
+      </div>
+      <div class="ed-spacer"></div>
+      <div class="ed-top-actions">
+        <button id="edSave" class="ed-save" title="Salvar (Ctrl+S)"><svg viewBox="0 0 24 24"><path d="M5 3h12l3 3v15H4V3zM8 3v6h8V3M8 21v-8h8v8"/></svg><span>Salvar</span></button>
+        <button id="edPlay" class="primary" title="Salvar e jogar a partir da câmera (F5)"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg><span>Testar</span><kbd>F5</kbd></button>
+        <button id="edBuild" class="ed-build" title="Gerar o NEON COAST.exe com este mapa"><svg viewBox="0 0 24 24"><path d="M4 7h16v13H4zM8 7V4h8v3m-8 6h8m-8 4h5"/></svg><span>Exportar jogo</span></button>
+      </div>
     </div>
-    <div class="ed-group">
-      <button id="edSnap" class="toggle" title="Encaixe na grade (X)">Grade <span id="edSnapVal">0,5 m · 15°</span></button>
-      <button id="edSpace" class="toggle" title="Eixos do mundo / do objeto (L)">Mundo</button>
-      <button id="edTopView" class="toggle" title="Vista de cima (T)">Vista de cima</button>
-    </div>
-    <div class="ed-group">
-      <button id="edUndo" title="Desfazer (Ctrl+Z)"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
-      <button id="edRedo" title="Refazer (Ctrl+Y)"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
-    </div>
-    <label class="ed-hour" title="Hora do dia (só no editor)">Hora <input id="edHour" type="range" min="0" max="24" step="0.25" value="13.5"><span id="edHourVal">13:30</span></label>
-    <div class="ed-spacer"></div>
-    <div class="ed-group">
-      <button id="edTerrain" class="toggle" title="Esculpir o terreno (B)"><svg viewBox="0 0 24 24"><path d="M2 20l6-9 4 5 3-4 7 8z"/></svg> Terreno</button>
-      <button id="edVeg" class="toggle" title="Pincel de vegetação (V)"><svg viewBox="0 0 24 24"><path d="M12 22V11M12 11c-4 0-7-3-7-8 4 0 7 3 7 8zM12 14c3 0 6-2 6-6-3 0-6 2-6 6z"/></svg> Vegetação</button>
-      <button id="edSocket" class="toggle" title="Sockets e anexos de arma (K)"><svg viewBox="0 0 24 24"><path d="M3 12h9l2-3h7v4h-5l-2 3H7v4H3z"/></svg> Sockets</button>
-      <button id="edAnim" class="toggle" title="Editor de animação do esqueleto (Y)"><svg viewBox="0 0 24 24"><circle cx="12" cy="5" r="2.5"/><path d="M12 8v6M12 10l-5 3M12 10l5 3M12 14l-4 7M12 14l4 7"/></svg> Animação</button>
-      <button id="edPlan">Planta da cidade</button>
-      <button id="edImport" title="Trazer modelos 3D: FBX, GLB/glTF, OBJ, DAE, STL, PLY, 3DS ou DFF do GTA SA">Importar</button>
-      <button id="edExport" title="Exportar seleção, objetos ou uma região do mapa em GLB/OBJ">Exportar</button>
-      <button id="edSave" title="Salvar (Ctrl+S)">Salvar</button>
-      <button id="edPlay" class="primary" title="Salvar e jogar a partir da câmera (F5)"><svg viewBox="0 0 24 24"><path d="M8 5l11 7-11 7z"/></svg> Testar</button>
-      <button id="edBuild" title="Gerar o NEON COAST.exe com este mapa">Gerar .exe</button>
+    <div class="ed-toolbar">
+      <div class="ed-toolbar-group ed-transform-tools" role="toolbar" aria-label="Transformar objeto">
+        <span class="ed-tool-label">TRANSFORMAR</span>
+        <button data-tool="select" title="Selecionar (Q)" aria-label="Selecionar (Q)"><svg viewBox="0 0 24 24"><path d="M5 3l14 8-6 1.5L10 19z"/></svg><span>Selecionar</span><kbd>Q</kbd></button>
+        <button data-tool="translate" title="Mover (W)" aria-label="Mover (W)"><svg viewBox="0 0 24 24"><path d="M12 2v20M2 12h20M12 2l-3 3M12 2l3 3M12 22l-3-3M12 22l3-3M2 12l3-3M2 12l3 3M22 12l-3-3M22 12l-3 3"/></svg><span>Mover</span><kbd>W</kbd></button>
+        <button data-tool="rotate" title="Girar (E)" aria-label="Girar (E)"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"/></svg><span>Girar</span><kbd>E</kbd></button>
+        <button data-tool="scale" title="Escala (R)" aria-label="Escala (R)"><svg viewBox="0 0 24 24"><path d="M4 20h7v-7H4zM13 11l7-7M15 4h5v5"/></svg><span>Escala</span><kbd>R</kbd></button>
+      </div>
+      <div class="ed-toolbar-group ed-view-tools">
+        <span class="ed-tool-label">VISUALIZAÇÃO</span>
+        <button id="edSnap" class="toggle" title="Encaixe na grade (X)"><svg viewBox="0 0 24 24"><path d="M4 4h16v16H4zM9 4v16M15 4v16M4 9h16M4 15h16"/></svg><span>Grade</span><small id="edSnapVal">0,5 m · 15°</small></button>
+        <button id="edSpace" class="toggle" title="Eixos do mundo / do objeto (L)"><svg viewBox="0 0 24 24"><path d="M12 20V4m0 16 4-4m-4 4-4-4M12 4l-4 4m4-4 4 4M4 12h16"/></svg><span>Mundo</span></button>
+        <button id="edTopView" class="toggle" title="Vista de cima (T)"><svg viewBox="0 0 24 24"><path d="M3 12s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.5"/></svg><span>Vista de cima</span></button>
+      </div>
+      <div class="ed-toolbar-group ed-history-tools" aria-label="Histórico">
+        <span class="ed-tool-label">HISTÓRICO</span>
+        <button id="edUndo" title="Desfazer (Ctrl+Z)" aria-label="Desfazer"><svg viewBox="0 0 24 24"><path d="M9 14L4 9l5-5M4 9h11a5 5 0 0 1 0 10h-3"/></svg></button>
+        <button id="edRedo" title="Refazer (Ctrl+Y)" aria-label="Refazer"><svg viewBox="0 0 24 24"><path d="M15 14l5-5-5-5M20 9H9a5 5 0 0 0 0 10h3"/></svg></button>
+      </div>
+      <label class="ed-hour" title="Hora do dia (só no editor)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><span>Hora</span><input id="edHour" type="range" min="0" max="24" step="0.25" value="13.5"><b id="edHourVal">13:30</b></label>
+      <div class="ed-spacer"></div>
+      <div class="ed-toolbar-group ed-create-tools" aria-label="Ferramentas de criação">
+        <span class="ed-tool-label">CRIAR</span>
+        <button id="edTerrain" class="toggle" title="Esculpir o terreno (B)"><svg viewBox="0 0 24 24"><path d="M2 20l6-9 4 5 3-4 7 8z"/></svg><span>Terreno</span></button>
+        <button id="edVeg" class="toggle" title="Pincel de vegetação (V)"><svg viewBox="0 0 24 24"><path d="M12 22V11M12 11c-4 0-7-3-7-8 4 0 7 3 7 8zM12 14c3 0 6-2 6-6-3 0-6 2-6 6z"/></svg><span>Vegetação</span></button>
+        <button id="edPlan" title="Organizar quadras e marcos da cidade"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg><span>Planta</span></button>
+        <button id="edImport" title="Trazer modelos 3D: FBX, GLB/glTF, OBJ, DAE, STL, PLY, 3DS ou DFF do GTA SA"><svg viewBox="0 0 24 24"><path d="M12 16V3m0 0L7 8m5-5 5 5M4 14v6h16v-6"/></svg><span>Importar</span></button>
+        <button id="edExport" title="Exportar seleção, objetos ou uma região do mapa em GLB/OBJ"><svg viewBox="0 0 24 24"><path d="M12 3v13m0 0 5-5m-5 5-5-5M4 17v4h16v-4"/></svg><span>Exportar</span></button>
+      </div>
     </div>
   </header>
 
   <aside id="edLeft" class="ed-panel">
-    <div class="ed-tabs" role="tablist"><button data-lib="prefab" class="on">Objetos</button><button data-lib="model">Modelos</button><button data-lib="vehicle">Veículos</button></div>
+    <div class="ed-panel-heading"><span class="ed-panel-icon library-icon"><svg viewBox="0 0 24 24"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/></svg></span><div><b>Biblioteca</b><small>Escolha e adicione ao mundo</small></div></div>
+    <div class="ed-tabs" role="tablist"><button data-lib="prefab" class="on"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg><span>Objetos</span></button><button data-lib="model"><svg viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg><span>Modelos</span></button><button data-lib="vehicle"><svg viewBox="0 0 24 24"><path d="m5 11 2-5h10l2 5 2 2v5h-2v2h-3v-2H8v2H5v-2H3v-5l2-2zM5 11h14M6 15h2m8 0h2"/></svg><span>Veículos</span></button></div>
     <input id="edLibSearch" type="search" placeholder="Buscar…" aria-label="Buscar na biblioteca">
     <div id="edLib"></div>
     <p class="ed-hint">Clique num item e depois no mapa para colocar. <kbd>Shift</kbd> coloca vários; <kbd>R</kbd> gira; <kbd>Esc</kbd> cancela.</p>
   </aside>
 
-  <main id="viewport"><div id="edToast"></div><div id="edCross"></div></main>
+  <main id="viewport"><div class="ed-view-badge"><i></i><span>EDITOR DE CENA</span><b>3D</b></div><div id="edToast"></div><div id="edCross"></div></main>
 
   <aside id="edRight" class="ed-panel">
     <section class="ed-sec">
-      <h3>Cena <span id="edCount"></span></h3>
+      <h3><span class="ed-sec-icon"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg></span><span class="ed-sec-title">Cena</span><span id="edCount"></span></h3>
       <input id="edOutSearch" type="search" placeholder="Filtrar…" aria-label="Filtrar objetos da cena">
       <div id="edOutliner"></div>
     </section>
     <section class="ed-sec grow">
-      <h3>Propriedades</h3>
+      <h3><span class="ed-sec-icon"><svg viewBox="0 0 24 24"><path d="M4 5h16M4 12h16M4 19h16M8 3v4m8 3v4m-5 3v4"/></svg></span><span class="ed-sec-title">Propriedades</span></h3>
       <div id="edInspector"><p class="ed-empty">Nada selecionado.</p></div>
     </section>
   </aside>

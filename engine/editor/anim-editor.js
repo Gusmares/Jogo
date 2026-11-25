@@ -9,6 +9,7 @@ const AE = {
   sel: -1, selKeys: new Set(), t: 0, playing: true, speed: 1, loopPlay: true, autoKey: true, snap: true, sym: false, gizmo: 'rotate', space: 'world', target: 'bone', ikSel: 'lhand',
   compose: 'none', baseName: 'IDLE_stance', topName: '', gameArm: true, wi: -1, skin: '', showSkel: true, hideMesh: false, scope: 'bone', pasteMirror: false, smooth: 0.5, clip: null,
   tc: null, skel: null, ikMarker: null, drag: false, o: { yaw: -0.6, pitch: -0.12, dist: 3.2, target: new THREE.Vector3() }, saved: null, createdActor: null, origActor: null, actorTok: 0,
+  weaponProfiles: { version: 1, weapons: {} }, weaponProfilesReady: false, weaponProfilesInvalid: '', weaponProfileSaving: false,
   tl: { x0: 0, pps: 200, sy: 0, onlyKeys: true, coll: new Set(['fingL', 'fingR']), rows: [], dirty: true, drag: null, w: 0, h: 0, lw: 176 }, collapsed: new Set(), ui: {}, panel: null, left: null, bar: null, acc: 0, tAcc: 0, ikErr: {}, apKey: '', actor: null, mirIdx: null, groups: null
 };
 const AE_RAD = Math.PI / 180, AE_R6 = v => Math.round(v * 1e6) / 1e6, AE_R4 = v => Math.round(v * 1e4) / 1e4, AE_R2 = v => Math.round(v * 100) / 100, AE_EPS = 0.002;
@@ -218,11 +219,13 @@ async function aeStart() {
     const want = AE.skin || (typeof economy !== 'undefined' && PLAYER_SKINS.includes(economy.equipped) ? economy.equipped : PLAYER_SKINS[0]); AE.skin = want;
     const a = await aeBuildActor(want); if (!live()) { try { a.mesh.skeleton.dispose(); } catch (e) { /* ignora */ } return; }
     if (AE.saved.orig) AE.saved.orig.group.visible = false;
-    const fx = -Math.sin(fly.yaw), fz = -Math.cos(fly.yaw), x = fly.x + fx * 6, z = fly.z + fz * 6;
-    a.group.rotation.set(0, 0, 0); a.group.position.set(x, Math.max(carGroundHeight(x, z), 0) + 400 + a.footOffset, z); scene.add(a.group); player.actor = AE.actor = a; a.group.updateMatrixWorld(true);
+    // Palco do editor fora da área jogável, no chão do próprio preview.
+    // Assim o ator não fica suspenso sobre a cidade nem disputa espaço com ela.
+    const x = 100000, z = 100000;
+    a.group.rotation.set(0, 0, 0); a.group.position.set(x, a.footOffset, z); scene.add(a.group); player.actor = AE.actor = a; a.group.updateMatrixWorld(true);
     AE.groups = aeBoneGroups(a); AE.mirIdx = aeMirrorIdx(a); AE.nBones = a.bones.length; AE.collapsed = new Set(); aeCollapseHands(a); AE.sel = -1; AE.apKey = ''; aeBuildSkel(a);
     if (camera.near > 0.05) { camera.near = 0.05; camera.updateProjectionMatrix(); }
-    await aeLoadLists(); if (!live()) return;
+    await Promise.all([aeLoadLists(), aeLoadWeaponProfiles()]); if (!live()) return;
     if (!AE.preview && !AE.doc) AE.preview = { name: 'IDLE_stance' };
     AE.o.target.copy(aeBodyCenter()); AE.loading = false; AE.ready = true; AE.t = 0; AE.playing = true;
     if (AE.wi >= 0) aeEquip(AE.wi); aeRender(); aeRefreshAll(); AE.tl.dirty = true;
@@ -254,6 +257,76 @@ async function aeLoadLists() {
     const c = await edApi('anim-clips'); AE.ifp = c.clips || []; AE.ifpMap = {}; for (const k of AE.ifp) if (!AE_HAS(AE.ifpMap, k.name.toLowerCase())) AE.ifpMap[k.name.toLowerCase()] = k;
     const l = await edApi('anims'); AE.anims = l.anims || []; AE.edited = c.edited || []; AE.apiOk = true; AE.listLoaded = true;
   } catch (e) { AE.apiOk = false; AE.listLoaded = true; AE.ifp = []; AE.anims = []; edToast('Sem o servidor do NEON ENGINE: a lista de animações não carregou (' + e.message + ').', 5000); }
+}
+const AE_WEAPON_SLOTS = [
+  ['pose', 'Pose de mira', 'Como a arma fica segurada, parada ou mirando'],
+  ['walk', 'Andar armado', 'Postura e passada enquanto segura a arma'],
+  ['fire', 'Tiro', 'Recuo e movimento de disparo'],
+  ['reload', 'Recarga', 'Movimento de recarregar']
+];
+function aeWeaponProfile() {
+  const w = aeW(); if (!w) return null;
+  const all = AE.weaponProfiles.weapons || (AE.weaponProfiles.weapons = {});
+  return all[w.id] || null;
+}
+function aeDefaultWeaponClip(slot) {
+  const a = aeWA();
+  if (slot === 'pose') return a.fire || 'IDLE_stance';
+  if (slot === 'walk') return a.walk || (a.oneHand || a.twoHand ? 'GunMove_FWD' : 'IDLE_stance');
+  if (slot === 'fire') return a.fire || 'IDLE_stance';
+  return a.reload || a.fire || 'IDLE_stance';
+}
+function aeWeaponSlotClip(slot) { const p = aeWeaponProfile(); return p && p[slot] ? p[slot] : aeDefaultWeaponClip(slot); }
+async function aeLoadWeaponProfiles() {
+  AE.weaponProfilesReady = false; AE.weaponProfilesInvalid = '';
+  try {
+    const r = await edApi('weapon-anims'); AE.weaponProfiles = r.data && r.data.weapons ? r.data : { version: 1, weapons: {} }; AE.weaponProfilesInvalid = r.invalid ? (r.erro || 'arquivo inválido') : ''; AE.weaponProfilesReady = true;
+  } catch (e) { AE.weaponProfiles = { version: 1, weapons: {} }; AE.weaponProfilesInvalid = e.message || 'servidor indisponível'; }
+  aeRefreshWeaponProfile();
+}
+async function aeSaveWeaponProfiles() {
+  if (AE.weaponProfileSaving || !ED.api) return false; AE.weaponProfileSaving = true;
+  try { const r = await edApi('save-weapon-anims', { data: AE.weaponProfiles }); AE.weaponProfiles = r.data || AE.weaponProfiles; AE.weaponProfilesReady = true; AE.weaponProfilesInvalid = ''; return true; }
+  catch (e) { edToast('Não salvou o perfil da arma: ' + e.message, 5000); return false; }
+  finally { AE.weaponProfileSaving = false; aeRefreshWeaponProfile(); }
+}
+function aeProfileId(w, slot) { return ('weapon_' + w.id + '_' + slot).slice(0, 64); }
+async function aeEditWeaponSlot(slot) {
+  const w = aeW(); if (!w) { edToast('Escolha uma arma primeiro.', 2500); return; }
+  const p = aeWeaponProfile(); if (p && p[slot]) { await aeOpenEditable(p[slot]); return; }
+  if (!aeConfirmDiscard()) return;
+  const from = aeDefaultWeaponClip(slot), ifp = AE.ifp.find(k => k.name.toLowerCase() === from.toLowerCase()), edit = AE.anims.find(k => k.id === from);
+  if (!ifp && !edit) { edToast('Não encontrei o clipe base "' + from + '" para esta arma.', 4500); return; }
+  const id = aeProfileId(w, slot), label = AE_WEAPON_SLOTS.find(x => x[0] === slot)[1];
+  try {
+    const body = { from: ifp ? ifp.name : edit.id, to: id, name: (w.name || w.id) + ' · ' + label, source: ifp ? 'ifp' : 'edit' };
+    if (ifp) body.pack = ifp.pack;
+    const r = await edApi('dup-anim', body); await aeLoadLists();
+    const all = AE.weaponProfiles.weapons || (AE.weaponProfiles.weapons = {}), profile = all[w.id] || (all[w.id] = {}); profile[slot] = r.id || id;
+    if (!(await aeSaveWeaponProfiles())) return;
+    const j = await edApi('anim?id=' + encodeURIComponent(profile[slot])); aeUseDoc(j.anim); edToast('Variação criada só para ' + (w.name || w.id) + '.');
+  } catch (e) { edToast('Não criou a variação: ' + e.message, 5000); }
+}
+async function aeResetWeaponSlot(slot) {
+  const w = aeW(), p = aeWeaponProfile(); if (!w || !p || !p[slot]) return;
+  if (!aeAsk('Desvincular esta animação de ' + (w.name || w.id) + '?\n\nO clipe editado continua salvo; só esta arma volta ao clipe padrão.')) return;
+  delete p[slot]; if (!Object.keys(p).length) delete AE.weaponProfiles.weapons[w.id];
+  if (await aeSaveWeaponProfiles()) { edToast('Variação desvinculada.'); aeRefreshAll(); }
+}
+function aeRefreshWeaponProfile() {
+  const U = AE.ui, box = U.weaponProfile; if (!box) return; box.textContent = '';
+  const w = aeW();
+  if (!w) { box.append(el('p', { class: 'ed-hint' }, 'Escolha uma arma para criar uma variação independente da pose, caminhada, tiro e recarga.')); return; }
+  if (AE.weaponProfilesInvalid) box.append(el('div', { class: 'ed-sk-warn' }, 'Perfil de armas indisponível: ' + AE.weaponProfilesInvalid));
+  const p = aeWeaponProfile(); box.append(el('p', { class: 'ed-hint ae-wp-intro' }, 'Variações abaixo pertencem só a ', el('b', {}, w.name || w.id), '. O original e as outras armas não mudam.'));
+  for (const [slot, title, help] of AE_WEAPON_SLOTS) {
+    const own = p && p[slot], base = aeDefaultWeaponClip(slot), row = el('div', { class: 'ae-wp-card' }, el('div', { class: 'ae-wp-copy' }, el('b', {}, title), el('small', { title: help }, own ? 'Variação: ' + own : 'Padrão: ' + base)), el('div', { class: 'ae-wp-actions' }));
+    const act = row.querySelector('.ae-wp-actions');
+    act.append(el('button', { class: own ? 'primary' : '', onclick: () => aeEditWeaponSlot(slot), title: own ? 'Abrir a variação desta arma' : 'Duplicar o clipe padrão para uma versão exclusiva desta arma' }, own ? 'Editar' : 'Criar cópia'));
+    act.append(el('button', { onclick: () => aePreviewClip(own || base), title: 'Visualizar ' + (own || base) }, 'Ver'));
+    if (own) act.append(el('button', { class: 'danger', onclick: () => aeResetWeaponSlot(slot), title: 'A arma volta ao clipe padrão; o arquivo editado não é apagado' }, 'Desvincular'));
+    box.append(row);
+  }
 }
 
 /* ---------------- esqueleto de ajuda, gizmo, câmera ---------------- */
@@ -899,12 +972,21 @@ function aeBuildPanel() {
     aeSecEl('Dedos (curvar a mão)', false, U.fingBox = el('div', {})),
     aeSecEl('IK de mãos e pés', true, U.ikBox),
     aeSecEl('Eventos', false, U.evBox),
-    aeSecEl('Visualização', false, el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Roupa'), U.skin), el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Arma'), U.weapon), el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Composição'), U.comp),
+    aeSecEl('Visualização', false, el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Roupa'), U.skin), el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Arma'), U.weapon),
+      aeSecEl('Animação exclusiva da arma', true, U.weaponProfile = el('div', { class: 'ae-wp' })), el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Composição'), U.comp),
       el('div', { class: 'ed-field ae-baserow' }, el('span', { class: 'ed-lab' }, 'Clipe base'), U.baseSel), el('div', { class: 'ed-field ae-toprow' }, el('span', { class: 'ed-lab' }, 'Clipe por cima'), U.topSel), U.dl,
       el('div', { class: 'ed-checks' }, chk('Esqueleto de ajuda', () => AE.showSkel, v => { AE.showSkel = v; }), chk('Ocultar malha', () => AE.hideMesh, v => { AE.hideMesh = v; if (aeA()) aeA().mesh.visible = !v; }),
         chk('Braço/mão como no jogo', () => AE.gameArm, v => { AE.gameArm = v; }, 'Com arma: aplica o alinhamento do braço ao cano e o IK da mão esquerda do jogo por cima da pose')),
       el('p', { class: 'ed-hint' }, 'Clipe parcial (só alguns ossos, como tiro/mira): "Sobre uma base" toca o clipe como camada em cima de outro (ex.: IDLE_stance), igual ao jogo. GunMove_*: "pose por cima" usa o clipe de tiro da arma nos braços.')),
-    el('div', { class: 'ed-actions' }, el('button', { class: 'primary', onclick: () => aeSetOn(false) }, 'Concluir')));
+    el('div', { class: 'ed-actions' }, btn('Editar sockets da arma', aeOpenSockets, 'Salva o clipe atual e abre os sockets ligados à animação'), el('button', { class: 'primary', onclick: () => aeSetOn(false) }, 'Concluir')));
+}
+async function aeOpenSockets() {
+  if (AE.dirty && !(await aeSave())) return;
+  const clip = AE.doc ? AE.doc.id : (AE.preview && AE.preview.name), wi = AE.wi;
+  if (!aeSetOn(false)) return;
+  if (wi >= 0) SK.wi = wi;
+  if (clip) SK.clip = clip;
+  skSetOn(true);
 }
 function aeRefreshAll() {
   const U = AE.ui; if (!U.syncs || !AE.panel) return; U.syncs.forEach(f => f());
@@ -926,7 +1008,7 @@ function aeRefreshAll() {
 function aeRefreshViz() {
   const U = AE.ui; if (U.skin.options.length !== PLAYER_SKINS.length) { U.skin.textContent = ''; PLAYER_SKINS.forEach(s => U.skin.append(el('option', { value: s }, s.replace(/^player_/, '')))); } U.skin.value = AE.skin;
   const n = typeof weapons !== 'undefined' ? weapons.items.length : 0; if (U.weapon.options.length !== n + 1) { U.weapon.textContent = ''; U.weapon.append(el('option', { value: -1 }, 'Nenhuma')); weapons.items.forEach((w, k) => U.weapon.append(el('option', { value: k }, w.name || w.id))); } U.weapon.value = AE.wi;
-  U.comp.value = AE.compose; U.baseSel.value = AE.baseName; U.topSel.value = AE.topName; const show = (sel, on) => { U.comp.parentNode.parentNode.querySelectorAll(sel).forEach(x => { x.hidden = !on; }); }; show('.ae-baserow', AE.compose === 'under'); show('.ae-toprow', AE.compose === 'over');
+  U.comp.value = AE.compose; U.baseSel.value = AE.baseName; U.topSel.value = AE.topName; const show = (sel, on) => { U.comp.parentNode.parentNode.querySelectorAll(sel).forEach(x => { x.hidden = !on; }); }; show('.ae-baserow', AE.compose === 'under'); show('.ae-toprow', AE.compose === 'over'); aeRefreshWeaponProfile();
   if (!U.dl.children.length && AE.ifp.length) AE.ifp.slice(0).sort((a, b) => a.name.localeCompare(b.name)).forEach(k => U.dl.append(el('option', { value: k.name }))); U.skin.disabled = U.weapon.disabled = !AE.ready;
 }
 function aeRefreshIk() {

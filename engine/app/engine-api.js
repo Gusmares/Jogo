@@ -1,5 +1,5 @@
 // NEON ENGINE — API local do editor (rotas /__engine/*), usada pelo app desktop (editor/app/main.js) e pelo servidor de desenvolvimento (tools/serve.js).
-// Só aceita pedidos da própria máquina (o servidor escuta em 127.0.0.1) e só escreve dentro de maps/ (e no data/sockets.json fixo).
+// Só aceita pedidos da própria máquina (o servidor escuta em 127.0.0.1) e só escreve dentro de maps/ e dos dados fixos do editor.
 // Anti-CSRF / DNS rebinding: todo pedido precisa de Host e (quando houver) Origin = 127.0.0.1:<porta> ou localhost:<porta> da própria engine; POST ainda exige Content-Type application/json (form/fetch simples de outra página não consegue).
 'use strict';
 const fs = require('fs'), path = require('path'), { spawn } = require('child_process');
@@ -11,11 +11,39 @@ module.exports = function engineApi(opts) {
   const body = (req, max = 600e6) => new Promise((ok, fail) => { let n = 0, over = false; const parts = []; req.on('data', d => { if (over) return; n += d.length; if (n > max) { over = true; parts.length = 0; fail(new Error('pedido grande demais (máximo ' + Math.round(max / 1024) + ' KB)')); req.resume(); } else parts.push(d); }); req.on('end', () => { if (over) return; try { ok(parts.length ? JSON.parse(Buffer.concat(parts).toString('utf8')) : {}); } catch (e) { fail(new Error('JSON inválido: ' + e.message)); } }); req.on('error', fail); });
   const SOCKETS_FILE = path.join(root, 'data', 'sockets.json'), { socketsValidate, LIM: SOCKETS_LIM } = require(path.join(engineTools, 'sockets-validate.js'));      // caminho FIXO: nunca vem do cliente
   const ANIM_DIR = path.join(root, 'data', 'anims'), ANIM_BAK = path.join(root, 'data', '.backup', 'anims'), AV = require(path.join(engineTools, 'anim-validate.js')), AB = require(path.join(engineTools, 'anim-bake.js'));      // caminhos FIXOS: o cliente só manda o id [a-z0-9_-]
+  const WEAPON_ANIMS_FILE = path.join(root, 'data', 'weapon-anims.json'), WEAPON_ANIMS_SLOTS = ['pose', 'walk', 'fire', 'reload'];
   const animId = v => { if (typeof v !== 'string' || !AV.ID.test(v) || AV.RESERVED.includes(v)) throw new Error('id de animação inválido (use a-z 0-9 _ - de 1 a 64 caracteres)'); return v; };
   const animFile = id => path.join(ANIM_DIR, animId(id) + '.json'), stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
   const animSummary = (d, bytes) => ({ id: d.id, name: d.name, base: d.base, duration: d.duration, loop: d.loop, fps: d.fps, bones: Object.keys(d.bones).length, ik: d.ik.length, events: d.events.length, bytes });
   const fsFail = (what, e) => { console.error('anim: ' + what + ':', e); const x = new Error(what + ' (detalhes no console do servidor)'); x.http = 500; return x; };      // erro de disco: o cliente só vê texto genérico (nada de caminho absoluto)
   const fsDo = (what, fn) => { try { return fn(); } catch (e) { throw e && e.http ? e : fsFail(what, e); } };
+  function weaponAnimsNormalize(data) {                                  // { version:1, weapons:{ arma:{ pose,walk,fire,reload } } }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('perfil de animações inválido');
+    if (!data.weapons || typeof data.weapons !== 'object' || Array.isArray(data.weapons)) throw new Error('"weapons" deve ser um objeto');
+    const ids = Object.keys(data.weapons); if (ids.length > 200) throw new Error('armas demais (máximo 200)');
+    const out = { version: 1, weapons: {} };
+    for (const id of ids) {
+      if (!/^[a-z0-9_]{1,60}$/.test(id)) throw new Error('id de arma inválido: ' + id);
+      const src = data.weapons[id]; if (!src || typeof src !== 'object' || Array.isArray(src)) throw new Error('perfil inválido para ' + id);
+      const dst = {};
+      for (const slot of WEAPON_ANIMS_SLOTS) if (src[slot] !== undefined && src[slot] !== null) dst[slot] = animId(src[slot]);
+      if (Object.keys(dst).length) out.weapons[id] = dst;
+    }
+    return out;
+  }
+  function weaponAnimsRead() {
+    try { return weaponAnimsNormalize(JSON.parse(fs.readFileSync(WEAPON_ANIMS_FILE, 'utf8'))); }
+    catch (e) { if (e.code === 'ENOENT') return { version: 1, weapons: {} }; throw e; }
+  }
+  function weaponAnimsSave(data) {
+    const out = weaponAnimsNormalize(data), text = JSON.stringify(out, null, 2) + '\n', tmp = WEAPON_ANIMS_FILE + '.tmp';
+    try {
+      fs.mkdirSync(path.dirname(WEAPON_ANIMS_FILE), { recursive: true });
+      if (fs.existsSync(WEAPON_ANIMS_FILE)) { const bak = path.join(root, 'data', '.backup'); fs.mkdirSync(bak, { recursive: true }); fs.copyFileSync(WEAPON_ANIMS_FILE, path.join(bak, 'weapon-anims.json.bak')); }
+      fs.writeFileSync(tmp, text, 'utf8'); fs.renameSync(tmp, WEAPON_ANIMS_FILE);
+    } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* não existia */ } throw fsFail('falha ao gravar o perfil de animações das armas', e); }
+    return { data: out, bytes: Buffer.byteLength(text) };
+  }
   function animRead(id) { const text = fsDo('falha ao ler o arquivo da animação', () => fs.readFileSync(animFile(id), 'utf8')), v = AV.animValidate(JSON.parse(text)); if (!v.ok) throw new Error('animação "' + id + '" inválida no disco: ' + v.erro); return { data: v.data, bytes: Buffer.byteLength(text) }; }
   function animList() {                                                  // lê a pasta (fonte da verdade); arquivo inválido entra com invalid:true para o editor avisar
     const out = []; if (!fs.existsSync(ANIM_DIR)) return out;
@@ -118,11 +146,15 @@ module.exports = function engineApi(opts) {
         // arquivo existe mas não presta: invalid:true (o editor avisa e bloqueia o salvar até o usuário confirmar, para não sobrescrever e perder dados)
         return send(res, 200, v.ok ? { ok: true, exists: true, invalid: false, data: v.data } : { ok: true, exists: true, invalid: true, erro: v.erro, data: empty });
       }
+      if (route === 'weapon-anims' && req.method === 'GET') {
+        try { const data = weaponAnimsRead(); return send(res, 200, { ok: true, exists: fs.existsSync(WEAPON_ANIMS_FILE), invalid: false, data }); }
+        catch (e) { return send(res, 200, { ok: true, exists: true, invalid: true, erro: e.message, data: { version: 1, weapons: {} } }); }
+      }
       if (req.method === 'GET' && route === 'anims') return send(res, 200, { ok: true, anims: animList(), index: (() => { try { return JSON.parse(fs.readFileSync(path.join(ANIM_DIR, 'index.json'), 'utf8')); } catch (e) { return null; } })(), boneNames: AV.BONE_NAMES, limits: AV.LIM });
       if (req.method === 'GET' && route === 'anim') { const id = new URL(req.url, 'http://x').searchParams.get('id'); try { animId(id); } catch (e) { return send(res, 400, { ok: false, error: e.message }); } if (!fs.existsSync(animFile(id))) return send(res, 404, { ok: false, error: 'animação não encontrada: ' + id }); return send(res, 200, { ok: true, anim: animRead(id).data }); }
       if (req.method === 'GET' && route === 'anim-clips') return send(res, 200, { ok: true, clips: AB.listClips(root), edited: animList().map(a => a.id) });
       if (req.method !== 'POST') return send(res, 405, { ok: false, error: 'use POST' });
-      const b = await body(req, route === 'save-sockets' ? SOCKETS_LIM.bytes : route === 'save-anim' ? AV.LIM.bytes : route === 'dup-anim' || route === 'delete-anim' || route === 'restore-anim' ? 8 * 1024 : undefined);
+      const b = await body(req, route === 'save-sockets' ? SOCKETS_LIM.bytes : route === 'save-anim' ? AV.LIM.bytes : route === 'save-weapon-anims' ? 128 * 1024 : route === 'dup-anim' || route === 'delete-anim' || route === 'restore-anim' ? 8 * 1024 : undefined);
       if (route === 'save-sockets') {
         const v = socketsValidate(b); if (!v.ok) throw new Error('sockets inválidos: ' + v.erro);
         const text = JSON.stringify(v.data, null, 2) + '\n', tmp = SOCKETS_FILE + '.tmp';
@@ -133,6 +165,7 @@ module.exports = function engineApi(opts) {
         } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* não existia */ } console.error('save-sockets: falha ao gravar:', e); return send(res, 500, { ok: false, error: 'falha ao gravar o arquivo' }); }
         return send(res, 200, { ok: true, bytes: Buffer.byteLength(text), weapons: Object.keys(v.data.weapons).length });
       }
+      if (route === 'save-weapon-anims') { const r = weaponAnimsSave(b.data === undefined ? b : b.data); return send(res, 200, { ok: true, bytes: r.bytes, weapons: Object.keys(r.data.weapons).length, data: r.data }); }
       if (route === 'save-anim') { const r = animSave(b.anim === undefined ? b : b.anim, b.overwrite); return send(res, 200, { ok: true, id: r.data.id, bytes: r.bytes, avisos: r.avisos, anim: animSummary(r.data, r.bytes) }); }
       if (route === 'restore-anim') { const id = animId(b.id); if (b.backup !== undefined && b.backup !== null && (typeof b.backup !== 'string' || b.backup.length > 128)) throw new Error('backup inválido'); const r = animRestore(id, b.backup); return send(res, 200, { ok: true, id, restored: r.file, bytes: r.bytes, avisos: r.avisos, anim: r.data }); }
       if (route === 'delete-anim') {                                       // não apaga de verdade: move para data/.backup/anims/<id>.deleted-<data>.json

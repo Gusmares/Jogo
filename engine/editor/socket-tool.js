@@ -80,8 +80,9 @@ async function skStart() {
     const a = await skEnsure(); if (!live()) { skDropCreated(); return; }
     const S = SK.saved; S.actor = { vis: a.group.visible, pos: a.group.position.clone(), rot: a.group.rotation.y }; if (SK.createdActor) S.actor = null;
     // põe o personagem na frente da câmera de edição, no chão, olhando para +Z (a câmera orbital começa do lado direito dele)
-    const fx = -Math.sin(fly.yaw), fz = -Math.cos(fly.yaw), x = fly.x + fx * 7, z = fly.z + fz * 7;
-    a.group.visible = true; a.group.rotation.set(0, 0, 0); a.group.scale.setScalar(1); a.group.position.set(x, carGroundHeight(x, z) + a.footOffset, z); a.group.updateMatrixWorld(true);
+    // Mesmo palco do editor de animação: longe do mapa e apoiado no piso de preview.
+    const x = 100000, z = 100000;
+    a.group.visible = true; a.group.rotation.set(0, 0, 0); a.group.scale.setScalar(1); a.group.position.set(x, a.footOffset, z); a.group.updateMatrixWorld(true);
     if (!SK.loaded) await skLoad(); if (!live()) return;
     if (!weapons.items.length) { SK.loading = false; edToast('Nenhuma arma carregada no jogo.'); skRender(); return; }
     if (camera.near > 0.05) { camera.near = 0.05; camera.updateProjectionMatrix(); }
@@ -89,6 +90,16 @@ async function skStart() {
     const o = SK.o; skHandPos(o.target); SK.loading = false; SK.ready = true; skRender(); skApplyMesh();
     document.getElementById('edStHelp').textContent = 'Botão do meio/direito gira a câmera · roda = zoom · W mover · E girar · Espaço pausa · Ctrl+Z desfaz · Esc sai';
   } catch (e) { console.error(e); if (!live()) { skDropCreated(); return; } SK.loading = false; edToast('Editor de sockets: ' + e.message, 5000); skRender(); }
+}
+async function skOpenAnimation() {
+  const clip = SK.clip, wi = SK.wi;
+  if (SK.dirty && !(await skSave())) return;
+  skSetOn(false);
+  if (typeof AE !== 'undefined' && !AE.on) {
+    if (wi >= 0) AE.wi = wi;
+    AE.preview = clip ? { name: clip } : null;
+    aeSetOn(true);
+  }
 }
 function skHandPos(out) {
   const a = player.actor; if (!a) return out; a.group.updateMatrixWorld(true);
@@ -350,7 +361,7 @@ function skBuildPanel() {
     el('div', { class: 'ed-checks' }, chk('Seguir a mão', 'follow', 'A câmera acompanha a mão durante a animação'), chk('Braço e mão esquerda como no jogo', 'gameArm', 'Aplica o alinhamento do braço e o IK da mão esquerda do jogo por cima da pose')),
     el('div', { class: 'ed-actions' }, U.undo, U.redo, U.save), U.status,
     el('p', { class: 'ed-hint' }, 'Arraste o gizmo na arma com a animação rodando. Botão do meio ou direito gira a câmera, roda dá zoom. 1/2/3 escolhe arma, mão esquerda ou cano. Setas avançam um quadro (pausa). Mão esquerda e cano valem para a arma toda (todas as animações).'),
-    el('div', { class: 'ed-actions' }, el('button', { class: 'primary', onclick: () => skSetOn(false) }, 'Concluir')));
+    el('div', { class: 'ed-actions' }, el('button', { onclick: skOpenAnimation, title: 'Salva sockets e volta ao clipe atual no editor de animação' }, 'Voltar à animação'), el('button', { class: 'primary', onclick: () => skSetOn(false) }, 'Concluir')));
 }
 function skRefreshAll() { if (!SK.panel) return; skRefreshWeapons(); skRefreshBanner(); skRefreshClips(); skRefreshFields(); skRefreshTime(); skRefreshStatus(); }
 function skRefreshWeapons() {

@@ -16,6 +16,33 @@ Arquivos:
 | `projects/neon-coast/tools/test-anims.js` | testes de Node (125) |
 | `projects/neon-coast/tools/test-anims-game.js` | teste no jogo real (Electron) |
 
+## Perfis exclusivos por arma
+
+No modo **Animação**, escolha a arma e abra **Animação exclusiva da arma**. Cada espaço cria uma cópia do clipe-base, sem substituir o original nem afetar outra arma:
+
+- pose de mira;
+- andar armado;
+- tiro;
+- recarga.
+
+O vínculo é salvo em `projects/<proj>/data/weapon-anims.json`:
+
+```json
+{
+  "version": 1,
+  "weapons": {
+    "taurus_247": {
+      "pose": "weapon_taurus_247_pose",
+      "walk": "weapon_taurus_247_walk",
+      "fire": "weapon_taurus_247_fire",
+      "reload": "weapon_taurus_247_reload"
+    }
+  }
+}
+```
+
+Sockets continuam separados por arma e por clipe. O botão **Editar sockets da arma** conserva a arma e a animação atuais, para ajustar tamanho, posição e rotação da arma exatamente na pose que está sendo editada. O runtime deve ler esse perfil ao escolher os clipes da arma; assim o formato não altera clipes globais por acidente.
+
 ## 1. Formato do JSON (`version: 1`)
 
 ```json
