@@ -410,3 +410,104 @@ kbd { color: #8da1ab; background: #111c23; border-color: #30434d; border-radius:
   #edTop { grid-template-rows: 43px 42px; }
   body.ed-ae #edApp { grid-template: "top top top" 86px "left view right" minmax(170px, 1fr) "tl tl tl" clamp(125px, var(--ae-h, 180px), 42vh) "st st st" 24px / minmax(210px, 270px) minmax(300px, 1fr) minmax(270px, 320px); }
 }
+
+/* Revisão visual: ferramenta sóbria, com foco na cena em vez da barra de ações. */
+:root {
+  --bg: #17191d;
+  --panel: #202329;
+  --panel2: #2a2e35;
+  --field: #181b20;
+  --line: #373c45;
+  --line2: #4a505a;
+  --text: #edf0f3;
+  --dim: #adb4bd;
+  --faint: #7f8792;
+  --acc: #8095a8;
+  --acc2: #c7a875;
+  --ok: #82b896;
+  --sel: #9eafc0;
+  --acc-soft: rgba(128, 149, 168, .14);
+  --line-soft: rgba(255, 255, 255, .08);
+  --shadow-panel: 0 10px 28px rgba(0, 0, 0, .2);
+}
+button { border-radius: 6px; background: #2a2e35; color: #d9dee4; box-shadow: none; }
+button:hover:not(:disabled) { border-color: #68717c; background: #353a42; transform: none; }
+button.on, button.toggle.on { color: #f3f5f7; background: #3a4651; border-color: #7d91a2; box-shadow: inset 0 0 0 1px rgba(255,255,255,.05); }
+button.primary { color: #fff; background: #5f7284; border-color: #71879a; box-shadow: none; }
+button.primary:hover:not(:disabled) { color: #fff; background: #6c8193; border-color: #849aaa; }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible { outline-color: #a9b9c7; }
+input:focus, select:focus, .ae-body textarea:focus { border-color: #8095a8; box-shadow: 0 0 0 2px rgba(128,149,168,.16); }
+input[type=range], .ed-check input { accent-color: #8095a8; }
+
+#edApp { grid-template: "top top top" 82px "left view right" minmax(0, 1fr) "st st st" 26px / 248px minmax(380px, 1fr) 300px; }
+#edTop { grid-template-rows: 43px 38px; padding: 0 12px; background: #202328; border-bottom-color: #343941; box-shadow: none; }
+.ed-topline { gap: 9px; border-bottom-color: rgba(255,255,255,.07); }
+.ed-mark { width: 28px; height: 28px; border-radius: 7px; color: #fff; background: #5e7181; box-shadow: none; font-size: 16px; }
+.ed-wordmark b { color: #f3f4f6; font-size: 12px; letter-spacing: .12em; }
+.ed-wordmark small { color: #939ba5; font-size: 8px; letter-spacing: .16em; }
+.ed-project { min-width: 175px; min-height: 29px; padding: 2px 25px 2px 9px; background: #292d33; border: 1px solid #343941; }
+.ed-project:hover:not(:disabled) { border-color: #56606a; background: #30353b; }
+#edProjName { font-size: 11px; } .ed-project small { color: #939aa3; font-size: 9px; }
+.ed-project-caret { color: #b4bbc2; top: 5px; }
+#edDirty { width: 7px; height: 7px; margin-left: 1px; background: #82b896; box-shadow: none; }
+#edDirty.on { background: #c7a875; box-shadow: none; }
+.ed-save-state { color: #8f98a2; font-size: 9px; }
+#edDirty.on + .ed-save-state::after { color: #c7a875; }
+.ed-mode-tools { gap: 3px; padding: 0 8px; border-color: rgba(255,255,255,.07); }
+.ed-mode-label { color: #8d969f; font-size: 8px; letter-spacing: .08em; text-transform: uppercase; }
+.ed-mode-tools button { min-height: 28px; padding: 3px 7px; border-color: transparent; background: transparent; color: #c5cbd1; }
+.ed-mode-tools button:hover { background: #30353b; border-color: #424952; }
+.ed-mode-tools button svg, .ed-mode-tools button.on svg, .ed-mode-tools button:hover svg { color: #aab7c2; }
+.ed-top-actions { gap: 5px; }
+.ed-top-actions button { min-height: 29px; padding: 0 9px; }
+.ed-top-actions .primary { min-width: 83px; }
+.ed-top-actions kbd { color: rgba(255,255,255,.7); background: rgba(0,0,0,.12); border-color: transparent; }
+.ed-save { color: #d3d8de; background: transparent; }
+
+.ed-toolbar { gap: 6px; overflow: visible; }
+.ed-toolbar-group { gap: 1px; padding-right: 7px; border-right-color: rgba(255,255,255,.08); }
+.ed-tool-label { margin-right: 2px; color: #8b939d; font-size: 8px; letter-spacing: .1em; }
+.ed-toolbar button { min-height: 27px; padding: 3px 6px; color: #c4cad0; }
+.ed-toolbar button:hover:not(:disabled) { background: #30353b; border-color: transparent; color: #fff; }
+.ed-toolbar button.on { color: #f2f4f5; border-color: transparent; background: #3a4651; }
+.ed-toolbar button svg, .ed-toolbar button.on svg, .ed-toolbar button:hover svg { color: #aeb9c2; width: 14px; height: 14px; }
+.ed-toolbar button span { font-size: 10px; } .ed-toolbar button small { color: #9ba4ad; font-size: 8px; }
+.ed-hour { padding: 0 6px; color: #aeb5bd; font-size: 9px; } .ed-hour svg { color: #b4a17c; } #edHourVal { color: #d1d5d9; }
+.ed-compact-group button { width: 28px; justify-content: center; padding: 3px; } .ed-compact-group button span, .ed-compact-group button small { display: none; }
+
+.ed-more-menu, .ed-create-menu { position: relative; flex: none; }
+.ed-more-menu summary, .ed-create-menu summary { display: flex; align-items: center; justify-content: center; min-height: 29px; padding: 0 8px; border: 1px solid transparent; border-radius: 6px; color: #b9c0c7; cursor: pointer; list-style: none; user-select: none; }
+.ed-more-menu summary::-webkit-details-marker, .ed-create-menu summary::-webkit-details-marker { display: none; }
+.ed-more-menu summary:hover, .ed-create-menu summary:hover, .ed-more-menu[open] summary, .ed-create-menu[open] summary { background: #30353b; border-color: #4d5660; color: #f0f2f4; }
+.ed-more-menu > div, .ed-create-popover { position: absolute; top: calc(100% + 6px); right: 0; z-index: 10; min-width: 170px; padding: 5px; border: 1px solid #454c55; border-radius: 7px; background: #292d33; box-shadow: 0 12px 26px rgba(0,0,0,.35); }
+.ed-more-menu > div button, .ed-create-popover button { width: 100%; min-height: 31px; justify-content: flex-start; border: 0; background: transparent; }
+.ed-more-menu > div button:hover, .ed-create-popover button:hover { background: #383e46; }
+.ed-create-menu { margin-left: 2px; }
+.ed-create-menu summary { gap: 5px; font-size: 10px; font-weight: 600; }
+.ed-create-menu summary span { font-size: 16px; font-weight: 400; line-height: 1; }
+.ed-create-popover { right: 0; display: grid; gap: 1px; }
+
+.ed-panel { background: #24272d; }
+#edLeft { padding: 10px 9px; gap: 8px; border-right-color: #373c45; }
+#edRight { border-left-color: #373c45; }
+.ed-panel-heading { min-height: 32px; gap: 8px; padding: 0 2px 7px; }
+.ed-panel-icon { width: 26px; height: 26px; border-radius: 6px; color: #afbac4; background: #30353c; }
+.ed-panel-heading b { font-size: 11px; }.ed-panel-heading small { color: #929aa4; font-size: 9px; }
+.ed-tabs { gap: 2px; padding: 3px; border-radius: 7px; border-color: #3a4049; background: #1b1e23; }
+.ed-tabs button { min-height: 45px; gap: 3px; border-radius: 5px; color: #aeb5bd; }
+.ed-tabs button.on { color: #f2f4f5; background: #363c44; box-shadow: inset 0 -2px 0 #8b9cab; }
+.ed-tabs button.on svg { color: #c2cbd3; }
+.ed-item, .ed-item:hover, .ed-item.on { border-color: #3c424b; background: #2b2f36; }
+.ed-item:hover, .ed-item.on { border-color: #738493; background: #343b43; }
+.ed-panel .ed-hint { padding: 7px 8px; border-color: rgba(255,255,255,.08); background: rgba(0,0,0,.08); }
+
+#viewport { background: radial-gradient(ellipse at 52% 42%, #2b3036 0%, #1d2025 55%, #16181c 100%); }
+#viewport canvas#c { filter: saturate(.82) contrast(.98); }
+.ed-view-badge { top: 10px; left: 10px; padding: 5px 7px; border-radius: 6px; color: #adb5be; background: rgba(31,34,39,.82); border-color: rgba(255,255,255,.12); }
+.ed-view-badge i { background: #9eabb5; box-shadow: none; }.ed-view-badge b { color: #c9cfd4; }
+.ed-sec { padding: 10px 11px; border-bottom-color: #393e47; }.ed-sec h3 { margin-bottom: 8px; color: #e2e5e8; }.ed-sec-icon { width: 23px; height: 23px; color: #b0bac3; background: #343941; }.ed-sec h3 #edCount { border-color: #444b55; background: #1d2025; color: #aeb6be; }
+.ed-row:hover { border-color: #454d57; background: #30353c; }.ed-row.on { border-color: #778998; color: #f0f2f4; background: #3a444e; }
+.ed-empty::before { color: #c1c9d0; background: #353b43; }
+#edStatus { background: #1d2025; border-top-color: #353a43; color: #9aa3ac; } #edStZone { color: #c5aa80; }
+
+body.ed-ae #edApp { grid-template: "top top top" 82px "left view right" minmax(220px, 1fr) "tl tl tl" clamp(150px, var(--ae-h, 260px), 65vh) "st st st" 26px / minmax(230px, 280px) minmax(240px, 1fr) minmax(280px, 320px); }
