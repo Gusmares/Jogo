@@ -96,6 +96,7 @@ function enterCancelled(tr) {
 
 /* ---------- começo ---------- */
 function startEnterCar(c) {
+  if (c.physics && c.physics.bike && c.physics.bikeState && c.physics.bikeState !== 'riding' && typeof bikePickUp === 'function') { bikePickUp(c); return; }   // moto tombada: primeiro levanta (bike-crash.js)
   if (c.claimedBy && c.claimedBy.carSeq) return;                       // alguém já está entrando nele
   const victim = c.ai && c.driver && !c.driverGone && !c.cop && !c.ems && !(c.officers > 0) && typeof aiCarjacked === 'function';   // tem motorista: ele é puxado para fora (ped-ai.js)
   const cl = transClips(c), car = !isBikeCar(c);
@@ -159,6 +160,7 @@ function startExitCar() {
 function updateVehicleTransition(dt) {
   const tr = player.trans, c = tr && tr.c, a = player.actor;
   if (!tr) return;
+  if (tr.kind === 'thrown') { updatePlayerThrown(dt); return; }          // derrubado da moto (bike-crash.js)
   if (player.dead || !c || cars.indexOf(c) < 0 || !a) { player.trans = null; player.mesh.visible = true; if (c) doorTo(c, 0, 4); return; }
   if (enterCancelled(tr)) return;
   const door = doorPoint(c);
@@ -243,6 +245,7 @@ function updateVehicleTransition(dt) {
   }
 }
 function finishEnter(c) {
+  if (c.physics && c.physics.bike) c.physics.riderOff = false;        // montou: a moto volta a ter piloto (se cair, ele é ejetado)
   player.trans = null; player.car = c; player.mesh.visible = false; cam.a = c.h; doorTo(c, 0, 3.4);
   if (c.vehName) toast(c.vehName, 1600);
   if (player.actor) { player.actor.group.scale.setScalar(1); player.actor.group.visible = false; }

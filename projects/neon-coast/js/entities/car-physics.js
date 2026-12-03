@@ -38,6 +38,8 @@ function ensureCarPhysics(c){
   if(Math.hypot(c.x-c.physics.lastX,c.z-c.physics.lastZ)>15){c.physics=null;return ensureCarPhysics(c);}
   return c.physics;
 }
+/* a física da moto deixa a queda em p.fallEv; aqui o jogo tira o piloto (bike-crash.js) */
+function flushBikeFall(c){const p=c.physics;if(!p||!p.fallEv)return;const ev=p.fallEv;p.fallEv=null;if(typeof bikeApplyFall==='function')bikeApplyFall(c,ev);}
 function physicsCrash(c,impact){
   if(c===player.car&&c.crashCd<=0&&impact>7){hurt((impact-7)*2,'Acidente de carro');c.crashCd=.7;shake=Math.max(shake,Math.min(1,impact/25));}
 }
@@ -52,10 +54,10 @@ const SIM_LOD={enabled:typeof location==='undefined'||!/[?&]simlod=0\b/.test(loc
 const lostWheels=p=>{let n=0;for(const w of p.wheels)if(w.lost)n++;return n;};
 function carStillResting(c,p,input){
   const r=p.rest;
-  return c.x===r.x&&c.z===r.z&&c.h===r.h&&p.y===r.y&&p.cfg===r.cfg&&!p.vx&&!p.vy&&!p.vz&&!p.yawV&&!p.pitchV&&!p.rollV&&Math.abs((input.steer||0)-r.steer)<.02&&lostWheels(p)===r.lost;
+  return !(p.raiseT>0)&&c.x===r.x&&c.z===r.z&&c.h===r.h&&p.y===r.y&&p.cfg===r.cfg&&!p.vx&&!p.vy&&!p.vz&&!p.yawV&&!p.pitchV&&!p.rollV&&Math.abs((input.steer||0)-r.steer)<.02&&lostWheels(p)===r.lost;
 }
 function settleCarRest(c,p,input,dt){
-  const still=p.grounded>=2&&Math.hypot(p.vx,p.vz)<.02&&Math.abs(p.vy)<.02&&Math.abs(p.yawV)<.005&&Math.abs(p.pitchV)<.01&&Math.abs(p.rollV)<.01;
+  const still=!(p.raiseT>0)&&p.grounded>=2&&Math.hypot(p.vx,p.vz)<.02&&Math.abs(p.vy)<.02&&Math.abs(p.yawV)<.005&&Math.abs(p.pitchV)<.01&&Math.abs(p.rollV)<.01;
   p.restT=still?(p.restT||0)+dt:0;
   if(p.restT<SIM_LOD.REST_AFTER)return;
   p.vx=p.vy=p.vz=p.yawV=p.pitchV=p.rollV=0;if(p.W)p.W=[0,0,0];c.speed=p.lastSpeed=p.accel=p.slip=p.wheelspin=0;
@@ -103,14 +105,14 @@ function advanceCarPhysics(c,dt,input){
   const idle=SIM_LOD.enabled&&c!==player.car&&!c.control&&!input.handbrake&&Math.abs(input.throttle||0)<.01&&(input.park||input.brake>.1);
   if(p.rest){if(idle&&carStillResting(c,p,input))return;p.rest=null;p.restT=0;}
   const drive=typeof damageDriveInput==='function'?damageDriveInput(c,input):input;      // motor machucado entrega menos (damage.js); sem dano é a mesma entrada
-  CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
+  CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46,slipScale:.4},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
   if(carGroundHeight(c.x,c.z)<-1.6){c.x=ox;c.z=oz;p.vx*=.5;p.vz*=.5;CarPhysics.syncSpeed(c);}
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
     const q={x:cx,z:cz},hit=pushOut(q,c.cr,nearby(cx,cz));
     if(!hit)continue;
     const correction=Math.hypot(q.x-cx,q.z-cz);
     const impact=CarPhysics.collide(c,null,hit.nx,hit.nz,correction,cx-hit.nx*c.cr,cz-hit.nz*c.cr);
-    physicsCrash(c,impact);
+    if(p.bike)CarPhysics.bikeHit(c,impact,null,hit.nx,hit.nz);else physicsCrash(c,impact);        // moto: cai (e o piloto sai) em vez de só machucar; ver bike-crash.js
     if(impact>3)CarPhysics.crashKick(c,hit.nx,hit.nz,impact);              // batida lateral forte em carro alto pode capotar
     if(typeof applyVehicleDamage==='function'){const bx=hit.box,thin=bx&&Math.max(bx.x1-bx.x0,bx.z1-bx.z0)<1.3;applyVehicleDamage(c,impact,null,cx-hit.nx*c.cr,cz-hit.nz*c.cr,hit.nx,hit.nz,{kind:thin?'pole':'wall'});}
   }
@@ -118,6 +120,7 @@ function advanceCarPhysics(c,dt,input){
   if(p.hits&&p.hits.length){let hi=p.impact,peak=null;for(const h of p.hits)if(h.dv>=hi){hi=h.dv;peak=h;}p.hits.length=0;if(hi>0){physicsCrash(c,hi);if(typeof applyVehicleDamage==='function'&&hi>4)applyVehicleDamage(c,hi,null,c.x,c.z,undefined,undefined,{kind:'land',ev:peak});}p.impact=0;}
   else if(p.impact){physicsCrash(c,p.impact);if(typeof applyVehicleDamage==='function'&&p.impact>9)applyVehicleDamage(c,p.impact,null,c.x,c.z,undefined,undefined,{kind:'land'});p.impact=0;}
   p.lastX=c.x;p.lastZ=c.z;
+  if(p.bike)flushBikeFall(c);
   if(idle)settleCarRest(c,p,input,dt);else p.restT=0;
 }
 /* COMANDOS DE DIREÇÃO — o mesmo formato para jogador, motoristas (NPC) e testes:
@@ -162,10 +165,11 @@ function resolvePhysicsCars(a,b){
   if(depth>0){
     a.simHold=b.simHold=3;a.simFar=b.simFar=false;                  // batida precisa do solver nos dois
     const impact=CarPhysics.collide(a,b,nx,nz,depth,px,pz);
-    physicsCrash(a,impact);physicsCrash(b,impact);
+    if(!pa.bike)physicsCrash(a,impact);if(!pb.bike)physicsCrash(b,impact);
     if(impact>3){const ma=pa.cfg.mass,mb=pb.cfg.mass;CarPhysics.crashKick(a,nx,nz,impact*mb/(ma+mb));CarPhysics.crashKick(b,-nx,-nz,impact*ma/(ma+mb));}   // o mais leve/alto leva a pior
     if(typeof applyVehicleDamage==='function'){applyVehicleDamage(a,impact,b,px,pz,nx,nz);applyVehicleDamage(b,impact,a,px,pz,-nx,-nz);}
     if(impact>2){const pc=a===player.car?a:b===player.car?b:null;if(pc)carHitCrime(pc,pc===a?b:a);}
+    if(pa.bike||pb.bike){if(pa.bike)CarPhysics.bikeHit(a,impact,b,nx,nz);if(pb.bike)CarPhysics.bikeHit(b,impact,a,-nx,-nz);flushBikeFall(a);flushBikeFall(b);}   // depois do crime: a viatura ainda conta como em serviço
   }
   return true;
 }
@@ -173,7 +177,7 @@ function renderCarPhysics(c){
   const p=ensureCarPhysics(c),u=c.mesh.userData,k=p.cfg;
   if(p.bike){
     // moto: inclina em torno da linha de contato com o chão (como na vida real), não em torno do centro de massa
-    c.mesh.position.set(c.x,p.y-k.cg,c.z);
+    c.mesh.position.set(c.x,p.y-k.cg+(p.lift||0),c.z);        // lift: empinar/deitada, o eixo/lado que fica no chão não afunda
   }else{
     const offset=CarPhysics.rotate({x:0,y:k.cg,z:p.centerZ},c.h,p.pitch,p.roll);
     c.mesh.position.set(c.x-offset.x,p.y-offset.y,c.z-offset.z);

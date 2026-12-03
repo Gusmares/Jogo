@@ -381,6 +381,7 @@ function drawNpc(n, dt, dcam) {
     a.group.position.set(n.x, n.y + a.footOffset * sc, n.z);
     if ((updated || n.plantD === undefined) && dcam < 90 && !(n.ph === 'hit' && n.air)) { n.plantD = plantActor(a, n.y); a.group.position.x = n.x; a.group.position.z = n.z; }       // agachado/deitado/inclinado: o corpo encosta no chão
     else a.group.position.y += (n.ph === 'hit' && n.air) ? 0 : (n.plantD || 0);
+    if (dcam < 24 && typeof NeonCharIK !== 'undefined') NeonCharIK.npc(n, a, dt, updated);       // foot IK/pelve só no LOD 1 (hand-ik.js); quadro sem pose nova só repõe a altura da pelve
   }
 }
 

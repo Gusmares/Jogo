@@ -102,21 +102,27 @@ class AnimPlayer {
     let start = opts.start || 0;
     // sincronia de passo (como o "move group" do SA): andar -> correr -> disparar começa na mesma fase do ciclo, o pé não troca no meio
     if (opts.sync && this.cur && this.loop && this.cur.duration > 0 && clip.duration > 0) start = (this.time % this.cur.duration) / this.cur.duration * clip.duration;
-    this.prev = this.cur; this.prevTime = this.time; this.cur = clip; this.time = start; this.fade = 0; this.fadeT = opts.fade === undefined ? 0.2 : opts.fade;
-    this.loop = opts.loop !== false; this.name = name; this.speed = opts.speed || 1; return true;
+    this.prev = this.cur; this.prevTime = this.time; this.prevSpeed = this.speed || 1; this.cur = clip; this.time = start; this.fade = 0; this.fadeT = opts.fade === undefined ? 0.2 : opts.fade;
+    this.loop = opts.loop !== false; this.name = name; this.speed = opts.speed || 1; this.mix = null; return true;
   }
   wrapT(clip, t) { return clip.duration > 0 ? (this.loop ? t % clip.duration : Math.min(t, clip.duration)) : 0; }
   update(dt) {
     if (!this.cur) return;
-    const adv = dt * (this.speed || 1);
-    this.time += adv; this.prevTime += adv;
+    this.time += dt * (this.speed || 1); this.prevTime += dt * (this.prevSpeed || 1);       // o clipe anterior segue no próprio ritmo durante o crossfade (antes herdava a taxa do novo)
     this.fade = this.fadeT > 0 ? Math.min(1, this.fade + dt / this.fadeT) : 1;
     const a = this.a, cur = this.cur, prev = this.prev, tc = this.wrapT(cur, this.time), blend = prev && this.fade < 1, tp = blend ? this.wrapT(prev, this.prevTime) : 0, s = this._s, p = this._p;
     if (blend && !prev._map) { prev._map = {}; for (const n of prev.nodes) prev._map[n.bone] = n; }       // índice osso -> nó (evita busca linear por osso a cada quadro)
+    /* blend space 1D de locomoção: segundo clipe (this.mix = {name, w, off}) amostrado na MESMA fase do principal (off = diferença de fase entre os ciclos) e misturado com peso w */
+    const mx = this.mix && this.mix.w > 0.001 ? findClip(this.mix.name) : null, mw = mx ? this.mix.w : 0, m = this._m || (this._m = { q: new THREE.Quaternion(), t: null });
+    let tm = 0; if (mx && cur.duration > 0 && mx.duration > 0) { if (!mx._map) { mx._map = {}; for (const n of mx.nodes) mx._map[n.bone] = n; } const ph = (tc / cur.duration + (this.mix.off || 0)) % 1; tm = (ph < 0 ? ph + 1 : ph) * mx.duration; }
     for (const node of cur.nodes) {
       const i = this.idToIdx[node.bone]; if (i === undefined) continue;
       sampleNode(node, tc, s); ifpQuat(s.q, _aq1);
       let hasT = !!s.t, tx = 0, ty = 0, tz = 0; if (hasT) { tx = -s.t[0]; ty = s.t[2]; tz = s.t[1]; }
+      if (mx && tm >= 0) {
+        const mn = mx._map[node.bone];
+        if (mn) { sampleNode(mn, tm, m); ifpQuat(m.q, _aq2); _aq1.slerp(_aq2, mw); if (hasT && m.t) { tx = lerp(tx, -m.t[0], mw); ty = lerp(ty, m.t[2], mw); tz = lerp(tz, m.t[1], mw); } }
+      }
       if (blend) {                                                       // mistura com o clipe anterior
         const pn = prev._map[node.bone];
         if (pn) {
@@ -138,6 +144,7 @@ class AnimPlayer {
       }
     }
   }
+  setMix(name, w, off) { this.mix = name && w > 0.001 ? { name, w, off: off || 0 } : null; }
   setOverlay(name, ids) { this.overlay = name ? { name, ids: new Set(ids) } : null; }
 }
 const ARM_BONE_IDS = [21, 22, 23, 24, 25, 26, 31, 32, 33, 34, 35, 36];

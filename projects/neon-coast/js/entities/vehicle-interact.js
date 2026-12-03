@@ -185,7 +185,7 @@ let vehicleOccupied = null;
 /* 'a_pe' | 'entrando' | 'dirigindo' | 'saindo' */
 function playerVehicleState() {
   const tr = player.trans;
-  if (tr) return tr.kind === 'out' || tr.kind === 'jacked' ? 'saindo' : 'entrando';
+  if (tr) return tr.kind === 'out' || tr.kind === 'jacked' || tr.kind === 'thrown' ? 'saindo' : 'entrando';
   return player.car ? 'dirigindo' : 'a_pe';
 }
 /* um observador só: vale para qualquer caminho (animação, saída imediata, morte, entrega do carro) */

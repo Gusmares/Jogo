@@ -13,7 +13,7 @@
      com pouco controle sai de traseira no acelerador), manobra em baixa velocidade (vira certinho no estacionamento).
    CAPOTAMENTO: ângulo grande ou giro alto liga o "regime livre" (ROLL, mais abaixo): corpo rígido com contatos de carroceria, sem trava de ângulo.
    Abaixo disso o código é o de sempre. Eventos de impacto em p.hits, estado em p.upDot/p.state/p.flags, impulso externo em kick().
-   MOTO: modelo de bicicleta com inclinação (inalterado). */
+   MOTO: modelo de bicicleta com inclinação + círculo de atrito (derrapa, lowside/highside), empinar/stoppie e queda do piloto (bikeFall). */
 (function (scope) {
   const FACTORY = typeof module === 'object' && module.exports ? require('./car-factory-specs.js') : CAR_FACTORY_SPECS;
   const factorySpec = c => Object.hasOwn(FACTORY, c.modelId) ? FACTORY[c.modelId] :
@@ -444,7 +444,8 @@
       y: sample(c.x, c.z).height + cfg.cg, vy: 0, vx: Math.sin(c.h) * c.speed, vz: Math.cos(c.h) * c.speed,
       pitch: 0, roll: 0, pitchV: 0, rollV: 0, yawV: 0, grounded: 0, gear: 1, rpm: cfg.idle || 800, surface: 'asfalto', slip: 0, impact: 0, beta: 0,
       lastX: c.x, lastZ: c.z, lastSpeed: c.speed, airTime: 0, shiftT: 0, cutT: 0, accel: 0, throttle: 0, lean: 0, hbT: 0, wheelspin: 0,
-      dig: 0, rolling: false, flipRest: false, flipT: 0, hitActive: false, hitEv: null, hits: [], upDot: 1, state: 'grounded', scrape: 0, bodyContact: false
+      dig: 0, rolling: false, flipRest: false, flipT: 0, hitActive: false, hitEv: null, hits: [], upDot: 1, state: 'grounded', scrape: 0, bodyContact: false,
+      bikeState: 'riding', fallT: 0, fallCd: 0, fallSide: 1, fallEv: null, slipR: 0, slipHigh: false, riderOff: false, pw: 0, pwV: 0, wheelieT: 0, lift: 0, stPrev: 0, csT: 0, csDir: 0, backT: 0, raiseT: 0, landFall: false   // moto: estado de queda, derrapagem, empinar (pw), contra-esterço
     };
     const ground = wheels.map(w => { const r = rotate({ x: w.x, y: 0, z: w.z - centerZ }, c.h, 0, 0); return { ...w, g: sample(c.x + r.x, c.z + r.z).height }; });
     p.pitch = -Math.atan2(mean(ground.filter(w => w.front), 'g') - mean(ground.filter(w => !w.front), 'g'), wb);
@@ -906,9 +907,32 @@
     p.state = p.flipRest ? (upDot < -0.65 ? 'inverted' : 'side') : free && spin > 0.6 && (bodyHit || contacts === 0) ? 'tumbling' : f.airborne ? 'airborne' : bodyHit && upDot < 0.3 ? 'body' : 'grounded';
   }
 
-  /* ---------- moto: bicicleta com inclinação ---------- */
+  /* ---------- moto: bicicleta com inclinação, círculo de atrito, empinar/stoppie e queda ----------
+     Em pé (bikeState 'riding') o modelo é o de sempre (lean por mola + contra-esterço transitório); em cima dele:
+     • círculo de atrito: freio forte em curva (lowside) ou acelerar forte inclinado em marcha baixa (highside) acumulam p.slipR; passou do
+       limite a moto cai. Antes disso o pneu já escorrega de lado (aviso: dá tempo de soltar o freio/acelerador);
+     • transferência de carga: arrancada forte levanta a roda dianteira (empinar), freada forte levanta a traseira (stoppie);
+       empinar demais por mais de 0,4 s derruba para trás;
+     • bikeFall(): ponto único de queda. Muda o estado para 'slide' (tombada, escorregando) e depois 'down' (parada, deitada), e deixa o
+       evento em p.fallEv (causa, velocidade de ejeção do piloto, energia, dano) para a camada do jogo (bike-crash.js) tirar o piloto. */
+  const BIKE_FALL = {
+    fallDv: 5, ejectDv: 8, ejectSpeed: 14,           // batida: acima de fallDv (m/s) a moto cai; acima de ejectDv (ou a mais de ejectSpeed) o piloto é ejetado a sério
+    slideMu: 0.55, lyingRoll: 1.45, lyingLift: 0.28, // moto deitada: atrito de deslizamento, ângulo de rolagem e quanto sobe para o lado não afundar no chão
+    slipLimit: 0.35, highK: 1.6, fallRoll: 1.0,      // derrapagem acumulada que derruba (highside precisa de highK x) e rolagem que tomba
+    csT: 0.2, csGain: 1.5,                           // contra-esterço: duração (s) e quanto o alvo do lean afunda para fora no pico (x lean, x fator de velocidade)
+    wheelieMax: 1.25, wheelieFall: 1.05, stoppieMax: 0.3,   // empinar/stoppie: arfagem máxima e a que derruba (rad)
+    cooldown: 3, raiseTime: 1.2                      // antispam entre quedas e tempo para levantar a moto
+  };
+  const BIKE_FALL_SCOOTER = Object.assign({}, BIKE_FALL, { fallDv: 4, ejectDv: 6 });
+  const bikeLimits = k => k.category === 'scooter' ? BIKE_FALL_SCOOTER : BIKE_FALL;
+  /* dano do piloto pela energia relativa da queda (dv em m/s): até 6 m/s nada; ~10 m/s ≈ 13 pontos; ~17 m/s ≈ 100 */
+  const bikeInjury = dv => clamp(Math.pow(Math.max(0, dv - 6), 1.7) * 1.2, 0, 100);
+  const sgn = v => v < 0 ? -1 : 1;
+
   function stepBike(c, input, dt, sample) {
     const p = c.physics, k = p.cfg, m = k.mass, L = p.wheelbase;
+    if (p.bikeState && p.bikeState !== 'riding') return stepBikeDown(c, dt, sample);
+    const K = bikeLimits(k), sk = input.slipScale === undefined ? 1 : input.slipScale;
     const sh = Math.sin(c.h), ch = Math.cos(c.h);
     let forward = p.vx * sh + p.vz * ch, lat = p.vx * ch - p.vz * sh; const v = Math.abs(forward);
     const fW = p.wheels.find(w => w.front) || p.wheels[0], rW = p.wheels.find(w => !w.front) || p.wheels[1];
@@ -916,7 +940,11 @@
     const mu = k.grip * (gC.grip === undefined ? 1 : k.offroad ? 1 - (1 - gC.grip) * 0.4 : gC.grip), contact = p.y - k.cg <= gC.height + 0.12;
     const delta = (input.steer || 0) * k.steer0 / (1 + Math.pow(v / k.steerV, 1.5));
     const leanMax = Math.min(k.lean, Math.atan(mu * 1.1));
-    const leanTarget = -clamp(input.steer || 0, -1, 1) * leanMax * smooth(1.0, 5.5, v) / (1 + Math.pow(v / 60, 2));
+    let leanTarget = -clamp(input.steer || 0, -1, 1) * leanMax * smooth(1.0, 5.5, v) / (1 + Math.pow(v / 60, 2));
+    // contra-esterço: para entrar na curva a moto primeiro "afunda" para o lado oposto (só transitório, acima de 8 m/s)
+    const stIn = clamp(input.steer || 0, -1, 1), dSt = stIn - p.stPrev; p.stPrev = stIn;
+    if (Math.abs(dSt) > 0.3 && v > 8 && !(p.csT > 0)) { p.csT = K.csT; p.csDir = Math.sign(dSt); }
+    if (p.csT > 0) { p.csT -= dt; leanTarget *= 1 - K.csGain * smooth(8, 25, v) * Math.sin(Math.PI * clamp(1 - p.csT / K.csT, 0, 1)); }   // alvo atrasa e afunda para fora no começo (a ~25 m/s passa de zero: dip visível)
     p.rollV += ((leanTarget - p.roll) * k.leanK - p.rollV * k.leanD) * dt; p.roll += p.rollV * dt;
     c.steer = delta;
     const b = smooth(2, 5.5, v), yawLean = clamp(1.55 * G * Math.tan(-p.roll), -1.5 * G * Math.min(mu, 1.3), 1.5 * G * Math.min(mu, 1.3)) / Math.max(v, 2) * Math.sign(forward || 1), yawKin = forward * Math.tan(delta) / L;
@@ -935,19 +963,123 @@
     F -= m * G * ((gC.gx || 0) * sh + (gC.gz || 0) * ch) / (1 + (gC.gx || 0) ** 2 + (gC.gz || 0) ** 2);
     const a = F / m; p.accel = a; forward += a * dt;
     if (Math.abs(input.throttle || 0) < 0.01 && brakeIn < 0.01 && !input.park && Math.abs(forward) < 0.15 && contact) forward = 0;
-    lat *= Math.exp(-dt * (rearLock ? 2.2 : 11) * clamp(mu, 0.3, 1.2));
+    // círculo de atrito: a aderência do pneu é uma só para curva e freio/aceleração. Freio forte inclinado => lowside; acelerar forte inclinado
+    // (a traseira já carrega metade da curva) => highside. Antes de cair o pneu escorrega (p.slipR sobe) e a moto abre a trajetória.
+    const rollA = Math.abs(p.roll), aLat = G * Math.tan(Math.min(rollA, 1.2)), wl = smooth(0.12, 0.35, rollA);
+    const use = Math.hypot(aLat, (a < 0 ? -a * (1 + 0.3 * wl) : 0) + (rearLock ? wl * 0.35 * G : 0)) / (mu * G * 1.12);   // só o freio entra aqui: a aceleração carrega a traseira (useR)
+    const dR = (input.throttle || 0) > 0.6 && Fdrive > 0 ? Math.min(Fdrive / (mu * Nrear), 1.8) : 0, useR = Math.hypot(0.6 * aLat / (mu * G), dR);   // a traseira tem folga lateral (carrega metade da curva)
+    p.use = use; p.useR = useR;                                              // telemetria: uso do atrito (dianteira/freio e traseira)
+    const rateF = (use - 1) * 2.2, rateR = rollA > 0.35 && useR > 1.3 ? useR - 1.3 : 0, rate = Math.max(rateF, rateR) * sk;
+    if (rate > 0) { p.slipR += rate * dt; p.slipHigh = rateR > rateF; } else { p.slipR *= Math.exp(-4 * dt); if (p.slipR < 0.002) p.slipR = 0; }
+    const slipK = p.slipR > 0 ? 1 - 0.75 * clamp(p.slipR / K.slipLimit, 0, 1) : 1;
+    lat *= Math.exp(-dt * (rearLock ? 2.2 : 11) * clamp(mu, 0.3, 1.2) * slipK);
     p.vx = sh * forward + ch * lat; p.vz = ch * forward - sh * lat;
     c.h += p.yawV * dt; c.x += p.vx * dt; c.z += p.vz * dt;
     const target = (gF.height + gR.height) / 2 + k.cg, pitchGround = -Math.atan2(gF.height - gR.height, L);
-    if (p.y > target + 0.03 || !contact && p.vy > 0.5) { p.vy -= G * dt; p.y += p.vy * dt; p.airTime += dt; if (p.y <= target) { p.impact = Math.max(p.impact, -p.vy); p.y = target; p.vy = 0; } }
+    if (p.y > target + 0.03 || !contact && p.vy > 0.5) {
+      p.vy -= G * dt; p.y += p.vy * dt; p.airTime += dt;
+      if (p.y <= target) { p.impact = Math.max(p.impact, -p.vy); if (p.airTime > 0.6 && (Math.abs(p.roll) > 0.5 || Math.abs(p.pw) > 0.6 || -p.vy > 14)) p.landFall = true; p.y = target; p.vy = 0; }
+    }
     else { const ny = p.y + (target - p.y) * (1 - Math.exp(-dt * 30)); p.vy = clamp((ny - p.y) / dt, -3, 12); p.y = ny; p.airTime = 0; }
     p.grounded = p.y - k.cg <= gC.height + 0.2 ? 2 : 0;
+    // transferência de carga: arrancada forte descarrega a dianteira (empina), freada forte descarrega a traseira (stoppie). Só no jogador/testes (trânsito não empina)
+    const aW = G * k.fb * L / k.cg, aS = G * (1 - k.fb) * L / k.cg, thrIn = input.throttle || 0;
+    let pwT = 0;
+    if (sk >= 1 && contact) {
+      if (thrIn > 0.9 && p.gear >= 1 && p.gear <= 2 && p.accel > 0) pwT = -clamp(2.2 * (p.accel / aW - 0.9), 0, K.wheelieMax);
+      else if (brakeIn > 0.9 && v > 10 && p.accel < 0) pwT = clamp(-p.accel / aS - 0.92, 0, K.stoppieMax);
+    }
+    p.pwV += ((pwT - p.pw) * 40 - p.pwV * 9) * dt; p.pw += p.pwV * dt;
+    p.wheelieT = p.pw < -K.wheelieFall ? p.wheelieT + dt : Math.max(0, p.wheelieT - dt * 2);
+    p.lift = Math.max(0, rW.z * Math.sin(p.pw), fW.z * Math.sin(p.pw));       // o eixo que fica no chão não afunda
     const squat = clamp(p.accel * 0.012, -0.12, 0.1);
-    p.pitchV = (pitchGround + squat - p.pitch) * 12; p.pitch += p.pitchV * dt;
+    p.pitchV = (pitchGround + squat + p.pw - p.pitch) * 12; p.pitch += p.pitchV * dt;
     p.slip = Math.abs(lat); p.surface = gC.name || 'terra'; p.totalLoad = m * G;
     for (const w of p.wheels) { w.contact = true; w.offset = 0; w.compression = 0.5; w.spin += (forward / w.r) * dt; }
+    if (p.pw < -0.15) for (const w of p.wheels) if (w.front) { w.contact = false; w.offset = -k.sag; }
+    if (p.pw > 0.15) for (const w of p.wheels) if (!w.front) { w.contact = false; w.offset = -k.sag; }
     if (p.grounded === 0) p.wheels.forEach(w => { w.contact = false; w.offset = -k.sag; });
     syncSpeed(c); c.y = p.y - k.cg; p.lastX = c.x; p.lastZ = c.z;
+    p.vPx = p.vx; p.vPz = p.vz;                                               // velocidade logo antes de colisões (o piloto é ejetado com ela)
+    if (p.fallCd > 0) p.fallCd -= dt;
+    // gatilhos de queda (um evento só: bikeFall ignora o resto)
+    p.backT = forward < -2.5 ? p.backT + dt : 0;
+    if (p.slipR > (p.slipHigh ? K.slipLimit * K.highK : K.slipLimit)) bikeFall(c, p.slipHigh ? 'high' : 'low', { side: p.slipHigh ? -sgn(p.roll) : sgn(p.roll) });
+    else if (p.wheelieT > 0.4) bikeFall(c, 'wheelie', { side: sgn(p.roll) });
+    else if (p.landFall) { p.landFall = false; bikeFall(c, 'land', { dv: Math.max(5, -p.impact) }); }
+    else if (p.backT > 0.5) bikeFall(c, 'back', { side: sgn(p.roll) });
+    else if (rollA > K.fallRoll || (v < 2 && rollA > 0.9)) bikeFall(c, 'tip', { side: sgn(p.roll), dv: 3 });
+  }
+  /* moto caída: escorrega deitada até parar (atrito de deslizamento), fica no chão; pode ser levantada (bikeRaise) */
+  function stepBikeDown(c, dt, sample) {
+    const p = c.physics, k = p.cfg, L = p.wheelbase, K = bikeLimits(k), sh = Math.sin(c.h), ch = Math.cos(c.h);
+    const fW = p.wheels.find(w => w.front) || p.wheels[0], rW = p.wheels.find(w => !w.front) || p.wheels[1];
+    const gF = sample(c.x + sh * (fW.z - p.centerZ), c.z + ch * (fW.z - p.centerZ)), gR = sample(c.x + sh * (rW.z - p.centerZ), c.z + ch * (rW.z - p.centerZ)), gC = sample(c.x, c.z);
+    p.fallT += dt; if (p.fallCd > 0) p.fallCd -= dt;
+    let sp = Math.hypot(p.vx, p.vz);
+    if (p.raiseT > 0) {                                                       // sendo levantada: roll volta a 0 suavemente
+      p.raiseT -= dt; p.vx = p.vz = 0; sp = 0; p.yawV = 0; p.rollV = 0;
+      const u = clamp(1 - p.raiseT / K.raiseTime, 0, 1);
+      p.roll = p.raise0 * (1 - u * u * (3 - 2 * u));
+      if (p.raiseT <= 0) { p.raiseT = 0; p.bikeState = 'riding'; p.roll = 0; p.slipR = 0; p.pw = p.pwV = 0; p.wheelieT = 0; p.csT = 0; p.raised = true; }
+    } else {
+      if (sp > 0) { const s2 = Math.max(0, sp - K.slideMu * (gC.grip === undefined ? 1 : gC.grip) * G * dt), f = s2 / sp; p.vx *= f; p.vz *= f; sp = s2; }
+      p.yawV *= Math.exp(-dt * 1.5);
+      const rt = p.fallSide * K.lyingRoll;
+      p.rollV += ((rt - p.roll) * 60 - p.rollV * 11) * dt; p.roll += p.rollV * dt;
+      if (sp < 0.12) { p.vx = p.vz = 0; sp = 0; if (p.bikeState === 'slide') p.bikeState = 'down'; }
+      else if (p.bikeState === 'down' && sp > 0.5) p.bikeState = 'slide';
+    }
+    c.h += p.yawV * dt; c.x += p.vx * dt; c.z += p.vz * dt;
+    const target = (gF.height + gR.height) / 2 + k.cg, pitchGround = -Math.atan2(gF.height - gR.height, L);
+    if (p.y > target + 0.03) { p.vy -= G * dt; p.y += p.vy * dt; p.airTime += dt; if (p.y <= target) { p.y = target; p.vy = 0; } }
+    else { const ny = p.y + (target - p.y) * (1 - Math.exp(-dt * 30)); p.vy = clamp((ny - p.y) / dt, -3, 12); p.y = ny; p.airTime = 0; }
+    p.grounded = 2; p.pw *= Math.exp(-dt * 6); p.pwV = 0;
+    p.pitchV = (pitchGround - p.pitch) * 12; p.pitch += p.pitchV * dt;
+    p.lift = K.lyingLift * smooth(0.9, 1.4, Math.abs(p.roll));
+    p.accel = 0; p.throttle = 0; p.slip = sp; p.surface = gC.name || 'terra'; p.totalLoad = k.mass * G;
+    for (const w of p.wheels) { w.contact = true; w.offset = 0; w.compression = 0.5; w.spin += (sp / w.r) * dt * 0.4; }
+    syncSpeed(c); c.y = p.y - k.cg; p.lastX = c.x; p.lastZ = c.z; p.vPx = p.vx; p.vPz = p.vz;
+  }
+  /* ponto único de queda: estado, lado em que deita e o evento (p.fallEv) com a velocidade de ejeção e a energia do piloto.
+     cause: 'wall' | 'car' (batidas, com dv) | 'low' | 'high' | 'wheelie' | 'back' | 'land' | 'tip'. o: { dv, side, other }. Devolve o evento (ou null: já caída / antispam). */
+  function bikeFall(c, cause, o) {
+    const p = c.physics; if (!p || !p.bike || (p.bikeState && p.bikeState !== 'riding') || p.fallCd > 0) return null;
+    o = o || {};
+    const K = bikeLimits(p.cfg), vx = p.vPx === undefined ? p.vx : p.vPx, vz = p.vPz === undefined ? p.vz : p.vPz, speed = Math.hypot(vx, vz);
+    const sh = Math.sin(c.h), ch = Math.cos(c.h), side = o.side || (p.roll >= 0 ? 1 : -1);
+    const dv = o.dv !== undefined ? o.dv : cause === 'low' ? speed * 0.55 : cause === 'high' ? speed * 0.8 : cause === 'wheelie' ? 4 + speed * 0.2 : speed * 0.5;
+    const crash = cause === 'wall' || cause === 'car' || cause === 'land' || cause === 'tip', soft = crash && dv < K.ejectDv && speed <= K.ejectSpeed;
+    let ex, ez, ey;
+    if (cause === 'low') { ex = vx * 0.5; ez = vz * 0.5; ey = 0.3; }
+    else if (cause === 'high') { const out = sgn(p.roll) * 2; ex = vx + ch * out; ez = vz - sh * out; ey = 3.5 + 0.2 * speed; }
+    else if (cause === 'wheelie' || cause === 'back') { ex = vx * 0.2 - sh * 2.5; ez = vz * 0.2 - ch * 2.5; ey = 1.5; }
+    else if (soft) { ex = vx * 0.5; ez = vz * 0.5; ey = 0.8; }
+    else {
+      const ov = o.other && o.other.physics ? o.other.physics : null;
+      ex = cause === 'car' && ov ? vx * 0.5 + ov.vx * 0.7 : vx * 0.95; ez = cause === 'car' && ov ? vz * 0.5 + ov.vz * 0.7 : vz * 0.95; ey = 1.5 + 0.12 * speed;
+    }
+    const es = Math.hypot(ex, ez); if (es > 26) { ex *= 26 / es; ez *= 26 / es; }
+    const ev = { cause, vx: ex, vz: ez, vy: ey, speed, dv, soft, side, hp: bikeInjury(dv), rider: !p.riderOff, other: o.other || null, x: c.x, z: c.z };
+    p.bikeState = 'slide'; p.fallT = 0; p.fallSide = side; p.fallCd = K.cooldown; p.slipR = 0; p.pw = p.pwV = 0; p.wheelieT = 0; p.csT = 0; p.raiseT = 0;
+    if (cause === 'high') p.yawV += side * 1.2;
+    p.riderOff = true; p.fallEv = ev;
+    return ev;
+  }
+  /* batida da moto (parede ou outro veículo): impact = velocidade relativa na normal (m/s); nx,nz = normal apontando PARA a moto.
+     Devolve o evento de queda se passou do limite da moto. */
+  function bikeHit(c, impact, other, nx, nz) {
+    const p = c.physics; if (!p || !p.bike || (p.bikeState && p.bikeState !== 'riding') || p.fallCd > 0) return null;
+    if (impact < bikeLimits(p.cfg).fallDv) return null;
+    const lat = nx * Math.cos(c.h) - nz * Math.sin(c.h);              // componente da normal para a esquerda da moto
+    return bikeFall(c, other ? 'car' : 'wall', { dv: impact, other, side: Math.abs(lat) > 0.15 ? (lat > 0 ? 1 : -1) : (p.roll >= 0 ? 1 : -1) });   // cai para o lado de onde veio a pancada
+  }
+  /* levanta a moto caída (parada): ao fim ela volta ao estado 'riding' (vazia). true se começou. */
+  function bikeRaise(c) {
+    const p = c.physics; if (!p || !p.bike || !p.bikeState || p.bikeState === 'riding') return false;
+    if (p.raiseT > 0) return true;
+    if (Math.hypot(p.vx, p.vz) > 0.6) return false;
+    p.raiseT = bikeLimits(p.cfg).raiseTime; p.raise0 = p.roll; p.rest = null; return true;
   }
 
   function step(c, input, dt, sample) { return c.physics.bike ? stepBike(c, input, dt, sample) : stepCar(c, input, dt, sample); }
@@ -980,6 +1112,6 @@
     impulse(a, tx * jt, tz * jt, ax, az); if (pb) impulse(b, -tx * jt, -tz * jt, bx, bz);
     return -approach;
   }
-  const api = { create, step, TRIP, rotMat, eulerOf, point, rotate, collide, impulse, kick, crashKick, ROLLOVER: ROLL, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, factorySpec, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
+  const api = { create, step, TRIP, rotMat, eulerOf, point, rotate, collide, impulse, kick, crashKick, bikeFall, bikeHit, bikeRaise, bikeInjury, BIKE_FALL, ROLLOVER: ROLL, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, factorySpec, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
   if (typeof module === 'object' && module.exports) module.exports = api; else scope.CarPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

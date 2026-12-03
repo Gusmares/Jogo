@@ -96,8 +96,11 @@ function alignWeaponArm(a, A) {
   _ad.setFromUnitVectors(_ab, _at); const ang = 2 * Math.acos(clamp(_ad.w, -1, 1)); if (ang >= 0.004 && ang <= 1.4) { ua.parent.getWorldQuaternion(_pq); const t = _pq.clone().invert().multiply(_ad).multiply(_pq); ua.quaternion.premultiply(t); }
   if (A.lhand) leftHandIK(a, A);
 }
-function updatePlayerActor(dt, spd, onGround, gy) {
+/* moved (opcional): deslocamento real do quadro em metros (depois das colisões) — a fase da passada anda pela distância percorrida, não pelo relógio */
+function updatePlayerActor(dt, spd, onGround, gy, moved) {
   const a = player.actor; if (!a) return;
+  const dist = moved === undefined ? spd * dt : moved; let L = null;           // L: pose de locomoção do quadro (Locomotion.pose) ou null (parado/outros clipes)
+  const gait = (clips, force) => { const r = Locomotion.pose(player, clips, spd, dist, dt, force); if (!r.move) return null; L = r; return r.clip; };
   a.group.visible = player.mesh.visible && !player.car;
   const p = player.mesh.position;
   a.group.position.set(p.x, (player.dead ? player.y : p.y) + a.footOffset, p.z); a.group.rotation.y = player.mesh.rotation.y;
@@ -111,21 +114,18 @@ function updatePlayerActor(dt, spd, onGround, gy) {
   else if (emoteOn && findClip(emoteOn)) { clip = emoteOn; }
   else if (armed && wAnim(ws).melee && weapons.meleeT > 0 && weapons.meleeClip) {          // golpe de faca/katana: clipe inteiro
     clip = weapons.meleeClip; loop = false; if (weapons.meleeId !== lastMeleeSeen) { lastMeleeSeen = weapons.meleeId; restart = true; }
-    player.h += wrap(cam.a - player.h) * Math.min(1, dt * 14); a.group.rotation.y = player.h; player.mesh.rotation.y = player.h;
+    player.h = Locomotion.turnTo(player.h, cam.a, 14, dt); a.group.rotation.y = player.h; player.mesh.rotation.y = player.h;
   }
   else if (armed && !wAnim(ws).melee && !weaponAim() && weapons.reloading <= 0) {
     // arma em descanso (sem mirar): pistola/SMG de uma mão fica na mão, ao lado do corpo, com a locomoção normal;
     // fuzil/escopeta/MP5 vão nas duas mãos com o grupo "armed" do SA (IDLE_armed, WALK_armed, run_armed)
     const A = wAnim(ws); restHold = true;
-    if (A.twoHand) { clip = spd > 2.8 ? 'run_armed' : spd > 0.5 ? 'WALK_armed' : 'IDLE_armed'; rate = spd > 2.8 ? clamp(spd / 4.6, 0.7, 1.8) : spd > 0.5 ? clamp(spd / 1.8, 0.6, 1.6) : 1; }
-    else if (spd > 6.5) { clip = 'sprint_civi'; rate = clamp(spd / 7.5, 0.6, 1.5); }
-    else if (spd > 2.8) { clip = 'run_player'; rate = clamp(spd / 4.8, 0.6, 1.5); }
-    else if (spd > 0.5) { clip = 'WALK_player'; rate = clamp(spd / 1.8, 0.6, 1.6); }
-    else clip = 'IDLE_stance';
+    if (A.twoHand) clip = gait(Locomotion.GAITS.armed) || 'IDLE_armed';
+    else clip = gait(Locomotion.GAITS.unarmed) || 'IDLE_stance';
   }
   else if (armed && !wAnim(ws).melee) {
     // armado e mirando/atirando/recarregando: a pose é sempre a da empunhadura em que a arma foi calibrada. Mirando, o corpo acompanha a câmera; andar de lado/de costas usa GunMove_*; o tiro dá o recuo (parado: clipe inteiro; andando: só nos braços)
-    const A = wAnim(ws); if (weaponAim()) { player.h += wrap(cam.a - player.h) * Math.min(1, dt * 18); a.group.rotation.y = player.h; player.mesh.rotation.y = player.h; }
+    const A = wAnim(ws); if (weaponAim()) { player.h = Locomotion.turnTo(player.h, cam.a, 18, dt); a.group.rotation.y = player.h; player.mesh.rotation.y = player.h; }
     const fwd = player.vx * Math.sin(player.h) + player.vz * Math.cos(player.h), side = player.vx * Math.cos(player.h) - player.vz * Math.sin(player.h);
     const oh = !!(A.oneHand || A.twoHand); let ovc = A.fire, ovt = A.pose || 0;
     if (oh && weapons.reloading > 0) { const cl = findClip(A.reload); ovc = A.reload; ovt = cl ? clamp((1 - weapons.reloading / Math.max(0.3, ws.reload)) * cl.duration, 0, cl.duration) : 0; }
@@ -136,19 +136,17 @@ function updatePlayerActor(dt, spd, onGround, gy) {
       if (weapons.shotId !== lastShotSeen) { lastShotSeen = weapons.shotId; restart = !A.holdFire; }
       clip = A.fire; loop = false; if (justShot && !A.holdFire) rate = 1.7; else hold = true;                 // pose de mira = primeiro quadro do clipe de tiro (arma no ombro / mãos juntas)
     } else {
-      clip = Math.abs(fwd) >= Math.abs(side) ? (fwd >= 0 ? 'GunMove_FWD' : 'GunMove_BWD') : (side >= 0 ? 'GunMove_L' : 'GunMove_R'); rate = clamp(spd / 2.2, 0.5, 1.6);
+      clip = Math.abs(fwd) >= Math.abs(side) ? (fwd >= 0 ? 'GunMove_FWD' : 'GunMove_BWD') : (side >= 0 ? 'GunMove_L' : 'GunMove_R'); clip = gait([clip], true) || clip;
       overlay = ovc; ovT = (weapons.sinceShot < 0.4 && !A.holdFire) ? weapons.sinceShot * 1.8 : ovt;            // pernas andando; braços na pose de mira (e no recuo)
     }
   }
   else if (player.skidT > 0 && spd > 1.5 && hasClipP('Run_stopR')) { clip = 'Run_stopR'; loop = false; rate = 1.25; }        // meia-volta correndo: derrapa antes de virar
   else if (player.stopT > 0 && spd > 1.2 && hasClipP('Run_stop')) { clip = 'Run_stop'; loop = false; rate = 1.1; }           // soltou a corrida: freada
-  else if (spd > 6.5) { clip = 'sprint_civi'; rate = clamp(spd / 7.5, 0.6, 1.5); }
-  else if (spd > 2.8) { clip = 'run_player'; rate = clamp(spd / 4.8, 0.6, 1.5); }
-  else if (spd > 0.5) { clip = 'WALK_player'; rate = clamp(spd / 1.8, 0.6, 1.6); }
-  else clip = 'IDLE_stance';
-  if (!hasClipP(clip)) clip = 'IDLE_stance';
+  else clip = gait(Locomotion.GAITS.unarmed) || 'IDLE_stance';          // blend space walk/run/sprint por velocidade, taxa = velocidade real / velocidade de passada do clipe
+  if (!hasClipP(clip)) { clip = 'IDLE_stance'; L = null; }
+  if (L && L.clip !== clip) L = null;
   let ok;
-  if (restart && a.ap) { ok = !!findClip(clip); if (ok) { a.ap.play(clip, { loop, fade: 0.05, restart: true }); a.ap.speed = rate; } } else ok = playClip(a, clip, loop, rate);
+  if (restart && a.ap) { ok = !!findClip(clip); if (ok) { a.ap.play(clip, { loop, fade: 0.05, restart: true }); a.ap.speed = rate; } } else ok = L ? playLoco(a, L) : playClip(a, clip, loop, rate);
   if (hold && a.ap && a.ap.name === clip) { a.ap.time = (ws && wAnim(ws).pose) || 0; a.ap.speed = 0.0001; }
   if (a.ap) { if (overlay && findClip(overlay)) { a.ap.setOverlay(overlay, overlay === "Drive_L" ? ARM_BONE_IDS : UPPER_BONE_IDS); a.ap.overlay.time = Math.min(ovT, findClip(overlay).duration); } else if (a.ap.overlay) a.ap.setOverlay(null); }
   if (!ok) animateProcedural(a, dt, spd > 2.8 ? 'run' : spd > 0.5 ? 'walk' : 'idle', spd);
@@ -159,7 +157,14 @@ function updatePlayerActor(dt, spd, onGround, gy) {
   /* inclinação na curva/arrancada e cabeça olhando para onde a câmera olha (estilo GTA IV) */
   a.group.rotation.order = 'YXZ'; const freeBody = !player.dead && !air && !emoteOn && player.stun <= 0;
   a.group.rotation.z = freeBody ? (player.lean || 0) : 0; a.group.rotation.x = freeBody ? (player.pitchLean || 0) : 0;
-  if (ok && typeof headLook === 'function') { const aimingHead = armed && !restHold; headLook(a, freeBody && !aimingHead && spd < 7 ? clamp(wrap(cam.a - player.h), -1.15, 1.15) * 0.8 : 0); }
-  if (ok) plantActor(a, player.dead ? player.y : p.y);
+  /* IK procedural (foot-ik.js, look-ik.js, hand-ik.js): pés no terreno com travamento de apoio + pelve (assume o plantActor), olhar com limites por osso (assume o headLook) e Hand IK livre.
+     Fica por último: depois de clipe, mira, arma e animIkFinal (que têm prioridade nos braços; o Hand IK sai das mãos ocupadas pela arma). Sem o módulo/desligado, valem plantActor e headLook de antes. */
+  const ikRes = ok && typeof NeonCharIK !== 'undefined' ? NeonCharIK.player(a, {
+    dt, groundY: player.dead ? player.y : p.y, platform: player.platform || null, feet: freeBody && !player.car && !player.trans,
+    lookOn: freeBody && spd < 7, lookYaw: clamp(wrap(cam.a - player.h), -2.6, 2.6), lookPitch: armed && !restHold ? 0 : clamp(-(cam.p - 0.25) * 0.6, -0.5, 0.5), spine: !armed,
+    handsOff: !!(player.car || player.trans), busy: { rhand: armed, lhand: armed && (wAnim(ws).twoHand || !!wAnim(ws).lhand) }
+  }) : null;
+  if (ok && !(ikRes && ikRes.look) && typeof headLook === 'function') { const aimingHead = armed && !restHold; headLook(a, freeBody && !aimingHead && spd < 7 ? clamp(wrap(cam.a - player.h), -1.15, 1.15) * 0.8 : 0); }
+  if (ok && !(ikRes && ikRes.plant)) plantActor(a, player.dead ? player.y : p.y);
 }
 // A economia restaura a skin possuída depois de carregar os catálogos.
