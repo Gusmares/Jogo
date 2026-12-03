@@ -337,7 +337,7 @@ async function edApi(route, data) {
     throw new Error('Serviço local da engine indisponível. ' + launch, { cause: error });
   }
   const j = await r.json().catch(() => ({ ok: false, error: 'Resposta inválida da engine (HTTP ' + r.status + '). ' + launch }));
-  if (!r.ok || (!j?.ok && !(route === 'sockets' && j?.weapons))) throw new Error(j?.error || 'A operação falhou (HTTP ' + r.status + ').');
+  if (!r.ok || (!j?.ok && !(route === 'sockets' && j?.weapons))) throw Object.assign(new Error(j?.error || 'A operação falhou (HTTP ' + r.status + ').'), { data: j });
   return j;
 }
 async function edSave() {
@@ -350,19 +350,21 @@ async function edSave() {
   try { await edApi('save', { file: ED.file, text }); setDirty(false); edToast('Mapa salvo — ' + ED.file); return true; }
   catch (e) { edToast('Não salvou: ' + e.message, 5000); return false; }
 }
-async function edPlay(modelId) {
+async function edPlay(modelId, track) {
   if (ED.dirty && !(await edSave())) return;
   const hit = edHitPoint(edCenterRay()), p = hit ? hit.p : new THREE.Vector3(fly.x, carGroundHeight(fly.x, fly.z), fly.z);
   const h = ((fly.yaw / DEG + 180) % 360 + 360) % 360, b = { x: p.x, y: p.y, z: p.z, h };
   if (typeof modelId === 'string') b.car = modelId;
+  if (typeof track === 'string') b.track = track;                            // estação da pista de testes
   if (ED.desktop) { try { await edApi('play', b); } catch (e) { edToast(e.message); } }
-  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : ''), '_blank');
+  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : ''), '_blank');
 }
 /* acompanha uma tarefa demorada (importar, gerar .exe) e devolve o resultado */
 async function edJob(id, onLog) {
   for (;;) { const { job } = await edApi('job', { id }); if (onLog) onLog(job.log); if (job.done) return job; await new Promise(r => setTimeout(r, 700)); }
 }
 async function edLoadModels() {
+  await reloadVehicleData();
   try { ED.models = (await edApi('models')).models; }
   catch (e) { try { const c = await assetCatalogReady; ED.models = c.vehicles.map(v => ({ id: v.id, name: v.name || v.id, kind: v.kind || 'car' })).concat(c.weapons.map(w => ({ id: w.id, name: w.name || w.id, kind: 'prop' }))); } catch (e2) { ED.models = []; } }
   edEmit('models');
@@ -373,7 +375,7 @@ function edToast(t, ms) { const el = document.getElementById('edToast'); el.text
 /* ---------------- entrada (o editor captura o teclado/mouse antes do jogo) ---------------- */
 const edTyping = e => { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); };
 function edKeyDown(e) {
-  const inspector = document.querySelector('.vi-dialog[open]');
+  const inspector = document.querySelector('.vi-dialog[open]') || document.querySelector('.vr-dialog[open]') || document.querySelector('.vim-dialog[open]');
   if (inspector) {                                                   // o inspetor recebe os próprios atalhos; mapa e jogo não veem a tecla
     inspector.dispatchEvent(new CustomEvent('vi-key', { detail: e }));
     e.stopImmediatePropagation();

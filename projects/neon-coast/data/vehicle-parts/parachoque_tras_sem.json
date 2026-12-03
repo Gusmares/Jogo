@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "parachoque_tras_sem",
+  "name": "Sem para-choque",
+  "slot": "rearBumper",
+  "description": "Tira o para-choque traseiro.",
+  "mass": -8,
+  "body": {
+    "hide": true
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

@@ -6,10 +6,20 @@ const assetCatalogReady = fetch('assets/catalog.json').then(r => { if (!r.ok) th
 const trafficModels = [];
 const TRAFFIC_POOL = 14;
 let trafficCatalog = [];
-function pickTrafficType() {
-  const total = trafficModels.reduce((s, t) => s + (t.man.trafficWeight || 1), 0);
-  let n = Math.random() * total;
-  return trafficModels.find(t => (n -= (t.man.trafficWeight || 1)) < 0) || trafficModels[0];
+/* perfis de trânsito (região e horário): sem o arquivo, nada muda */
+const loadTrafficProfiles = () => fetch('data/vehicle-traffic.json', { cache: 'no-store' })
+  .then(r => r.ok ? r.json() : null).then(data => VehicleDefs.setProfiles(data))
+  .catch(error => console.warn('Perfis de trânsito indisponíveis.', error));
+const trafficRegion = (x, z) => { const city = cityAt(x, z); return city ? city.id : onHighway(x, z, 6) ? 'rodovia' : nearestCity(x, z).id; };
+/* quanto o perfil do veículo multiplica o peso num ponto do mapa (padrão: onde o jogador está), na hora do jogo */
+function trafficFactorAt(id, x, z) {
+  const at = player.car || player;
+  return VehicleDefs.trafficFactor(id, trafficRegion(x === undefined ? at.x : x, z === undefined ? at.z : z), hour);
+}
+/* modelo para um carro que nasce em (x,z). undefined = nenhum modelo carregado; null = nenhum pode aparecer ali agora */
+function pickTrafficType(x, z) {
+  if (!trafficModels.length) return undefined;
+  return VehicleDefs.pickWeighted(trafficModels, t => (t.man.trafficWeight || 1) * trafficFactorAt(t.id, x, z));
 }
 function applyTrafficModel(c, type) {
   if (!type || c === player.car || c.personal) return;
@@ -22,9 +32,8 @@ function applyTrafficModel(c, type) {
 }
 /* sorteio ponderado de um modelo do catálogo que ainda não está no rodízio */
 function drawCatalogModel() {
-  const free = trafficCatalog.filter(v => !trafficModels.some(t => t.id === v.id)); if (!free.length) return null;
-  const total = free.reduce((s, v) => s + v.weight, 0); let n = Math.random() * total;
-  return free.find(v => (n -= v.weight) < 0) || free[0];
+  const free = trafficCatalog.filter(v => !trafficModels.some(t => t.id === v.id));
+  return VehicleDefs.pickWeighted(free, v => v.weight * trafficFactorAt(v.id));   // quem pode circular onde o jogador está
 }
 async function rotateTraffic() {
   const v = drawCatalogModel(); if (!v) return;
@@ -34,14 +43,15 @@ async function rotateTraffic() {
 }
 const trafficReady = assetCatalogReady.then(async catalog => {
   if (window.NEON_EDITOR) return trafficModels;
-  trafficCatalog = catalog.vehicles.filter(v => v.weight > 0 && !v.service);
+  await Promise.all([vehicleDefsReady, loadTrafficProfiles()]);
+  trafficCatalog = VehicleDefs.traffic(catalog.vehicles);          // respeita desativados e o que foi marcado nas definições
   const first = []; for (let k = 0; k < 10; k++) { const v = drawCatalogModel(); if (!v) break; first.push(v); trafficModels.push({ id: v.id, man: { trafficWeight: 0 }, placeholder: true }); }
   trafficModels.length = 0;
   for (let k = 0; k < first.length; k += 4) {                       // poucos por vez: não satura a rede
     const res = await Promise.allSettled(first.slice(k, k + 4).map(v => loadVehicleType(v.id)));
     res.forEach(r => { if (r.status === 'fulfilled') trafficModels.push(r.value); else console.warn('Veículo civil:', r.reason); });
   }
-  window.upgradeTrafficCar = c => applyTrafficModel(c, pickTrafficType());
+  window.upgradeTrafficCar = (c, type) => applyTrafficModel(c, type || pickTrafficType(c.x, c.z));
   setInterval(() => { if (typeof started === 'undefined' || started) rotateTraffic(); }, 20000);
   // ?showroom: todos os modelos estacionados lado a lado perto do início (carrega em sequência)
   if (location.search.includes('showroom')) (async () => {

@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "rodas_esportivas",
+  "name": "Rodas esportivas",
+  "slot": "wheels",
+  "description": "Liga de raios, um pouco maior e mais larga",
+  "mass": 8,
+  "modifiers": { "gripFront": { "mul": 1.03 }, "gripRear": { "mul": 1.03 } },
+  "wheel": { "radius": 0.385, "width": 0.27, "from": { "model": "peugeot_206", "set": 0 } },
+  "compatibility": { "kinds": ["car"], "factoryRadius": [0.3, 0.42] }
+}

@@ -80,9 +80,10 @@ function makeTexMaterial(m, base, man, extra) {
   if (m.plate) { mat.map = plateTexture(0); mat.roughness = 0.45; mat.metalness = 0.1; }
   // faróis/lanternas sem textura (cores "mágicas" do SA): brilho próprio leve
   if (m.lamp && !m.tex) { mat.emissive = mat.color.clone().multiplyScalar(m.lamp === 'tail' ? 1.4 : 1); vehLampMats.push(mat); mat.roughness = 0.2; }
-  if (m.glass || /^(vidro|vidros|glass|windscreen|windshield)/i.test(m.tex || '') || (!m.tex && m.opacity>0 && m.opacity<0.82 && m.color.every(v=>v<=60))) {
+  // m.solid: o Vehicle Studio marcou o material como NÃO sendo vidro (vale mais que o palpite pelo nome/cor)
+  if (m.glass || (!m.solid && (/^(vidro|vidros|glass|windscreen|windshield)/i.test(m.tex || '') || (!m.tex && m.opacity>0 && m.opacity<0.82 && m.color.every(v=>v<=60))))) {
     mat.color.setRGB(0.55, 0.67, 0.74); mat.transparent = true; mat.opacity = 0.22; mat.depthWrite = false;
-    mat.side = THREE.DoubleSide; mat.metalness = 0.1; return mat;
+    mat.side = THREE.DoubleSide; mat.metalness = 0.1; mat.userData.glass = true; return mat;
   }
   if (m.opacity < 1) { mat.transparent = true; mat.opacity = Math.max(0.35, m.opacity); mat.depthWrite = false; }
   return mat;
@@ -166,6 +167,41 @@ const vehicleWorkshopReady = Promise.all([
     if (data.sharedTextures) Object.assign(vehicleSharedTextures, data.sharedTextures);
   })
 ]);
+/* definições de veículo (variantes e ajustes): índice mantido pelo NEON ENGINE; sem o arquivo, nada muda */
+const loadVehicleDefs = () => fetch('data/vehicles/index.json', { cache: 'no-store' })
+  .then(response => response.ok ? response.json() : response.status === 404 ? { version: 1, vehicles: {} } : null)
+  .then(data => data ? VehicleDefs.set(data) : [])
+  .catch(error => { console.warn('Definições de veículos indisponíveis.', error); return []; });
+const vehicleDefsReady = loadVehicleDefs();
+/* editor: relê o índice e descarta os tipos que mudaram (o próximo carregamento já vem atualizado) */
+async function reloadVehicleDefs() {
+  await vehicleDefsReady;
+  for (const id of await loadVehicleDefs()) { delete vehTypes[id]; delete vehReady[id]; }
+}
+/* editor: o modelo mudou no disco (reimportação, desfazer): descarta tudo que veio dele */
+function forgetVehicleType(asset) {
+  for (const id of Object.keys(vehTypes)) if (VehicleDefs.asset(id) === asset || id === asset) { delete vehTypes[id]; delete vehReady[id]; }
+  for (const url of [...VEH_TEX.keys()]) if (url.includes('/' + VEH_BASE + asset + '/')) VEH_TEX.delete(url);
+  vehicleMeshLoads.delete(asset);
+}
+/* editor: relê reparos, eixos e definições (depois de salvar, desfazer ou refazer no Vehicle Studio) */
+async function reloadVehicleData() {
+  await Promise.all([vehicleDrivetrainsReady, vehicleWorkshopReady]);
+  const changed = new Set();
+  for (const [table, file] of [[vehicleRepairs, 'vehicle-repairs.json'], [vehicleDrivetrains, 'vehicle-drivetrains.json']]) {
+    const data = await loadVehicleData(file);
+    if (data?.version !== 1 || !data.models) continue;
+    for (const id of new Set([...Object.keys(table), ...Object.keys(data.models)])) {
+      if (JSON.stringify(table[id]) === JSON.stringify(data.models[id])) continue;
+      if (data.models[id]) table[id] = data.models[id]; else delete table[id];
+      changed.add(id);
+    }
+  }
+  for (const id of Object.keys(vehTypes)) {                         // inclui as variantes do modelo
+    if (changed.has(VehicleDefs.asset(id).toLowerCase())) { delete vehTypes[id]; delete vehReady[id]; }
+  }
+  await reloadVehicleDefs();
+}
 function vehicleAppearanceFamily(id) {
   return Object.entries(vehicleFamilies).find(([, members]) => Array.isArray(members) && members.includes(id));
 }
@@ -331,6 +367,16 @@ function applyVehiclePartEdits(geo, parts) {
   for (const edit of edits) { delete edit.matrix; delete edit.normalMatrix; }
   return result;
 }
+/* material substituído no Vehicle Studio: { tex (conferência), like?: índice copiado, finish?: glass|paint|solid, color?: [r,g,b] } */
+function vehicleMaterialEdit(list, index, edit) {
+  const own = list[index];
+  if (!edit || (own.tex || '') !== (edit.tex || '')) return own;          // modelo reconvertido: ajuste antigo é ignorado
+  const out = { ...(list[edit.like] || own) };
+  if (edit.finish === 'glass') Object.assign(out, { glass: true, paint: false, solid: false });
+  else if (edit.finish === 'paint' || edit.finish === 'solid') Object.assign(out, { glass: false, paint: edit.finish === 'paint', solid: true, opacity: 1 });
+  if (edit.color) out.color = edit.color.slice();
+  return out;
+}
 function vehicleRepairManifest(source, repair) {
   if (!repair) return source;
   const vec = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
@@ -341,8 +387,11 @@ function vehicleRepairManifest(source, repair) {
         width: Number.isFinite(edit.width) ? edit.width : undefined } : wheel;
   });
   const door = source.door && vec(repair.door?.pivot) && vec(repair.door?.offset)
-    ? { ...source.door, pivot: repair.door.pivot, offset: repair.door.offset } : source.door;
-  return { ...source, wheels, door };
+    ? { ...source.door, pivot: repair.door.pivot, offset: repair.door.offset, ...(Number.isFinite(repair.door.angle) && { angle: repair.door.angle }) } : source.door;
+  const materials = repair.materials && source.materials
+    ? source.materials.map((material, index) => vehicleMaterialEdit(source.materials, index, repair.materials[index])) : source.materials;
+  const steering = vec(repair.steering?.pivot) && Array.isArray(repair.steering.ranges) ? repair.steering : source.steering;
+  return { ...source, wheels, door, materials, ...(steering && { steering }) };
 }
 function readVehicleMeshes(base, meshes) {
   const job = Promise.all(Object.entries(meshes).map(async ([name, mesh]) => [name, await buildBinGeo(base, mesh)]))
@@ -368,20 +417,115 @@ async function vehicleMeshes(id, manifest) {
   return { geo: await readVehicleMeshes(base, manifest.meshes), shared: false };
 }
 
+/* ---------- peças e aparência (data/vehicles/index.json) ---------- */
+/* desenho de roda vindo de outro modelo: entra como o conjunto "P", com os materiais dele (as texturas continuam compartilhadas) */
+async function vehiclePartWheel(from, man, geo) {
+  try {
+    const base = VEH_BASE + from.model + '/', donor = await (await fetch(base + 'model.json')).json(), key = 'wheel' + from.set;
+    const meshes = { full: donor.meshes[key], lod: donor.meshes[key + 'Lod'] || donor.meshes[key] };
+    const loaded = await readVehicleMeshes(base, meshes);
+    centerVehicleWheelMeshes({ wheel0: loaded.full, wheel0Lod: loaded.lod }, [{ set: 0 }]);
+    const used = [...new Set([...loaded.full.groups, ...loaded.lod.groups].map(g => g.materialIndex))];
+    const entries = [], mats = [], textures = {};
+    for (const index of used) {
+      const material = { ...donor.materials[index], paint: false };
+      mats.push(makeTexMaterial(material, base, donor));
+      if (material.tex && donor.textures[material.tex]) {
+        const name = from.model + ':' + material.tex;
+        textures[name] = '../' + from.model + '/' + donor.textures[material.tex];
+        material.tex = name;
+      }
+      entries.push(material);
+    }
+    for (const mesh of new Set([loaded.full, loaded.lod])) for (const group of mesh.groups) group.materialIndex = man.materials.length + used.indexOf(group.materialIndex);
+    geo.wheelP = loaded.full; geo.wheelPLod = loaded.lod;
+    loaded.full.computeBoundingBox();
+    const size = loaded.full.boundingBox.getSize(new THREE.Vector3()), left = donor.wheels.find(w => w.set === from.set && w.pos[0] > 0);
+    return { set: 'P', radius: size.y / 2, width: size.x, flipLeft: left ? !!left.flip : true, entries, mats, textures };
+  } catch (error) { console.warn('Desenho de roda indisponível:', from.model, error); return null; }
+}
+/* cor das rodas: cópias das malhas e dos materiais de roda (a carroceria usa os mesmos índices); o pneu fica como está
+   (reconhecido pelo nome do material ou por ser só a banda de fora da roda) */
+function vehicleTyreGroup(geometry, group, radius) {
+  const p = geometry.attributes.position, index = geometry.index.array;
+  let inner = Infinity, outer = 0;
+  for (let i = group.start; i < group.start + group.count; i++) {
+    const r = Math.hypot(p.getY(index[i]), p.getZ(index[i]));
+    inner = Math.min(inner, r); outer = Math.max(outer, r);
+  }
+  return outer > radius * .92 && inner > radius * .55;
+}
+function tintVehicleWheels(man, geo, mats, color) {
+  const copies = new Map(), sets = new Map();
+  const tinted = index => {
+    const material = man.materials[index];
+    if (/tyre|tire|pneu/i.test(material.tex || '')) return index;
+    if (!copies.has(index)) {
+      const copy = mats[index].clone();
+      copy.color.set(color);
+      copies.set(index, mats.length);
+      mats.push(copy);
+      man.materials.push({ ...material, paint: false, color: [0, 2, 4].map(i => parseInt(color.slice(1 + i, 3 + i), 16)) });
+    }
+    return copies.get(index);
+  };
+  man.wheels = man.wheels.map(wheel => {
+    if (!sets.has(wheel.set)) {
+      const next = wheel.set + 'T';
+      for (const lod of ['', 'Lod']) {
+        const source = geo['wheel' + wheel.set + lod];
+        if (!source) continue;
+        const copy = geo['wheel' + next + lod] = source.clone();
+        source.computeBoundingBox();
+        const radius = (source.boundingBox.max.y - source.boundingBox.min.y) / 2;
+        for (const group of copy.groups) if (!vehicleTyreGroup(copy, group, radius)) group.materialIndex = tinted(group.materialIndex);
+      }
+      sets.set(wheel.set, next);
+    }
+    return { ...wheel, set: sets.get(wheel.set) };
+  });
+}
+/* pintura (primária e secundária), interior, vidros e faróis da definição: materiais do TIPO (todas as cópias do veículo compartilham) */
+const VEH_FINISH = { gloss: [0.3, 0.35], metallic: [0.26, 0.65], matte: [0.92, 0.04], pearl: [0.2, 0.45] };    // [rugosidade, metal]
+const VEH_INTERIOR_TEX = /interior|seat|banco|dash|painel|steering/i;
+function applyVehicleLook(man, mats) {
+  const { paint, paint2, interior, glass, lights } = man.appearance || {};
+  man.materials.forEach((material, i) => {
+    const mat = mats[i];
+    if (mat.userData.glass) {
+      if (glass?.color) mat.color.set(glass.color);
+      if (glass?.opacity !== undefined) mat.opacity = glass.opacity;
+    } else if (material.paint && (paint || paint2)) {
+      const own = material.paint2 ? paint2 || {} : {};                    // sem ajuste próprio, a cor secundária segue a principal
+      const color = own.color || paint?.color, finish = own.finish || paint?.finish;
+      if (color) mat.color.set(color);
+      if (VEH_FINISH[finish]) [mat.roughness, mat.metalness] = VEH_FINISH[finish];
+    } else if (interior?.color && VEH_INTERIOR_TEX.test(material.tex || material.missingTex || '')) {
+      mat.color.set(interior.color);
+    } else if (material.lamp && lights) {
+      const tint = material.lamp === 'tail' ? lights.tail : lights.head;
+      if (tint) mat.emissive.set(tint);
+      if (lights.intensity !== undefined) mat.userData.glow = mat.emissiveIntensity = lights.intensity;
+    }
+  });
+}
+
 function loadVehicleType(id) {
   if (!vehTypes[id]) vehTypes[id] = (async () => {
-    const base = VEH_BASE + id + '/', fileMan = await (await fetch(base + 'model.json')).json();
+    await vehicleDefsReady;
+    const asset = VehicleDefs.asset(id);                          // variante usa a pasta (e os ajustes antigos) do modelo
+    const base = VEH_BASE + asset + '/', fileMan = await (await fetch(base + 'model.json')).json();
     await Promise.all([vehicleDrivetrainsReady, vehicleWorkshopReady]);
     const [{ geo, shared }, cargoLiveries] = await Promise.all([
-      vehicleMeshes(id, fileMan),
+      vehicleMeshes(asset, fileMan),
       Promise.all((fileMan.cargoLiveries || []).map(async livery => ({ ...livery, geometry: await buildBinGeo(base, livery.mesh) })))
     ]);
-    const family = vehicleAppearanceFamily(id);
+    const family = vehicleAppearanceFamily(asset);
     centerVehicleWheelMeshes(geo, fileMan.wheels || []);
     const sourceMan = alignVehicleWheels(fileMan, geo);          // "original" = já alinhado; o ajuste manual vem por cima
-    let man = vehicleRepairManifest(sourceMan, vehicleRepairs[id]);
+    let man = vehicleRepairManifest(sourceMan, vehicleRepairs[asset]);
     const canonical = family?.[0], sharedTextures = vehicleSharedTextures[canonical];
-    if (shared && canonical !== id && Array.isArray(sharedTextures)) {
+    if (shared && canonical !== asset && Array.isArray(sharedTextures)) {
       const textures = { ...man.textures };
       for (const name of sharedTextures) {
         const file = textures[name];
@@ -390,8 +534,40 @@ function loadVehicleType(id) {
       man = { ...man, textures };
     }
     const rawGeo = { body: geo.body, door: geo.door };
-    Object.assign(geo, applyVehiclePartEdits(geo, vehicleRepairs[id]?.parts));
-    const type = { id, man, sourceMan, geo, rawGeo, family, cargoLiveries, mats: man.materials.map(m => makeTexMaterial(m, base, man)) };
+    Object.assign(geo, applyVehiclePartEdits(geo, vehicleRepairs[asset]?.parts));
+    let donor = null;
+    const entry = VehicleDefs.get(id);
+    if (entry) {                                                   // definição por cima: model.json -> reparos -> peças -> definição
+      const from = entry.parts?.find(p => p.wheel?.from)?.wheel.from;
+      if (from) donor = await vehiclePartWheel(from, man, geo);
+      const widths = {};
+      for (const wheel of man.wheels || []) {
+        const mesh = geo['wheel' + wheel.set];
+        if (mesh) { mesh.computeBoundingBox(); widths[wheel.set] = mesh.boundingBox.max.x - mesh.boundingBox.min.x; }
+      }
+      man = VehicleDefs.apply(man, id, widths, donor);
+      const swaps = Object.entries(man.appearance?.textures || {}).filter(([name, file]) => file && man.textures?.[name]);
+      if (swaps.length) {                                          // textura trocada: o caminho sai da pasta do modelo para data/
+        const textures = { ...man.textures };
+        for (const [name, file] of swaps) textures[name] = '../../../data/vehicle-textures/' + file;
+        man = { ...man, textures };
+      }
+    }
+    const mats = man.materials.map(m => makeTexMaterial(m, base, man));
+    if (donor) {
+      man = { ...man, materials: [...man.materials, ...donor.entries], textures: { ...man.textures, ...donor.textures } };
+      mats.push(...donor.mats);
+    }
+    if (man.appearance?.wheels?.color) {
+      man = { ...man, materials: [...man.materials] };
+      tintVehicleWheels(man, geo, mats, man.appearance.wheels.color);
+    }
+    if (man.bodyParts) man = applyVehicleBodyParts(man, geo, mats);
+    applyVehicleLook(man, mats);
+    applyVehiclePaintFx(man, geo, mats, vehTexture);
+    const split = man.steering && vehicleSteeringSplit(geo.body, man.steering);      // volante que gira (vehicle-interact.js)
+    if (split) Object.assign(geo, { bodyCab: split.body, steeringWheel: split.wheel });
+    const type = { id, man, sourceMan, geo, rawGeo, family, cargoLiveries, mats };
     buildFastLod(type, base);
     vehReady[id] = type; return type;
   })();
@@ -406,17 +582,26 @@ function buildLightPoints(man) {
   return { A: mk('A'), B: mk('B') };
 }
 function makeVehicleMesh(type, color, cargoId) {
-  const { man, geo } = type, mats = type.mats.map((m,i) => { if (man.materials[i].plate) { const copy = m.clone(); copy.map = plateTexture(); return copy; } if (color === undefined || !man.materials[i].paint) return m; const copy = m.clone(); copy.color.setHex(color); return copy; });
+  if (type?.man.appearance?.paint?.color) color = undefined;      // pintura da definição vale mais que a cor sorteada
+  const { man, geo } = type, mats = type.mats.map((m,i) => { if (man.materials[i].plate) { const copy = m.clone(); copy.map = plateTexture(); return copy; } if (color === undefined || !man.materials[i].paint || (man.materials[i].paint2 && man.appearance?.paint2?.color)) return m; const copy = cloneVehicleMaterial(m); copy.color.setHex(color); return copy; });
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const hiList = [], loList = [];
-  const fast = !!geo.bodyFast, fmats = fast ? [type.restMat].concat(mats) : mats, hi = new THREE.Mesh(geo.body, mats), lo = new THREE.Mesh(fast ? geo.bodyFast : geo.bodyLod, fmats), farM = fast ? new THREE.Mesh(geo.bodyFar, fmats) : null; tilt.add(hi, lo); hiList.push(hi); loList.push(lo); if (farM) tilt.add(farM);
+  const fast = !!geo.bodyFast, fmats = fast ? [type.restMat].concat(mats) : mats, hi = new THREE.Mesh(geo.bodyCab || geo.body, mats), lo = new THREE.Mesh(fast ? geo.bodyFast : geo.bodyLod, fmats), farM = fast ? new THREE.Mesh(geo.bodyFar, fmats) : null; tilt.add(hi, lo); hiList.push(hi); loList.push(lo); if (farM) tilt.add(farM);
   // porta do motorista: malha própria do modelo (door.bin), articulada na dobradiça; só existe no nível de detalhe 0 (nos outros ela fica fechada e embutida na carroceria)
   let door = null;
   if (man.door && geo.door) {
     const p = man.door.pivot, offset = man.door.offset || [0, 0, 0], hinge = new THREE.Group(), dm = new THREE.Mesh(geo.door, mats);
     hinge.position.fromArray(p); dm.position.set(offset[0] - p[0], offset[1] - p[1], offset[2] - p[2]);
     hinge.add(dm); tilt.add(hinge); hiList.push(dm);
-    door = { hinge, mesh: dm, a: 0, target: 0, rate: 3, sign: man.door.sign, len: man.door.len };
+    door = { hinge, mesh: dm, a: 0, target: 0, rate: 3, sign: man.door.sign, len: man.door.len,
+      open: man.door.angle ? THREE.MathUtils.degToRad(man.door.angle) : undefined };
+  }
+  let steering = null;
+  if (geo.steeringWheel) {
+    const p = man.steering.pivot, group = new THREE.Group(), wheel = new THREE.Mesh(geo.steeringWheel, mats);
+    group.position.fromArray(p); wheel.position.set(-p[0], -p[1], -p[2]);
+    group.add(wheel); tilt.add(group); hiList.push(wheel);
+    steering = { group, mesh: wheel, axis: vehicleSteerAxis(man.steering) };
   }
   const wheels = [];
   for (const w of man.wheels) {
@@ -435,7 +620,7 @@ function makeVehicleMesh(type, color, cargoId) {
   const cargo = selected ? { mesh: new THREE.Mesh(selected.geometry, mats), choices, id: selected.id } : null;
   if (cargo) tilt.add(cargo.mesh);
   const repairedDoor = !!door && man.door.offset?.some(value => value !== 0);
-  root.userData = { door, tilt, wheels, lights: L, hiList, loList, farM, cargo, repairedDoor, lodLevel: -1, lodHi: null, typeId: man.id, kind: man.kind, dirt: 0, ownedMats: mats.filter((m,i)=>m!==type.mats[i]) };
+  root.userData = { door, steering, tilt, wheels, lights: L, hiList, loList, farM, cargo, repairedDoor, lodLevel: -1, lodHi: null, typeId: man.id, kind: man.kind, dirt: 0, ownedMats: mats.filter((m,i)=>m!==type.mats[i]) };
   setVehLod(root.userData, true);
   return root;
 }
@@ -459,9 +644,12 @@ function setVehLod(u, lvl, own) {
 }
 /* dimensões de colisão a partir do modelo */
 function applyVehDims(c, man) {
-  const d = man.dims, cr = clamp(d.width / 2 * 0.95, 0.4, 1.6);
-  c.cr = cr; c.hl = Math.max(0, d.len / 2 - cr); c.len = d.len; c.wr = d.wheelRadius; c.kind = man.kind;
+  const d = man.dims, col = man.colliders || {}, cr = col.radius ?? clamp(d.width / 2 * 0.95, 0.4, 1.6);
+  c.cr = cr; c.hl = col.halfLength ?? Math.max(0, d.len / 2 - cr); c.len = d.len; c.wr = d.wheelRadius; c.kind = man.kind;
   c.handling = man.handling || {}; c.modelId = man.id; c.physicsCfg = man.physics || null; c.dims = man.dims; c.service = man.service || (man.physics && man.physics.service) || null; c.vehName = man.name;
-  c.drivetrain = vehicleDrivetrains[man.id.toLowerCase()];
+  c.assetId = man.assetId || man.id;                              // modelo por trás de uma variante (física e som se guiam por ele)
+  c.drivetrain = VehicleDefs.drivetrain(vehicleDrivetrains[c.assetId.toLowerCase()], man);
+  c.handlingOverrides = man.handlingOverrides || null;            // handling da definição, aplicado por cima do perfil (car-physics-core.js)
+  c.partModifiers = man.partModifiers || null;                    // peso e efeitos das peças instaladas (antes do handling)
   if (c.handling.cruise) c.cruise = R2(...c.handling.cruise);
 }

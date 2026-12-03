@@ -740,46 +740,166 @@ body.ed-ae #edApp { grid-template: "top top top" 82px "left view right" minmax(2
   .le-coords { grid-template-columns: 1fr; gap: 3px; }
   .le-footer { flex-wrap: wrap; padding-inline: 9px; }.le-footer span { flex-basis: 100%; }
 }
-.vi-dialog {
-  width: min(1200px, 94vw);
-  max-height: 90vh;
-  padding: 16px;
-  background: #171e28;
-  color: #ecf0f6;
-  border: 1px solid #46566a;
-  border-radius: 10px;
-  box-sizing: border-box;
-}
+.vi-dialog { width: min(1480px, 98vw); height: min(880px, 94vh); max-width: none; max-height: none; padding: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
+.vi-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
 .vi-dialog::backdrop { background: #0c111bba; }
-.vi-dialog header, .vi-model, .vi-views { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.vi-dialog header { justify-content: space-between; margin-bottom: 12px; }
-.vi-dialog h2, .vi-status { margin: 0; }
-.vi-model select { max-width: 100%; }
-.vi-views { margin: 10px 0; }
-.vi-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, 310px); gap: 12px; }
-.vi-viewport { height: min(55vh, 500px); overflow: hidden; }
-.vi-viewport canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.vi-dialog header, .vs-bar, .vs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vi-dialog header { justify-content: space-between; }
+.vi-dialog header > select { flex: 1; min-width: 200px; max-width: 460px; }
+.vi-dialog h2, .vi-dialog h3, .vi-status, .vs-panel p { margin: 0; }
+.vs-modes { display: inline-flex; }
+.vs-live { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.vi-dialog button.active { outline: 2px solid #ffca63; outline-offset: -2px; }
+.vi-content { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr) 300px; grid-template-rows: minmax(0, 1fr); gap: 10px; }
+.vi-viewport { min-height: 0; min-width: 0; position: relative; overflow: hidden; border-radius: 8px; }
+.vi-viewport canvas { position: absolute; inset: 0; display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .vi-viewport canvas:active { cursor: grabbing; }
-.vi-content aside { max-height: min(55vh, 500px); overflow: auto; }
-.vi-mapping .vi-check { display: flex; gap: 6px; align-items: center; }
-.vi-mapping .vi-check[hidden] { display: none; }
-.vi-views button.active { outline: 2px solid #ffca63; }
-.vi-details { margin: 0 0 8px; }
-.vi-parts { display: grid; gap: 5px; }
-.vi-parts button { display: grid; gap: 3px; text-align: left; white-space: normal; }
-.vi-parts small { opacity: .8; }
-.vi-mapping { padding: 10px; margin: 0 0 10px; border: 1px solid #46566a; border-radius: 6px; display: grid; gap: 8px; }
-.vi-mapping[hidden] { display: none; }
-.vi-mapping h3, .vi-mapping p { margin: 0; }
-.vi-mapping label { display: grid; gap: 3px; }
-.vi-mapping select { width: 100%; }
-.vi-mapping .vi-views { margin: 0; }
-.vi-mapping small { line-height: 1.35; }
-.vi-repair-fields { display: grid; gap: 7px; }
-.vi-repair-vector { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
-.vi-repair-fields input { width: 100%; min-width: 0; box-sizing: border-box; }
-@media (max-width: 680px) {
-  .vi-content { grid-template-columns: 1fr; }
-  .vi-viewport { height: 36vh; }
-  .vi-content aside { max-height: 25vh; }
+.vs-tree, .vs-panel { min-height: 0; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+.vs-tree { gap: 4px; flex: 1; }
+.vs-node[hidden], .vs-group[hidden] { display: none; }
+.vs-left { min-height: 0; display: flex; flex-direction: column; gap: 6px; }
+.vs-left > input { min-width: 0; box-sizing: border-box; width: 100%; }
+.vs-tools { position: absolute; top: 6px; left: 6px; right: 6px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 4px; pointer-events: none; }
+.vs-tools > * { pointer-events: auto; }
+.vs-tools button, .vs-tools select { min-height: 22px; padding: 1px 7px; font-size: 12px; background: var(--panel); }
+.vs-tools button[aria-pressed="true"] { outline: 2px solid #ffca63; outline-offset: -2px; }
+.vs-readout { position: absolute; left: 6px; bottom: 6px; z-index: 2; padding: 3px 8px; border-radius: 6px; background: var(--panel); font: 12px var(--mono); pointer-events: none; }
+.vs-readout[hidden] { display: none; }
+.vs-panel input[type="text"] { width: 100%; box-sizing: border-box; }
+.vs-panel input[type="color"] { width: 64px; height: 26px; padding: 0; }
+.vs-panel .vs-note { color: var(--acc2); }
+.vs-tree > *, .vs-panel > * { flex-shrink: 0; }
+.vs-group summary { cursor: pointer; color: var(--dim); padding: 3px 0; }
+.vs-group .vs-node { margin-left: 10px; width: calc(100% - 10px); }
+.vs-node { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 2px 6px; width: 100%; min-height: 24px; padding: 2px 6px; text-align: left; background: transparent; border-color: transparent; }
+.vs-node small { color: var(--dim); }
+.vs-node.warn small { color: var(--acc2); }
+.vs-node.on { border-color: var(--sel); background: var(--acc-soft); }
+.vs-tree label, .vs-panel label { display: grid; gap: 3px; }
+.vs-tree select, .vs-panel select { width: 100%; }
+.vs-origin, .vs-field small { color: var(--dim); }
+.vs-panel h4 { margin: 6px 0 0; border-top: 1px solid var(--line); padding-top: 6px; }
+.vs-effects { font: 12px var(--mono); }
+.vs-diff { display: grid; gap: 2px; border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
+.vs-diff button { justify-self: start; }
+.vs-panel input[type="file"] { max-width: 100%; }
+.vs-field { border: 0; padding: 0; margin: 0; min-width: 0; }
+.vs-field legend { padding: 0; float: left; margin-right: 6px; }
+.vs-inputs { clear: both; display: flex; gap: 5px; align-items: flex-end; }
+.vs-inputs label { flex: 1; min-width: 0; }
+.vs-inputs input { flex: 1; width: 100%; min-width: 0; box-sizing: border-box; }
+.vs-reset { padding: 0 8px; }
+.vs-panel .vi-check { display: flex; gap: 6px; align-items: center; }
+.vi-content.vs-wide { grid-template-columns: 220px minmax(0, 1fr) 360px; }
+.vs-tabs { display: flex; flex-wrap: wrap; gap: 3px; }
+.vs-tabs button { min-height: 22px; padding: 1px 7px; font-size: 12px; }
+.vs-tabs button[aria-selected="true"] { border-color: var(--sel); background: var(--acc-soft); }
+.vs-param { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 6px; padding-left: 6px; border-left: 2px solid transparent; }
+.vs-param.changed { border-left-color: #ffca63; }
+.vs-param > .vs-inputs, .vs-param > small:last-child { grid-column: 1 / -1; }
+.vs-param small { color: var(--dim); }
+.vs-inputs select { flex: 1; min-width: 0; }
+.vs-compare { width: 100%; border-collapse: collapse; font-size: 12px; }
+.vs-compare th, .vs-compare td { padding: 3px 4px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); font-weight: normal; }
+.vs-compare thead th { color: var(--dim); }
+.vs-bench .vs-scenario th { padding-top: 8px; color: var(--dim); font-weight: bold; }
+.vs-stations, .vs-recordings { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vs-stations li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px; align-items: start; }
+.vs-stations small, .vs-recordings small { display: block; color: var(--dim); }
+.vs-recordings li { display: flex; flex-direction: column; gap: 3px; padding-bottom: 6px; border-bottom: 1px solid var(--line); }
+.vs-chart { width: 100%; height: auto; background: var(--field); border: 1px solid var(--line); border-radius: 6px; }
+.vs-bench tr.changed td:last-child { color: var(--acc2); }
+.vs-bench small { color: var(--dim); }
+.vi-dialog footer { height: 120px; flex-shrink: 0; display: flex; flex-direction: column; gap: 4px; }
+.vs-metrics { color: var(--dim); }
+.vs-log { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 8px; list-style: none; border: 1px solid var(--line); border-radius: 8px; background: var(--field); font: 12px/1.5 var(--mono); }
+.vs-log time { color: var(--faint); }
+.vs-log .warn { color: var(--acc2); }
+.vs-log .error { color: var(--bad); }
+.vs-log .ok { color: var(--ok); }
+.vs-log button { min-height: 20px; padding: 0 8px; }
+@media (max-width: 900px) {
+  .vi-content, .vi-content.vs-wide { grid-template-columns: 200px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) 220px; }
+  .vs-panel { grid-column: 1 / -1; }
 }
+
+/* ---------------- biblioteca de veículos (vehicle-registry.js) ---------------- */
+.vr-dialog { width: min(1240px, 96vw); height: min(820px, 92vh); padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
+.vr-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.vr-dialog::backdrop { background: #0c111bba; }
+.vr-dialog.busy { cursor: progress; }
+.vr-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.vr-dialog h2, .vr-dialog h3, .vr-dialog h4, .vr-status { margin: 0; }
+.vr-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vr-row input[type=search] { flex: 1; min-width: 200px; }
+.vr-status { min-height: 18px; color: var(--dim); }
+.vr-status.bad { color: #ff9b9b; }
+.vr-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
+.vr-grid { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: max-content; gap: 8px; align-content: start; }
+.vr-card { position: relative; display: grid; }
+.vr-card .vr-open { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; text-align: left; min-width: 0; }
+.vr-card.on .vr-open { border-color: var(--sel); background: var(--acc-soft); }
+.vr-open b, .vr-open small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vr-open small { color: var(--dim); }
+.vr-open .vr-badges { min-height: 15px; color: var(--acc2); }
+.vr-th { display: block; aspect-ratio: 4 / 3; background: var(--field) center / contain no-repeat; border-radius: 5px; }
+.vr-card .vr-star { position: absolute; top: 10px; right: 10px; min-height: 26px; padding: 1px 7px; }
+.vr-card .vr-star.on { color: #ffca63; }
+.vr-side { overflow: auto; display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 8px; }
+.vr-side > * { flex-shrink: 0; }
+.vr-side label { display: grid; gap: 4px; }
+.vr-side label.vr-check { display: flex; align-items: center; gap: 6px; }
+.vr-side textarea { resize: vertical; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line2); border-radius: 6px; padding: 5px 7px; user-select: text; }
+.vr-side small { color: var(--dim); }
+.vr-refs ul { margin: 4px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+
+/* Vehicle Suite 2B: importação de veículos */
+.vim-dialog { width: min(1240px, 96vw); height: min(840px, 94vh); max-width: none; max-height: none; padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
+.vim-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.vim-dialog::backdrop { background: #0c111bba; }
+.vim-dialog.busy { cursor: progress; }
+.vim-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.vim-dialog h2, .vim-dialog h4 { margin: 0; }
+.vim-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.vim-content section { min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.vim-canvas { width: 100%; aspect-ratio: 560 / 380; flex-shrink: 0; background: var(--field); border-radius: 6px; cursor: grab; touch-action: none; }
+.vim-notes, .vim-parts { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
+.vim-notes > *, .vim-parts > * { flex-shrink: 0; }
+.vim-content .vim-parts { min-height: 180px; }             /* janela baixa: a coluna rola em vez de espremer a lista */
+.vim-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px; }
+.vim-form label { display: grid; gap: 3px; min-width: 0; }
+.vim-form .vim-wide { grid-column: 1 / -1; }
+.vim-wide input { flex: 1; min-width: 0; }
+.vim-part { display: grid; grid-template-columns: minmax(0, 1fr) 210px; gap: 2px 6px; padding: 3px 4px; border: 1px solid transparent; border-radius: 5px; }
+.vim-part.on { border-color: var(--sel); background: var(--acc-soft); }
+.vim-part button { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vim-part small { grid-column: 1 / -1; color: var(--dim); }
+.vim-part small.vim-mid { color: #ffca63; }
+.vim-part small.vim-low, .vim-bad h4 { color: #ff9b9b; }
+.vs-issue { display: grid; gap: 3px; padding: 4px 0 4px 8px; border-left: 3px solid var(--line2); }
+.vs-issue.error { border-left-color: var(--bad); }
+.vs-issue.warning { border-left-color: var(--acc2); }
+.vs-issue ul, .vs-plan ul { margin: 0; padding-left: 16px; overflow-wrap: anywhere; }
+.vs-plan { display: grid; gap: 6px; padding: 8px; border: 1px solid var(--sel); border-radius: 8px; }
+.vs-plan h4, .vs-plan p { margin: 0; }
+
+/* janelas de apoio da biblioteca: lote, comparação, histórico e assets sem uso */
+.vx-dialog { width: min(960px, 94vw); height: min(760px, 90vh); max-width: none; max-height: none; padding: 16px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
+.vx-dialog[open] { display: flex; flex-direction: column; gap: 10px; }
+.vx-dialog::backdrop { background: #0c111bba; }
+.vx-dialog.busy { cursor: progress; }
+.vx-dialog header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.vx-dialog h2, .vx-dialog h3 { margin: 0; }
+.vx-dialog h3 { font-size: 13px; padding-top: 6px; }
+.vx-dialog small, .vx-note { color: var(--dim); }
+.vx-body { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.vx-body > * { flex-shrink: 0; }
+.vx-body textarea { resize: vertical; font: inherit; color: inherit; background: var(--field); border: 1px solid var(--line2); border-radius: 6px; padding: 5px 7px; user-select: text; }
+.vx-dialog table td, .vx-dialog table th { overflow-wrap: anywhere; user-select: text; }
+.vx-batch input[type=text] { width: 100%; min-width: 0; }
+.vx-dialog .vx-bad { color: #ff9b9b; }
+.vx-thumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.vx-thumbs .vr-th { aspect-ratio: auto; height: 170px; }
+.vx-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--line); border-radius: 6px; }
+.vx-item > small { grid-column: 1 / -1; overflow-wrap: anywhere; user-select: text; }
+.vx-item.undone { opacity: .65; }

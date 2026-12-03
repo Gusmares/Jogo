@@ -93,7 +93,7 @@ function snapNode(x, z) { const [ci, cj] = nodeIJ(x, z); if (nodeOK(ci, cj)) ret
 const removeCar = c => { if (typeof disposeDeform === 'function') disposeDeform(c); scene.remove(c.mesh); const i = cars.indexOf(c); if (i >= 0) cars.splice(i, 1); if(c.mesh.userData.ownedMats)c.mesh.userData.ownedMats.forEach(m=>m.dispose());for(const a of [c.driver,c.rider])if(a&&a.mesh.skeleton)a.mesh.skeleton.dispose(); };
 
 /* ---------- carregamento sob demanda ---------- */
-const unitModelReady = k => UNITS[k].models.filter(id => vehReady[id]);
+const unitModelReady = k => UNITS[k].models.filter(id => vehReady[id] && !vehReady[id].man.disabled);
 const unitSkinReady = k => UNITS[k].skins.filter(id => skinReady[id]);
 function prefetchUnit(k) { return Promise.all([...UNITS[k].models.map(loadVehicleType), ...UNITS[k].skins.map(loadSkin)]).catch(e => console.warn('falha ao carregar unidade', k, e)); }
 function prefetchTier(s) { const px = player.car ? player.car.x : player.x; Object.keys(regionWant(CHASE_WANT[s] || {}, px)).forEach(prefetchUnit); }
@@ -309,7 +309,7 @@ function updatePolice(dt) {
   if (!policeReady) return;
   const t = performance.now() / 1000, pc = player.car, px = pc ? pc.x : player.x, pz = pc ? pc.z : player.z;
   police.crimeCd = Math.max(0, police.crimeCd - dt);
-  vehLampMats.forEach(m => m.emissiveIntensity = 0.1 + nightF * 1.1);
+  vehLampMats.forEach(m => m.emissiveIntensity = (0.1 + nightF * 1.1) * (m.userData.glow ?? 1));
 
   if (!player.dead) {
     if (pc && Math.abs(pc.speed) > 36 && inCity(px, pz, 10) && policeNear(60) && police.heat < 2.5) { police.heat = Math.min(2.5, police.heat + 0.35 * dt); police.why = 'excesso de velocidade'; }
@@ -398,6 +398,7 @@ function policeHud() {
 /* ---------- início: carrega a ronda básica e a viatura estacionada ---------- */
 if (!window.NEON_EDITOR) Promise.all([...['rp', 'rocam', 'tor'].map(prefetchUnit), loadVehicleType('palio_rp')]).then(() => {
   const ids = unitModelReady('rp'), type = vehReady[ids[0]];
+  if (!type) { policeReady = true; return; }                        // viaturas desativadas nas definições
   const pk = new Car(0xffffff, 44, -4.5, Math.PI / 2, false, () => makeVehicleMesh(type));   // viatura estacionada perto do início
   applyVehDims(pk, type.man); pk.modelId = ids[0]; pk.cop = true; pk.unit = 'rp'; pk.seed = Math.random() * 8;
   policeReady = true;

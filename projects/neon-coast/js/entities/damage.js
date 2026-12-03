@@ -46,7 +46,9 @@ float dmgNoise(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 
   shader.fragmentShader = fs;
 }
 function patchMat(m, glass) {
-  const cm = m.clone(); cm.userData = { dmgGlass: glass }; cm.onBeforeCompile = dmgPatch; cm.customProgramCacheKey = () => 'dmg' + (glass ? 'G' : '') + (cm.isMeshLambertMaterial ? 'L' : '');
+  const cm = m.clone(); cm.userData = { dmgGlass: glass }; cm.customProgramCacheKey = () => 'dmg' + (glass ? 'G' : '') + (cm.isMeshLambertMaterial ? 'L' : '') + (m.vehFx ? vehicleFxKey(m.vehFx) : '');
+  const fx = m.vehFx; cm.onBeforeCompile = fx ? shader => { dmgPatch.call(cm, shader); vehiclePaintPatch(shader, fx); } : dmgPatch;   // perolizado e adesivo continuam
+  if (fx) cm.vehFx = fx;
   if (typeof vehLampMats !== 'undefined' && vehLampMats.includes(m)) { vehLampMats.push(cm); cm.addEventListener('dispose', () => { const i = vehLampMats.indexOf(cm); if (i >= 0) vehLampMats.splice(i, 1); }); }
   return cm;
 }
@@ -87,7 +89,7 @@ function ensureDeform(c) {
   const u = c.mesh.userData; if (u.def) return u.def;
   const type = vehReady[c.modelId]; if (!type || !u.hiList || !u.hiList[0] || !u.loList || !u.loList[0]) return null;
   // limite de carros deformados: o mais antigo (que não é o do jogador) volta para a malha original
-  while (deformedCars.length >= MAX_DEFORMED) { const o = deformedCars.find(x => x !== player.car) || deformedCars[0]; releaseDeform(o); }
+  while (deformedCars.length >= MAX_DEFORMED) { const o = deformedCars.find(x => x !== player.car && !x.personal) || deformedCars[0]; releaseDeform(o); }
   const geo = type.geo, def = { list: [], hits: 0 };
   const hi = u.hiList[0], lo = u.loList[0], far = u.farM, door = u.door && u.door.mesh;
   const srcMats = hi.material, mats = srcMats.map((m, i) => patchMat(m, !!(type.man.materials[i] && type.man.materials[i].glass) || (m.transparent && m.opacity < 0.5)));
@@ -230,7 +232,9 @@ function applyVehicleDamage(c, impact, other, px, pz, nx, nz, info) {
     const T = [tx ? (tx * ch - tz * sh) : -N[2], 0, tx ? (tx * sh + tz * ch) : N[0]], tl = Math.hypot(T[0], T[2]) || 1; T[0] /= tl; T[2] /= tl;
     if (Math.abs(N[1]) > 0.5) { T[0] = 1; T[1] = 0; T[2] = 0; }
     if (![...I, ...N, depth, R, vy, elong].every(Number.isFinite)) return;      // dados de colisão inválidos: não amassa
-    def.hits++; deformList(def, { I, N, T, depth, R, vy, elong, up, seed: Math.random() * 100 });
+    const imp = { I, N, T, depth, R, vy, elong, up, seed: Math.random() * 100 };
+    if (c.personal) rememberHit(c, imp);                                      // carro do jogador: o amassado vai para o save
+    def.hits++; deformList(def, imp);
     // roda perto da batida entorta (cambagem); muito perto + muito forte: pode soltar
     if (!scrape && kind !== 'land') {
       // as rodas perto da zona amassada são empurradas junto (visual; a física continua com o entre-eixos original)
@@ -456,9 +460,41 @@ function updateDamageEffects(dt) {
   }
 }
 
+/* ---------- dano salvo na carreira: níveis, rodas e a lista de batidas (repetidas na mesma ordem dão o mesmo amassado) ---------- */
+const MAX_SAVED_HITS = 40;
+const round3 = n => Math.round(n * 1000) / 1000;
+function rememberHit(c, m) {
+  const list = c.dmgHits || (c.dmgHits = []);
+  list.push([...m.I, ...m.N, ...m.T, m.depth, m.R, m.vy, m.elong, m.up, m.seed].map(round3));
+  if (list.length > MAX_SAVED_HITS) list.splice(list.reduce((min, h, i) => h[9] < list[min][9] ? i : min, 0), 1);   // sai a mais rasa
+}
+function captureVehicleDamage(c) {
+  const d = c.dmg; if (!d) return null;
+  const wheels = (c.mesh.userData.wheels || []).map(w => [w.pivot.visible ? 0 : 1, round3(w.camber || 0),
+    w.home ? round3(w.pivot.position.x - w.home.x) : 0, w.home ? round3(w.pivot.position.z - w.home.z) : 0]);
+  return { front: round3(d.front), rear: round3(d.rear), left: round3(d.left), right: round3(d.right), total: round3(d.total), wheels, hits: c.dmgHits || [] };
+}
+/* chamado depois de ensureCarPhysics; dados estranhos no save são ignorados */
+function restoreVehicleDamage(c, s) {
+  if (!s || typeof s !== 'object') return;
+  const d = vehDamage(c), u = c.mesh.userData;
+  for (const k of ['front', 'rear', 'left', 'right', 'total']) if (Number.isFinite(s[k])) d[k] = clampD(s[k], 0, 1);
+  const hits = (Array.isArray(s.hits) ? s.hits : []).filter(h => Array.isArray(h) && h.length === 15 && h.every(n => Number.isFinite(n) && Math.abs(n) < 200) && h[10] > 0 && h[11] > 0 && h[12] > 0).slice(-MAX_SAVED_HITS);
+  c.dmgHits = hits;
+  const def = hits.length ? ensureDeform(c) : null;
+  if (def) for (const h of hits) { def.hits++; deformList(def, { I: h.slice(0, 3), N: h.slice(3, 6), T: h.slice(6, 9), depth: h[9], R: h[10], vy: h[11], elong: h[12], up: h[13], seed: h[14] }); }
+  (u.wheels || []).forEach((w, i) => {
+    const saved = Array.isArray(s.wheels) && s.wheels[i]; if (!Array.isArray(saved)) return;
+    const [lost, camber, dx, dz] = saved.map(n => Number.isFinite(n) ? n : 0);
+    if (camber) { w.camber = clampD(camber, -0.4, 0.4); w.pivot.rotation.z = w.camber; }
+    if (dx || dz) { w.home = w.pivot.position.clone(); w.pivot.position.x += clampD(dx, -0.5, 0.5); w.pivot.position.z += clampD(dz, -0.5, 0.5); }
+    if (lost && c.physics && c.physics.wheels[i]) { c.physics.wheels[i].lost = true; w.pivot.visible = false; d.lost++; }
+  });
+}
+
 /* o conserto (reposicionar o carro) desamassa, devolve vidros, faróis e rodas e zera o dano */
 function repairVehicle(c) {
-  const u = c.mesh.userData; c.dmg = null;
+  const u = c.mesh.userData; c.dmg = null; c.dmgHits = null;
   if (u.def) for (const d of u.def.list) { d.P.set(d.base); d.A.fill(0); d.g.attributes.position.needsUpdate = true; d.g.attributes.aDmg.needsUpdate = true; }
   if (u.wheels) u.wheels.forEach(w => { w.pivot.visible = true; w.camber = 0; w.pivot.rotation.z = 0; if (w.home) { w.pivot.position.x = w.home.x; w.pivot.position.z = w.home.z; } });
 }

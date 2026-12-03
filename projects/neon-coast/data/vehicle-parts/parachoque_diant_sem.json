@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "parachoque_diant_sem",
+  "name": "Sem para-choque",
+  "slot": "frontBumper",
+  "description": "Tira o para-choque dianteiro (e a placa presa nele).",
+  "mass": -9,
+  "body": {
+    "hide": true
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "parachoque_tras_difusor",
+  "name": "Difusor traseiro",
+  "slot": "rearBumper",
+  "description": "Difusor preto com aletas embaixo do para-choque de fábrica.",
+  "mass": 3,
+  "body": {
+    "add": "diffuser",
+    "color": "#141416"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

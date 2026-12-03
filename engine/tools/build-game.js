@@ -19,8 +19,10 @@ const include = ((man.build && man.build.include) || ['index.html', 'package.jso
 const keep = rel => {
   if (rel === '') return false;
   if (/^\/maps\/\.?backup(\/|$)/.test(rel) || /^\/data\/\.backup(\/|$)/.test(rel) || /^\/data\/.*\.(bak|tmp)$/.test(rel)) return true;      // cópias de segurança e temporários dos editores (mapa, sockets) não vão no executável
+  if (/^\/assets\/models\/(_preview_[^/]*|[^/]+\/import\.json$)/.test(rel)) return true;      // prévias e registros de importação (caminhos do PC)
   return !include.some(inc => rel === inc || rel.startsWith(inc + '/') || inc.startsWith(rel + '/'));
 };
+if (fs.existsSync(path.join(root, 'data', 'vehicles'))) require('./vehicle-core').createVehicleCore({ root, careerFiles: [] }).run('vehicle.reindex');   // o executável leva o índice em dia
 console.log('Projeto: ' + man.name + ' (' + root + ')');
 packager({
   dir: root, out: output, name, platform: 'win32', arch: 'x64', overwrite: true, prune: false, asar: true,

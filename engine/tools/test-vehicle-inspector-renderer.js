@@ -24,7 +24,11 @@
     if (dialog?.open) dialog.close();
     await wait(() => !dialog?.isConnected, 'O inspetor não fechou');
   };
-  const parts = () => [...dialog.querySelectorAll('.vi-parts button')];
+  const parts = () => [...dialog.querySelectorAll('.vs-tree .vs-node')].filter(node => /^(body|door|\d+)$/.test(node.dataset.key));
+  const node = key => dialog.querySelector('.vs-tree [data-key="' + key + '"]');
+  const field = label => dialog.querySelector('.vs-panel [aria-label="' + label + '"]');
+  const act = name => dialog.querySelector('[data-act="' + name + '"]');
+  const press = label => [...dialog.querySelectorAll('.vs-panel button')].find(button => button.textContent === label).click();
   const load = async (id, filter) => {
     change(dialog.querySelector('[aria-label="Modelo de veículo"]'), id);
     await wait(() => parts().length > 0, 'O modelo ' + id + ' não carregou');
@@ -32,17 +36,27 @@
     if (!result) throw new Error('Peças inesperadas em ' + id + ': ' + parts().map(button => button.textContent).join(' | '));
     return result;
   };
+  const confirmBefore = window.confirm, modeBefore = localStorage.getItem('neon.vehicleStudio.mode');
+  window.confirm = () => true;
+  localStorage.removeItem('neon.vehicleStudio.mode');
   try {
     await open();
-    const drive = dialog.querySelector('[aria-label="Eixo de tração"]');
-    const steer = dialog.querySelector('[aria-label="Eixo de esterço"]');
-    if (drive.disabled || steer.disabled) throw new Error('Os eixos do Gol não estão editáveis');
-    change(drive, 'rear');
-    change(steer, 'front');
+    node('drivetrain').click();
+    const drive = () => field('Eixo de tração'), steer = () => field('Eixo de esterço');
+    if (drive().disabled || steer().disabled) throw new Error('Os eixos do Gol não estão editáveis');
+    change(drive(), 'rear');
+    change(steer(), 'front');
     if (!dialog.textContent.includes('Recebem torque: rodas 3, 4 · Esterçam: rodas 1, 2')) throw new Error('As rodas ativas estão incorretas');
-    change(drive, 'all');
-    change(steer, 'all');
+    change(drive(), 'all');
+    change(steer(), 'all');
     if (!dialog.textContent.includes('Recebem torque: rodas 1, 2, 3, 4 · Esterçam: rodas 1, 2, 3, 4')) throw new Error('Os dois eixos não foram reconhecidos');
+    // desfazer vale para eixos também; sair com rascunho pede confirmação
+    act('undo').click();
+    if (steer().value === 'all') throw new Error('O desfazer não voltou o esterço');
+    act('redo').click();
+    if (steer().value !== 'all') throw new Error('O refazer não voltou o esterço');
+    while (!act('undo').disabled && act('save').textContent !== 'Salvar') act('undo').click();
+    if (!act('save').disabled) throw new Error('Desfazer tudo deveria voltar ao salvo');
     await close();
 
     await open();
@@ -84,16 +98,13 @@
     const wheel = await load('br_coach', buttons => buttons.find(button => button.textContent.startsWith('Roda 1')
       && !button.textContent.includes('diferença no contato')));
     wheel.click();
-    const category = dialog.querySelector('[aria-label="Categoria do veículo"]');
-    await wait(() => !category.disabled, 'Mapeamento do Paradiso indisponível');
-    if (category.value !== 'bus') throw new Error('O Paradiso precisa carregar como ônibus');
+    node('root').click();
+    if (field('Categoria do veículo').value !== 'bus') throw new Error('O Paradiso precisa carregar como ônibus');
     const door = await load('pmerj_viatura_seda_3_pmerj', buttons => buttons.find(button => button.textContent.includes('Porta do motorista')));
     door.click();
-    const slot = dialog.querySelector('[aria-label="Peça para marcar"]');
-    await wait(() => !slot.disabled, 'Mapeamento da viatura indisponível');
-    change(slot, 'engine');
+    node('point:engine').click();
     const canvas = dialog.querySelector('canvas'), bounds = canvas.getBoundingClientRect();
-    const save = slot.closest('section').querySelector('.primary');
+    const save = act('save');
     const coordinate = { clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height / 2 };
     // A captura de ponteiro do navegador depende de um ponteiro físico ativo.
     const capture = canvas.setPointerCapture;
@@ -108,17 +119,27 @@
       canvas.dispatchEvent(new MouseEvent('click', { clientX: bounds.left + bounds.width / 2, clientY: bounds.top + bounds.height * height }));
       if (!save.disabled) break;
     }
-    if (save.disabled || !slot.selectedOptions[0].textContent.includes('marcada')) throw new Error('O clique não marcou o motor');
-    const repair = dialog.querySelector('[aria-label="Peça para reparar"]');
-    change(repair, 'door');
-    const fields = dialog.querySelector('.vi-repair-fields');
-    change(fields.querySelector('input'), '0.2');
-    const repairPanel = fields.closest('section');
-    const doorPreview = [...repairPanel.querySelectorAll('button')].find(button => button.textContent === 'Abrir porta');
-    doorPreview.click();
-    if (doorPreview.textContent !== 'Fechar porta' || repairPanel.querySelector('.primary').disabled) throw new Error('O ajuste da porta não chegou à prévia');
+    if (save.disabled || !node('point:engine').textContent.includes('marcada')) throw new Error('O clique não marcou o motor');
+    node('door').click();
+    const pivot = field('Pivô X').value;
+    change(field('Pivô X'), '0.2');
+    press('Abrir porta');
+    if (![...dialog.querySelectorAll('.vs-panel button')].some(button => button.textContent === 'Fechar porta') || save.disabled) throw new Error('O ajuste da porta não chegou à prévia');
+    field('Restaurar Pivô').click();
+    if (field('Pivô X').value !== pivot) throw new Error('O reset por propriedade não voltou o pivô');
+    // peça do modelo: gizmo liga, edição vale e o modo básico esconde rotação/escala
+    const piece = await wait(() => dialog.querySelector('.vs-tree [data-key^="body:"]'), 'As peças do modelo não apareceram na árvore');
+    piece.click();
+    if (dialog.querySelector('[data-mode="scale"]').disabled || !field('Escala X')) throw new Error('A peça do modelo não ficou editável');
+    change(field('Posição Y'), String(Number(field('Posição Y').value) + .1));
+    dialog.querySelector('[data-mode-ui="basic"]').click();
+    if (field('Escala X') || !field('Posição X')) throw new Error('O modo básico não escondeu os campos avançados');
+    dialog.querySelector('[data-mode-ui="advanced"]').click();
+    if (!field('Escala X')) throw new Error('O modo avançado não voltou');
   } finally {
     await close();
+    window.confirm = confirmBefore;
+    if (modeBefore) localStorage.setItem('neon.vehicleStudio.mode', modeBefore);
     edSelect(previousSelection);
   }
   if (JSON.stringify(ED.map) !== map || ED.dirty !== dirty) throw new Error('A inspeção alterou o mapa');
@@ -129,7 +150,7 @@
     try {
       const source = await wait(() => {
         const select = dialog.querySelector('[aria-label="Peça da importação"]');
-        return select.options.length > 1 && select;
+        return select?.options.length > 1 && select;
       }, 'As peças da variante não carregaram');
       const door = [...source.options].find(option => option.textContent === 'Door_FL_ok');
       if (!door) throw new Error('A porta dianteira esquerda não foi preservada');

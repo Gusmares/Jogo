@@ -25,7 +25,7 @@ function frame(now){
     updateCarDoors(dt);
     if(player.dead){player.deadT-=dt;if(player.deadT<=0)respawn();}
     else{player.regenDelay=Math.max(0,player.regenDelay-dt);if(player.regenDelay<=0&&player.hp<100)player.hp=Math.min(100,player.hp+2.5*dt);}
-    updateCars(dt);updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);updatePlayerSeat(dt);updateWeapons(dt);
+    updateCars(dt);updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);updatePlayerSeat(dt);updateVehicleInteractions(dt);updateWeapons(dt);
     {const zn=zoneName(player.car?player.car.x:player.x,player.car?player.car.z:player.z);if(zn!==lastZone){if(lastZone)toast(zn==='Pântano'?'PÂNTANO — cuidado com os jacarés!':favelaMask(player.car?player.car.x:player.x,player.car?player.car.z:player.z)>0.25?zn.toUpperCase()+' — a viatura não sobe, a polícia vem a pé':zn.toUpperCase(),2600);lastZone=zn;}}
     if(obj)updateObjective(dt);
     updateCamera(dt);updateVegetationCulling();

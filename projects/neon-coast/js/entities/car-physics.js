@@ -49,9 +49,67 @@ function ensureCarPhysics(c){
 function physicsCrash(c,impact){
   if(c===player.car&&c.crashCd<=0&&impact>7){hurt((impact-7)*2,'Acidente de carro');c.crashCd=.7;shake=Math.max(shake,Math.min(1,impact/25));}
 }
+/* LOD DE SIMULAÇÃO: o que ninguém percebe não passa pelo solver. ?simlod=0 desliga (para comparar).
+   • Repouso: carro sem acelerador, freado e totalmente assentado há REST_AFTER s fica parado até algo mexer nele
+     (comando, batida, empurrão, roda solta, ajuste de física, o jogador assumir).
+   • Longe: trânsito comum a mais de FAR m do jogador e da câmera anda por cinemática simples, a cada EVERY passos; volta ao
+     solver abaixo de NEAR m (histerese), com posição, rumo, velocidade, suspensão e motor preservados.
+   Motos continuam sempre no solver (inclinam). Quem acaba de encostar noutro carro fica no solver por mais uns segundos.
+   FAR fica além de tudo o que depende da física de um carro da IA (som 55 m, marcas de pneu 65 m, fumaça 90 m, modelo detalhado 52 m, luzes 150 m). */
+const SIM_LOD={enabled:typeof location==='undefined'||!/[?&]simlod=0\b/.test(location.search),FAR:170,NEAR:140,EVERY:2,REST_AFTER:.75};
+const lostWheels=p=>{let n=0;for(const w of p.wheels)if(w.lost)n++;return n;};
+function carStillResting(c,p,input){
+  const r=p.rest;
+  return c.x===r.x&&c.z===r.z&&c.h===r.h&&p.y===r.y&&p.cfg===r.cfg&&!p.vx&&!p.vy&&!p.vz&&!p.yawV&&!p.pitchV&&!p.rollV&&Math.abs((input.steer||0)-r.steer)<.02&&lostWheels(p)===r.lost;
+}
+function settleCarRest(c,p,input,dt){
+  const still=p.grounded>=2&&Math.hypot(p.vx,p.vz)<.02&&Math.abs(p.vy)<.02&&Math.abs(p.yawV)<.005&&Math.abs(p.pitchV)<.01&&Math.abs(p.rollV)<.01;
+  p.restT=still?(p.restT||0)+dt:0;
+  if(p.restT<SIM_LOD.REST_AFTER)return;
+  p.vx=p.vy=p.vz=p.yawV=p.pitchV=p.rollV=0;c.speed=p.lastSpeed=p.accel=p.slip=p.wheelspin=0;
+  for(const w of p.wheels){w.slipSpin=0;w.skidEffect=0;}
+  p.rest={x:c.x,z:c.z,h:c.h,y:p.y,cfg:p.cfg,steer:input.steer||0,lost:lostWheels(p)};
+}
+/* uma vez por quadro: garante a física de cada carro e decide quem está longe */
+function updateSimLod(dt){
+  const px=player.car?player.car.x:player.x,pz=player.car?player.car.z:player.z;
+  for(const c of cars){
+    const p=ensureCarPhysics(c);
+    if(c.simHold>0)c.simHold-=dt||0;
+    let far=false;
+    if(p&&SIM_LOD.enabled&&c.ai&&!p.bike&&c!==player.car&&!c.control&&!c.cop&&!c.police&&!c.chase&&!c.ems&&!c.torPatrol&&!c.personal&&!(c.fleeT>0)&&!(c.simHold>0)&&!(player.trans&&player.trans.c===c)){
+      const limit=c.simFar?SIM_LOD.NEAR:SIM_LOD.FAR;
+      far=Math.hypot(c.x-px,c.z-pz)>limit&&Math.hypot(c.x-camera.position.x,c.z-camera.position.z)>limit;
+      // só sai do solver um carro assentado: no ar, derrapando, tombado, recém-batido ou sem roda continua na física
+      if(far&&!c.simFar)far=c.crashCd<=0&&p.grounded>=2&&Math.abs(p.roll)<.2&&Math.abs(p.pitch)<.35&&Math.abs(p.beta||0)<.15&&!(c.dmg&&c.dmg.lost);
+    }
+    c.simFar=far;
+  }
+}
+/* trânsito distante: segue a rota sem pneus nem suspensão e deixa o estado do solver pronto para a volta.
+   O motorista é o mesmo (driveCarAI): acelerador, freio e volante respondem como no solver, para a velocidade, os semáforos e as
+   curvas não mudarem quando o carro troca de nível. */
+function moveCarFar(c,target,diff,dt){
+  const p=c.physics,k=p.cfg,error=target-c.speed,v=Math.abs(c.speed),dir=Math.sign(c.speed)||1,braking=c.speed*error<0&&v>.4;
+  const throttle=braking?0:clamp(error/4,-1,1),brake=braking?clamp(Math.abs(error)/5,0,1):0;
+  let push=throttle>0?throttle*Math.min(k.fmax,k.power/Math.max(v,.5))/k.mass:throttle<0&&c.speed<1?throttle*.6*k.fmax/k.mass:v>.4?-dir*(.55+.012*v):0;
+  push-=dir*Math.min(brake*k.brakeA+(v>0?k.crr*9.81+.6*k.cdA*v*v/k.mass:0),v/dt);
+  c.speed+=push*dt;if(Math.abs(target)<.1&&Math.abs(c.speed)<.2)c.speed=0;
+  const L=p.wheelbase,steerMax=Math.min(k.steerLock,L*Math.min(k.muF,k.muR)*9.81*.95/Math.max(v*v,1)+k.peak*1.35),want=clamp(diff*1.6,-1,1)*steerMax;
+  c.steer+=clamp(want-c.steer,-k.steerRate*dt,k.steerRate*dt);
+  c.h+=c.speed*Math.tan(c.steer)/L*dt;
+  driveCar(c,dt);
+  const sh=Math.sin(c.h),ch=Math.cos(c.h),front=carGroundHeight(c.x+sh*p.a,c.z+ch*p.a),rear=carGroundHeight(c.x-sh*p.b,c.z-ch*p.b);
+  p.pitch=-Math.atan2(front-rear,p.wheelbase);p.roll=0;p.y=(front+rear)/2+k.cg*Math.cos(p.pitch);c.y=p.y-k.cg;
+  p.vx=sh*c.speed;p.vz=ch*c.speed;p.vy=p.yawV=p.pitchV=p.rollV=0;p.lastX=c.x;p.lastZ=c.z;p.lastSpeed=c.speed;
+  p.accel=p.slip=p.beta=p.impact=p.airTime=p.wheelspin=0;p.grounded=p.wheels.length;p.rest=null;p.restT=0;
+  for(const w of p.wheels){w.contact=true;w.offset=0;w.slipSpin=0;w.skidEffect=0;w.lastLength=undefined;w.alpha=undefined;w.spin+=c.speed/w.r*dt;}
+}
 function advanceCarPhysics(c,dt,input){
   const p=ensureCarPhysics(c),ox=c.x,oz=c.z;
   c.crashCd=Math.max(0,c.crashCd-dt);
+  const idle=SIM_LOD.enabled&&c!==player.car&&!c.control&&!input.handbrake&&Math.abs(input.throttle||0)<.01&&(input.park||input.brake>.1);
+  if(p.rest){if(idle&&carStillResting(c,p,input))return;p.rest=null;p.restT=0;}
   CarPhysics.step(c,c===player.car?input:{...input,maxSpeed:(c.handling||{}).maxSpeed||46},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
   if(carGroundHeight(c.x,c.z)<-1.6){c.x=ox;c.z=oz;p.vx*=.5;p.vz*=.5;CarPhysics.syncSpeed(c);}
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
@@ -64,12 +122,25 @@ function advanceCarPhysics(c,dt,input){
   }
   if(p.impact){physicsCrash(c,p.impact);if(typeof applyVehicleDamage==='function'&&p.impact>9)applyVehicleDamage(c,p.impact,null,c.x,c.z,undefined,undefined,{kind:'land'});p.impact=0;}
   p.lastX=c.x;p.lastZ=c.z;
+  if(idle)settleCarRest(c,p,input,dt);else p.restT=0;
+}
+/* COMANDOS DE DIREÇÃO — o mesmo formato para jogador, motoristas (NPC) e testes:
+   { throttle: -1..1 (negativo = ré), brake: 0..1, steer: -1..1 (positivo = esquerda), handbrake, park }.
+   setCarControl(c, comandos | (c,dt)=>comandos) assume o volante de qualquer carro; setCarControl(c, null) devolve. */
+function driveCommand(cmd){
+  const axis=(v,min)=>Number.isFinite(+v)?clamp(+v,min,1):0;
+  return{throttle:axis(cmd.throttle,-1),brake:axis(cmd.brake,0),steer:axis(cmd.steer,-1),handbrake:!!cmd.handbrake,park:!!cmd.park};
+}
+function setCarControl(c,control){c.control=control||null;if(c.control)c.sleep=false;}
+function driveVehicle(c,dt,cmd){
+  const other=c.control;
+  advanceCarPhysics(c,dt,driveCommand((typeof other==='function'?other(c,dt):other)||cmd));
 }
 function driveCarAI(c,dt,target,diff){
   const p=ensureCarPhysics(c),error=target-c.speed;
   let throttle=clamp(error/4,-1,1),brake=0;
   if(c.speed*error<0&&Math.abs(c.speed)>.4){brake=clamp(Math.abs(error)/5,0,1);throttle=0;}
-  advanceCarPhysics(c,dt,{throttle,brake,steer:clamp(diff*1.6,-1,1)*(target<0?-1:1),park:Math.abs(target)<.1&&Math.abs(c.speed)<.2});
+  driveVehicle(c,dt,{throttle,brake,steer:clamp(diff*1.6,-1,1)*(target<0?-1:1),park:Math.abs(target)<.1&&Math.abs(c.speed)<.2});
 }
 function drivePlayerPhysics(c,dt){
   ensureCarPhysics(c);
@@ -78,7 +149,7 @@ function drivePlayerPhysics(c,dt){
   if(forward&&back)brake=1;
   else if(forward){if(c.speed<-.6)brake=1;else throttle=1;}
   else if(back){if(c.speed>.6)brake=1;else throttle=-.65;}
-  advanceCarPhysics(c,dt,{throttle,brake,handbrake:!!keys.Space,steer:(keys.KeyA?1:0)-(keys.KeyD?1:0),park:keys.Space&&Math.abs(c.speed)<.2});
+  driveVehicle(c,dt,{throttle,brake,handbrake:!!keys.Space,steer:(keys.KeyA?1:0)-(keys.KeyD?1:0),park:keys.Space&&Math.abs(c.speed)<.2});
 }
 function resolvePhysicsCars(a,b){
   if(!usesCarPhysics(a)||!usesCarPhysics(b))return false;
@@ -91,6 +162,7 @@ function resolvePhysicsCars(a,b){
     if(pen>depth){depth=pen;nx=d>.0001?dx/d:Math.cos(a.h);nz=d>.0001?dz/d:-Math.sin(a.h);px=(ax+bx)/2;pz=(az+bz)/2;}
   }
   if(depth>0){
+    a.simHold=b.simHold=3;a.simFar=b.simFar=false;                  // batida precisa do solver nos dois
     const impact=CarPhysics.collide(a,b,nx,nz,depth,px,pz);
     physicsCrash(a,impact);physicsCrash(b,impact);
     if(typeof applyVehicleDamage==='function'){applyVehicleDamage(a,impact,b,px,pz,nx,nz);applyVehicleDamage(b,impact,a,px,pz,-nx,-nz);}

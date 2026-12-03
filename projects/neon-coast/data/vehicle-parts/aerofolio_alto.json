@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "aerofolio_alto",
+  "name": "Aerofólio alto",
+  "slot": "spoiler",
+  "description": "Asa preta sobre a traseira; mais arrasto (menos velocidade máxima).",
+  "mass": 8,
+  "body": {
+    "add": "wing",
+    "color": "#141416"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  },
+  "modifiers": {
+    "drag": {
+      "mul": 1.08
+    }
+  }
+}

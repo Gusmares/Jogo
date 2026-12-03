@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "capo_tomada_ar",
+  "name": "Capô com tomada de ar",
+  "slot": "hood",
+  "description": "Tomada de ar sobre o capô, na cor do carro.",
+  "mass": 3,
+  "body": {
+    "add": "scoop",
+    "color": "paint"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

@@ -180,13 +180,143 @@
     k.deform = R.dmgDeform; k.crash = R.dmgCollision;
     return k;
   }
+  /* ---------- handling por definição (carro e ônibus; motos ficam de fora) ----------
+     Só entra aqui o que o solver realmente lê. c.handlingOverrides = { <key>: valor }, vindo da definição do veículo, é aplicado
+     DEPOIS do perfil e do modo (GTA IV ou NEON): o valor é absoluto e igual nos dois. Sem overrides nada muda.
+     key: nome em "handling" na definição (SI; ângulos em graus). cfg: campo interno (scale converte). origem "gta4": o modo calcula.
+     apply: hot = lido a cada passo | rebuild = muda molas, inércia ou eixos (recriar a física) | respawn = recriar o veículo
+     (nenhum parâmetro daqui; o raio de roda fica em "wheels", que muda visual e física juntos). */
+  const DEG = Math.PI / 180;
+  const PARAMS = [];
+  const param = (group, key, label, unit, min, max, cfg, extra) => PARAMS.push(Object.freeze(Object.assign({ key, group, label, unit, min, max, cfg, type: 'number', apply: 'hot' }, extra)));
+  const REBUILD = { apply: 'rebuild' }, IVR = { iv: true, apply: 'rebuild' };
+  param('chassis', 'mass', 'Massa', 'kg', 100, 40000, 'mass', REBUILD);
+  param('chassis', 'yawInertia', 'Inércia de giro', 'kg·m²', 100, 200000, 'iy', REBUILD);
+  param('chassis', 'cgHeight', 'Altura do centro de massa', 'm', 0.2, 2, 'cg', IVR);
+  param('chassis', 'frontWeight', 'Peso no eixo dianteiro', 'fração', 0.3, 0.7, 'fb', REBUILD);
+  param('engine', 'power', 'Potência máxima', 'W', 5000, 3000000, 'power');
+  param('engine', 'maxForce', 'Força máxima nas rodas', 'N', 500, 600000, 'fmax');
+  param('engine', 'maxSpeed', 'Velocidade máxima', 'm/s', 5, 120, 'vmax');
+  param('engine', 'reverseSpeed', 'Velocidade máxima de ré', 'm/s', 1, 30, 'revMax');
+  param('transmission', 'drive', 'Tração', '', null, null, 'drive', { type: 'enum', options: ['front', 'rear', 'all'], apply: 'rebuild' });
+  param('transmission', 'awdFront', 'Força na frente (só tração integral)', 'fração', 0, 1, 'awdF');
+  param('transmission', 'gears', 'Marchas', '', 1, 10, 'gearN', { integer: true });
+  param('transmission', 'redline', 'Giro máximo (som)', 'rpm', 1000, 20000, 'redline');
+  param('transmission', 'idle', 'Marcha lenta (som)', 'rpm', 300, 4000, 'idle');
+  param('brakes', 'brakeDecel', 'Força do freio', 'm/s²', 1, 20, 'brakeA');
+  param('brakes', 'brakeFront', 'Freio no eixo dianteiro', 'fração', 0.2, 0.9, 'brakeF', { iv: true });
+  param('brakes', 'handbrakeGrip', 'Aderência traseira no freio de mão', 'fração', 0, 1, 'hbGrip', { iv: true });
+  param('brakes', 'handbrakeForce', 'Força do freio de mão', 'fração', 0, 1, 'hbForce', { iv: true, unset: 1 });
+  param('steering', 'steer', 'Eixos que esterçam', '', null, null, 'steerAxles', { type: 'enum', options: ['front', 'rear', 'all'], apply: 'rebuild' });
+  param('steering', 'steerLock', 'Esterço máximo', '°', 10, 60, 'steerLock', { scale: DEG });
+  param('steering', 'steerRate', 'Velocidade do volante', '°/s', 20, 720, 'steerRate', { scale: DEG });
+  param('tires', 'gripFront', 'Aderência dianteira', 'μ', 0.2, 3, 'muF', { iv: true });
+  param('tires', 'gripRear', 'Aderência traseira', 'μ', 0.2, 3, 'muR', { iv: true });
+  param('tires', 'slideGrip', 'Aderência deslizando', 'fração', 0.3, 1, 'slide', { iv: true });
+  param('tires', 'peakSlip', 'Ângulo de deriva no pico', '°', 2, 25, 'peak', { iv: true, scale: DEG });
+  param('tires', 'relaxLength', 'Atraso do pneu (0 = sem)', 'm', 0, 2, 'relax', { iv: true, unset: 0 });
+  param('tires', 'offroad', 'Perde menos fora do asfalto', '', null, null, 'offroad', { type: 'boolean', unset: 0 });
+  param('suspension', 'springSag', 'Afundamento parado (menor = mola dura)', 'm', 0.02, 0.35, 'sag', IVR);
+  param('suspension', 'springFront', 'Rigidez no eixo dianteiro', 'fração', 0.2, 0.8, 'susBias', Object.assign({ unset: 0.5 }, IVR));
+  param('suspension', 'travel', 'Curso da suspensão', 'm', 0.05, 0.5, 'travel', { iv: true });
+  param('suspension', 'dampingCompression', 'Amortecimento na compressão', 'razão', 0.05, 2, 'zetaC', { iv: true, unset: 'zeta' });
+  param('suspension', 'dampingRebound', 'Amortecimento no retorno', 'razão', 0.05, 2, 'zetaR', { iv: true, unset: 'zeta' });
+  param('suspension', 'rollDamping', 'Amortecimento da rolagem', '1/s', 0.1, 10, 'rollDamp', { iv: true, unset: 2.6 });
+  param('suspension', 'pitchDamping', 'Amortecimento do mergulho', '1/s', 0.1, 10, 'pitchDamp', { iv: true, unset: 1.8 });
+  param('suspension', 'weightTransfer', 'Transferência de peso', 'fator', 0.05, 2, 'transfer', { iv: true, unset: 0.8 });
+  param('suspension', 'rollStop', 'Batente de rolagem (0 = sem)', '°', 0, 45, 'rollStop', { iv: true, scale: DEG, unset: 0 });
+  param('aero', 'drag', 'Arrasto (Cd·A)', 'm²', 0.1, 15, 'cdA');
+  param('aero', 'rollingResistance', 'Resistência de rolagem', 'coef.', 0, 0.1, 'crr');
+  param('assists', 'stability', 'Controle de estabilidade', 'fração', 0, 1, 'stab', { iv: true });
+  param('assists', 'counterSteer', 'Contra-esterço automático', 'fração', 0, 1, 'counter', { iv: true, unset: 1 / 3 });
+  param('assists', 'tractionControl', 'Controle de tração', 'fração', 0, 1, 'tc');
+  const own = (o, key) => Object.prototype.hasOwnProperty.call(o, key);
+  /* valores que passam no tipo, limitados à faixa (arquivo editado à mão não desestabiliza o solver); eixos entram por c.drivetrain */
+  function cleanOverrides(source) {
+    const out = {};
+    for (const d of PARAMS) {
+      if (d.type === 'enum' || !source || !own(source, d.key)) continue;
+      const v = source[d.key];
+      if (d.type === 'boolean') { if (typeof v === 'boolean') out[d.key] = v; }
+      else if (Number.isFinite(v)) out[d.key] = clamp(d.integer ? Math.round(v) : v, d.min, d.max);
+    }
+    return out;
+  }
+  /* valor de um parâmetro numa configuração (unidade do parâmetro) */
+  function readParam(k, d) {
+    let v = k[d.cfg];
+    if (v === undefined) v = d.unset === 'zeta' ? k.zeta : d.unset;
+    return d.type === 'enum' ? v : d.type === 'boolean' ? !!v : v / (d.scale || 1);
+  }
+  /* peças instaladas (c.partModifiers = [{ key, add?, mul? }], vindas da definição): mudam o perfil ANTES dos ajustes
+     da definição, que continuam vencendo. Sem peças nada muda. */
+  function applyParts(k, modifiers) {
+    if (!modifiers || !modifiers.length) return;
+    const set = {};
+    for (const mod of modifiers) {
+      const d = PARAMS.find(x => x.key === mod.key);
+      if (!d || d.type !== 'number') continue;
+      let v = own(set, d.key) ? set[d.key] : readParam(k, d);
+      if (!Number.isFinite(v)) continue;
+      if (Number.isFinite(mod.mul)) v *= mod.mul;
+      if (Number.isFinite(mod.add)) v += mod.add;
+      set[d.key] = v;
+    }
+    applyValues(k, set);
+  }
+  function applyOverrides(k, source) {
+    const set = applyValues(k, source);
+    if (set) k.overrides = set;
+  }
+  function applyValues(k, source) {
+    const set = cleanOverrides(source), keys = Object.keys(set);
+    if (!keys.length) return null;
+    const mass = k.mass;
+    for (const d of PARAMS) if (own(set, d.key)) k[d.cfg] = d.type === 'boolean' ? +set[d.key] : set[d.key] * (d.scale || 1);
+    // derivados, só quando o valor próprio não foi definido
+    if (own(set, 'mass') && !own(set, 'yawInertia')) k.iy *= k.mass / mass;                                   // inércia acompanha a massa
+    if (own(set, 'maxSpeed') && !own(set, 'power')) k.power = Math.max(k.power, (0.6 * k.cdA * k.vmax * k.vmax + k.crr * k.mass * G) * k.vmax * 1.06);   // potência suficiente para chegar lá
+    if (own(set, 'dampingCompression') || own(set, 'dampingRebound')) {
+      if (k.zetaC === undefined) k.zetaC = k.zeta;
+      if (k.zetaR === undefined) k.zetaR = k.zeta;
+      k.zeta = (k.zetaC + k.zetaR) / 2;
+    }
+    return set;
+  }
+  /* alto e estreito: aderência limitada pelo tombamento. Aderência definida no veículo vale como está. */
+  function capGrip(k, track) {
+    const cap = (track / (2 * k.cg)) * 0.92, top = Math.max(k.muF, k.muR);
+    if (top > cap) { k.muF *= cap / top; k.muR *= cap / top; }
+    const set = k.overrides;
+    if (set && (own(set, 'gripFront') || own(set, 'gripRear'))) {
+      if (own(set, 'gripFront')) k.muF = set.gripFront;
+      if (own(set, 'gripRear')) k.muR = set.gripRear;
+      k.grip = (k.muF + k.muR) / 2;
+    }
+  }
+  /* valor efetivo, valor sem a definição e origem de cada parâmetro (editor e diagnóstico) */
+  function describe(c) {
+    const effective = c.physics ? c.physics.cfg : configFor(c);
+    if (effective.bike) return [];
+    const base = configFor(Object.assign({}, c, { handlingOverrides: null, drivetrain: null }));
+    if (c.physics) capGrip(base, c.physics.track);
+    const read = readParam;
+    const factory = c.partModifiers && c.partModifiers.length ? configFor(Object.assign({}, c, { handlingOverrides: null, drivetrain: null, partModifiers: null })) : null;
+    if (factory && c.physics) capGrip(factory, c.physics.track);
+    const defined = d => d.type === 'enum' ? !!(c.drivetrain && c.drivetrain[d.key]) && read(effective, d) !== read(base, d) : !!(effective.overrides && own(effective.overrides, d.key));
+    return PARAMS.map(d => {
+      const value = read(effective, d), original = read(base, d);
+      const origin = defined(d) ? 'definition' : factory && value === original && read(factory, d) !== original ? 'parts' : value !== original ? 'derived' : d.iv && effective.mode === 'gta4' ? 'gta4' : 'profile';
+      return Object.assign({}, d, { value, base: original, origin });
+    });
+  }
   /* troca o modo de um carro que já existe (mantém posição e velocidade) */
   function reconfig(c) { const p = c.physics; if (!p || p.bike) return; const fresh = configFor(c); p.cfg = fresh; const n = p.wheels.filter(w => w.front).length || 1, r = Math.max(1, p.wheels.length - n), bF = fresh.susBias ? 2 * fresh.susBias : 1, bR = fresh.susBias ? 2 * (1 - fresh.susBias) : 1;
     fresh.spring = [fresh.mass * G * fresh.fb / (n * fresh.sag) * bF, fresh.mass * G * (1 - fresh.fb) / (r * fresh.sag) * bR]; }
   function configFor(c, options) {
-    const pc = c.physicsCfg || {}, man = MODEL[c.modelId || ''];
+    const pc = c.physicsCfg || {}, id = c.assetId || c.modelId || '', man = MODEL[id];      // variante herda o perfil do modelo
     const bikeCat = (man && man.cat) || (pc.cat === 'bike' || pc.cat === 'scooter' ? pc.cat : null) || (c.kind === 'bike' ? 'bike' : null);
-    if (bikeCat) return Object.assign(deriveBike(c.modelId || '', pc, man), options || {});   // moto: perfil pelo tipo + handling
+    if (bikeCat) return Object.assign(deriveBike(id, pc, man), options || {});   // moto: perfil pelo tipo + handling
     const d = c.dims || {}, type = (man && man.type) || (pc.sa ? null : (pc.cat && TYPES[pc.cat] && pc.cat !== 'compact' ? pc.cat : guessType(c, d)));
     const H = Object.assign({}, TYPES[type] || TYPES.sedan, pc.sa || {}, man || {});
     const driveCode = { front: 'F', rear: 'R', all: '4' };
@@ -198,6 +328,8 @@
     if (MODE === 'gta4') { const svc = (man && man.service) || pc.service || c.service; applyIV(cfg, { type, len: c.len, height: d.height, police: svc === 'policia' || svc === 'pf' || svc === 'caveirao' || svc === 'choque' }); }
     cfg.mode = MODE;
     cfg.steerAxles = axes?.steer === 'rear' || axes?.steer === 'all' ? axes.steer : 'front';
+    applyParts(cfg, c.partModifiers);                                   // peças instaladas
+    applyOverrides(cfg, c.handlingOverrides);                           // definição do veículo: por último
     // compatibilidade com quem lê cfg.grip/brake/travel/sag (dano, câmera, colisões)
     cfg.grip = (cfg.muF + cfg.muR) / 2; cfg.brake = cfg.brakeA / G;
     return cfg;
@@ -217,21 +349,26 @@
   }
   function point(c, w) { const p = c.physics, r = rotate({ x: w.x, y: w.y - p.cfg.cg, z: w.z - p.centerZ }, c.h, p.pitch, p.roll); return { x: c.x + r.x, y: p.y + r.y, z: c.z + r.z }; }
 
-  function create(c, wheels, options, sample) {
-    const cfg = configFor(c, options), bike = !!cfg.bike;
+  /* o que depende da configuração e das rodas: aderência limitada, molas, eixos em relação ao centro de massa e inércias */
+  function derive(cfg, wheels, bike) {
     const front = wheels.filter(w => w.front), rear = wheels.filter(w => !w.front), mean = (a, k) => a.reduce((s, w) => s + w[k], 0) / Math.max(1, a.length);
     const fz = mean(front, 'z'), rz = mean(rear, 'z'), wb = Math.max(1, fz - rz), track = bike ? 0.4 : Math.max(1, ...wheels.map(w => Math.abs(w.x) * 2));
     const centerZ = rz + wb * cfg.fb;                               // o centro de massa fica onde o peso por eixo bate com "fb"
     const m = cfg.mass;
-    { const cap = (track / (2 * cfg.cg)) * 0.92, top = Math.max(cfg.muF, cfg.muR); if (!bike && top > cap) { cfg.muF *= cap / top; cfg.muR *= cap / top; } }   // alto e estreito: aderência limitada pelo tombamento
+    if (!bike) capGrip(cfg, track);
     const bF = cfg.susBias ? 2 * cfg.susBias : 1, bR = cfg.susBias ? 2 * (1 - cfg.susBias) : 1;
     cfg.spring = [m * G * cfg.fb / (Math.max(1, front.length) * cfg.sag) * bF, m * G * (1 - cfg.fb) / (Math.max(1, rear.length) * cfg.sag) * bR];   // [dianteira, traseira] por roda
+    return { centerZ, wheelbase: wb, track, a: fz - centerZ, b: centerZ - rz,
+      ix: m * (wb * wb + 1) / 12, iz: m * (track * track + 1) / 12, iy: bike ? m * (wb * wb + track * track) / 12 : cfg.iy };
+  }
+  function create(c, wheels, options, sample) {
+    const cfg = configFor(c, options), bike = !!cfg.bike, geometry = derive(cfg, wheels, bike);
+    const { centerZ, wheelbase: wb, track } = geometry, mean = (a, k) => a.reduce((s, w) => s + w[k], 0) / Math.max(1, a.length);
     const p = c.physics = {
-      cfg, bike, centerZ, wheelbase: wb, track, a: fz - centerZ, b: centerZ - rz,
+      cfg, bike, ...geometry,
       wheels: wheels.map(w => ({ ...w, contact: false, compression: 0, offset: 0, spin: 0, load: 0, slipSpin: 0 })),
       y: sample(c.x, c.z).height + cfg.cg, vy: 0, vx: Math.sin(c.h) * c.speed, vz: Math.cos(c.h) * c.speed,
       pitch: 0, roll: 0, pitchV: 0, rollV: 0, yawV: 0, grounded: 0, gear: 1, rpm: cfg.idle || 800, surface: 'asfalto', slip: 0, impact: 0, beta: 0,
-      ix: m * (wb * wb + 1) / 12, iz: m * (track * track + 1) / 12, iy: bike ? m * (wb * wb + track * track) / 12 : cfg.iy,
       lastX: c.x, lastZ: c.z, lastSpeed: c.speed, airTime: 0, shiftT: 0, cutT: 0, accel: 0, throttle: 0, lean: 0, hbT: 0, wheelspin: 0
     };
     const ground = wheels.map(w => { const r = rotate({ x: w.x, y: 0, z: w.z - centerZ }, c.h, 0, 0); return { ...w, g: sample(c.x + r.x, c.z + r.z).height }; });
@@ -304,6 +441,24 @@
   const tire = (x, slide) => x <= 1 ? x * (2 - x) : 1 - (1 - slide) * smooth(1, 3.2, x);
 
   /* ---------- carro / ônibus ---------- */
+  /* edição ao vivo: o carro já existe e c.handlingOverrides/c.drivetrain mudaram. Chamar entre dois passos.
+     Fica com a configuração e os derivados de um carro recém-criado, sem mover o modelo nem perder velocidade.
+     Devolve null (nada mudou, moto ou sem física), 'hot' (só configuração) ou 'rebuild' (molas, inércia ou eixos refeitos). */
+  function retune(c) {
+    const p = c.physics;
+    if (!p || p.bike) return null;
+    const old = p.cfg, cfg = configFor(c), geometry = derive(cfg, p.wheels, false);
+    const changed = PARAMS.filter(d => old[d.cfg] !== cfg[d.cfg]);
+    if (!changed.length) return null;
+    // a origem do modelo fica onde está, mesmo que o centro de massa mude de lugar
+    const before = rotate({ x: 0, y: old.cg, z: p.centerZ }, c.h, p.pitch, p.roll), after = rotate({ x: 0, y: cfg.cg, z: geometry.centerZ }, c.h, p.pitch, p.roll);
+    c.x += after.x - before.x; p.y += after.y - before.y; c.z += after.z - before.z;
+    Object.assign(p, geometry, { cfg });
+    for (const w of p.wheels) { w.lastLength = undefined; w.alpha = undefined; }      // memória da suspensão e do pneu recomeça
+    p.gear = Math.min(p.gear, cfg.gearN);
+    c.y = p.y - cfg.cg; p.lastX = c.x; p.lastZ = c.z;
+    return changed.some(d => d.apply !== 'hot') ? 'rebuild' : 'hot';
+  }
   function stepCar(c, input, dt, sample) {
     const p = c.physics, k = p.cfg, m = k.mass, n = p.wheels.length, dmg = c.dmg;
     const sh = Math.sin(c.h), ch = Math.cos(c.h), forward = p.vx * sh + p.vz * ch, side = p.vx * ch - p.vz * sh, v = Math.abs(forward), speed = Math.hypot(p.vx, p.vz);
@@ -326,6 +481,7 @@
     const frontN = p.wheels.filter(w => w.front).length || 1, rearN = Math.max(1, n - frontN);
     let Fdrive = engineCar(p, k, input, forward, dt);
     if (dmg) Fdrive *= 1 - 0.6 * Math.min(1, dmg.front + 0.3 * dmg.total);
+    p.driveF = Fdrive;                                      // driveF e w.fLon/fLat/fBrake/slipLat: só leitura (telemetria)
     const brakeIn = clamp(input.brake || 0, 0, 1);
 
     /* 1) suspensão: carga em cada roda */
@@ -355,7 +511,7 @@
     /* 2) pneus */
     let wheelspin = 0;
     for (const w of p.wheels) {
-      if (!w.contact) { w.skidEffect = 0; w.slipSpin *= Math.exp(-dt * 3); w.spin += (forward / w.r + w.slipSpin) * dt; continue; }
+      if (!w.contact) { w.fLon = w.fLat = w.fBrake = w.slipLat = 0; w.skidEffect = 0; w.slipSpin *= Math.exp(-dt * 3); w.spin += (forward / w.r + w.slipSpin) * dt; continue; }
       const load = w.load, ground = w.g;
       const steer = wheelSteer(k, w.front, c.steer), ang = c.h + steer, s = Math.sin(ang), co = Math.cos(ang);
       const rx = w.mx - c.x, rz = w.mz - c.z, wvx = p.vx + p.yawV * rz, wvz = p.vz - p.yawV * rx;
@@ -397,6 +553,7 @@
       const visc = clamp(-lat * w.mCorner * 14, -latMax, latMax), blend = smooth(0.8, 3.5, speed);
       latF = lerp(visc, latF, blend);
 
+      w.fLon = lonF; w.fLat = latF; w.fBrake = Math.min(brakeF, stopF); w.slipLat = lat;
       const wx = s * lonF + co * latF, wz = co * lonF - s * latF;
       fx += wx; fz += wz; ty += rz * wx - rx * wz;
       torqueP += lonF * k.cg * (k.transfer || 0.8); torqueR -= latF * k.cg * (k.transfer || 0.8);                       // mergulho/rolagem (transferência de carga)
@@ -510,6 +667,6 @@
     impulse(a, tx * jt, tz * jt, ax, az); if (pb) impulse(b, -tx * jt, -tz * jt, bx, bz);
     return -approach;
   }
-  const api = { create, step, point, rotate, collide, impulse, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, deriveCar, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
+  const api = { create, step, point, rotate, collide, impulse, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
   if (typeof module === 'object' && module.exports) module.exports = api; else scope.CarPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

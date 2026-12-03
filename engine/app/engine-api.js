@@ -13,6 +13,7 @@ module.exports = function engineApi(opts) {
   const GAME_SCRIPT_DIR = path.resolve(root, 'js');
   const send = (res, code, obj) => { res.writeHead(code, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(JSON.stringify(obj)); };
   const body = (req, max = 600e6) => new Promise((ok, fail) => { let n = 0, over = false; const parts = []; req.on('data', d => { if (over) return; n += d.length; if (n > max) { over = true; parts.length = 0; fail(new Error('pedido grande demais (máximo ' + Math.round(max / 1024) + ' KB)')); req.resume(); } else parts.push(d); }); req.on('end', () => { if (over) return; try { ok(parts.length ? JSON.parse(Buffer.concat(parts).toString('utf8')) : {}); } catch (e) { fail(new Error('JSON inválido: ' + e.message)); } }); req.on('error', fail); });
+  const vehicles = require(path.join(__dirname, 'vehicle-api.js'))({ root, send, body, careerFiles: opts.careerFiles, play: opts.play });      // Vehicle Suite: /__engine/vehicle*
   const SOCKETS_FILE = path.join(root, 'data', 'sockets.json'), { socketsValidate, LIM: SOCKETS_LIM } = require(path.join(engineTools, 'sockets-validate.js'));      // caminho FIXO: nunca vem do cliente
   const ANIM_DIR = path.join(root, 'data', 'anims'), ANIM_BAK = path.join(root, 'data', '.backup', 'anims'), AV = require(path.join(engineTools, 'anim-validate.js')), AB = require(path.join(engineTools, 'anim-bake.js'));      // caminhos FIXOS: o cliente só manda o id [a-z0-9_-]
   const WEAPON_ANIMS_FILE = path.join(root, 'data', 'weapon-anims.json'), WEAPON_ANIMS_SLOTS = ['pose', 'walk', 'fire', 'reload'];
@@ -84,67 +85,7 @@ module.exports = function engineApi(opts) {
     if (typeof id !== 'string' || !/^[a-z0-9_-]{1,100}$/i.test(id)) throw Error('Identificador de veículo inválido.');
     return path.join(root, 'data', 'vehicle-mappings', id.toLowerCase() + '.json');
   }
-  const drivetrainFile = path.join(root, 'data', 'vehicle-drivetrains.json');
-  const vehicleRepairsFile = path.join(root, 'data', 'vehicle-repairs.json');
-  function normalizeVehicleRepair(repair) {
-    const vec = (value, limit) => {
-      if (!Array.isArray(value) || value.length !== 3 || value.some(n => !Number.isFinite(n) || Math.abs(n) > limit)) {
-        throw Error('Coordenadas de reparo inválidas.');
-      }
-      return value.map(n => Math.round(n * 1000) / 1000);
-    };
-    if (!repair || !repair.wheels || typeof repair.wheels !== 'object' || Array.isArray(repair.wheels)) throw Error('Reparo inválido.');
-    const wheels = {};
-    for (const [index, wheel] of Object.entries(repair.wheels)) {
-      if (!/^(0|[1-9]\d?)$/.test(index) || !Number.isFinite(wheel?.r) || wheel.r < .1 || wheel.r > 3) throw Error('Roda ou raio inválido.');
-      const entry = wheels[index] = { pos: vec(wheel.pos, 30), r: wheel.r };
-      if (wheel.rot !== undefined) entry.rot = vec(wheel.rot, 360);
-      if (wheel.width !== undefined) {
-        if (!Number.isFinite(wheel.width) || wheel.width < .05 || wheel.width > 10) throw Error('Largura de roda inválida.');
-        entry.width = Math.round(wheel.width * 1000) / 1000;
-      }
-    }
-    const data = { wheels };
-    if (repair.parts !== undefined) {
-      if (!repair.parts || typeof repair.parts !== 'object' || Array.isArray(repair.parts) || Object.keys(repair.parts).length > 500) throw Error('Peças inválidas.');
-      const parts = {};
-      for (const [key, part] of Object.entries(repair.parts)) {
-        const ints = [part?.start, part?.count, part?.verts];
-        if (!/^(body|door):\d{1,8}$/.test(key) || part?.mesh !== key.split(':')[0] || part.start !== Number(key.split(':')[1])
-          || !ints.every(n => Number.isInteger(n) && n >= 0) || !part.count || part.start + part.count > part.verts) throw Error('Peça inválida: ' + key);
-        const scale = vec(part.scale, 10);
-        if (scale.some(n => n < .05)) throw Error('Escala inválida: ' + key);
-        parts[key] = { name: String(part.name || key).slice(0, 80), mesh: part.mesh, start: part.start, count: part.count, verts: part.verts,
-          pivot: vec(part.pivot, 30), pos: vec(part.pos, 30), rot: vec(part.rot, 360), scale };
-      }
-      if (Object.keys(parts).length) data.parts = parts;
-    }
-    if (repair.door) data.door = { pivot: vec(repair.door.pivot, 30), offset: vec(repair.door.offset, 10) };
-    return data;
-  }
-  function readDrivetrains() {
-    if (!fs.existsSync(drivetrainFile)) return { version: 1, models: {} };
-    const data = JSON.parse(fs.readFileSync(drivetrainFile, 'utf8'));
-    if (data?.version !== 1 || !data.models || typeof data.models !== 'object' || Array.isArray(data.models)) {
-      throw Error('Arquivo de configurações de eixos inválido.');
-    }
-    return data;
-  }
-  function normalizeVehicleMapping(data) {
-    const categories = ['car', 'bike', 'bus', 'truck', 'van', 'other'];
-    if (!data || data.version !== 1 || !categories.includes(data.category) || !data.parts || typeof data.parts !== 'object' || Array.isArray(data.parts)) {
-      throw Error('Mapeamento de veículo inválido.');
-    }
-    const parts = {};
-    for (const [key, position] of Object.entries(data.parts)) {
-      if (!/^(driver-door|front-door|rear-door|engine|wheel-[1-9]\d?|windshield)$/.test(key)
-        || !Array.isArray(position) || position.length !== 3 || !position.every(n => Number.isFinite(n) && Math.abs(n) <= 1000)) {
-        throw Error('Marcação inválida: ' + key);
-      }
-      parts[key] = position.map(n => Math.round(n * 1000) / 1000);
-    }
-    return { version: 1, category: data.category, parts };
-  }
+  const { normalizeVehicleMapping } = require(path.join(engineTools, 'vehicle-model-data.js'));
   function animWriteAtomic(file, text) { const tmp = file + '.tmp'; try { fs.writeFileSync(tmp, text, 'utf8'); fs.renameSync(tmp, file); } catch (e) { try { fs.unlinkSync(tmp); } catch (e2) { /* não existia */ } console.error('anim: falha ao gravar:', e); const x = new Error('falha ao gravar o arquivo'); x.http = 500; throw x; } }
   function animReindex() {                                               // data/anims/index.json = lista que o jogo lê (id, name, base, duration); reescrito a cada salvar/apagar
     const clips = animList().filter(a => !a.invalid).map(a => ({ id: a.id, name: a.name, base: a.base, duration: a.duration })), text = JSON.stringify({ version: 1, clips }, null, 1) + '\n', file = path.join(ANIM_DIR, 'index.json');
@@ -207,6 +148,13 @@ module.exports = function engineApi(opts) {
       if (id.startsWith('_')) continue;
       try { const m = JSON.parse(fs.readFileSync(path.join(dir, id, 'model.json'), 'utf8')); out.push({ id, name: m.name || id, kind: m.kind || 'car', dims: m.dims || null }); } catch (e) { /* pasta sem model.json */ }
     }
+    for (const [id, def] of Object.entries(vehicles.index().vehicles)) {        // definições: nome novo e variantes (usam o modelo de outro)
+      const source = out.find(m => m.id === def.asset && !m.variant && ['car', 'bike', 'bus'].includes(m.kind));
+      if (!source) continue;
+      const own = out.find(m => m.id === id);
+      if (own) { if (def.name) own.name = def.name; }
+      else out.push({ id, name: def.name || source.name, kind: source.kind, dims: source.dims, asset: def.asset, variant: true });
+    }
     const od = path.join(root, 'assets/objects');                    // modelos 3D importados (GLB)
     if (fs.existsSync(od)) for (const id of fs.readdirSync(od)) { try { const m = JSON.parse(fs.readFileSync(path.join(od, id, 'object.json'), 'utf8')); if (fs.existsSync(path.join(od, id, 'model.glb'))) out.push({ id, name: m.name || id, kind: 'object3d', dims: m.dims || null, source: m.source || null, cat: m.cat || null, veg: !!m.veg }); } catch (e) { /* sem object.json */ } }
     return out.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
@@ -230,6 +178,7 @@ module.exports = function engineApi(opts) {
       if (route === 'ping') return send(res, 200, { ok: true, desktop, root: desktop ? root : undefined });
       if (route === 'project') return send(res, 200, { ok: true, root: desktop ? root : undefined, folder: path.basename(root), manifest: P.readManifest(root), projects: P.listProjects().map(p => ({ name: p.name, folder: path.basename(p.root), root: desktop ? p.root : undefined, current: path.resolve(p.root) === path.resolve(root) })), recent: opts.recent ? opts.recent() : [] });
       if (route === 'runtime-state' && req.method === 'GET') return send(res, 200, { ok: true, state: runtimeSnapshot && Date.now() - runtimeSnapshot.sentAt < 10000 ? runtimeSnapshot : null });
+      if (await vehicles(req, res, route)) return;
       if (route === 'models') return send(res, 200, { ok: true, models: listModels() });
       if (route === 'vehicle-mapping' && req.method === 'GET') {
         const id = new URL(req.url, 'http://x').searchParams.get('id');
@@ -405,56 +354,19 @@ module.exports = function engineApi(opts) {
         } catch (e) { throw fsFail('falha ao salvar as configurações de gameplay', e); }
         return send(res, 200, { ok: true, data: v.data, bytes: Buffer.byteLength(text) });
       }
+      // rotas antigas do inspetor: mesmas respostas, mas gravam pelo comando do core (entram no histórico de veículos)
       if (route === 'save-vehicle-mapping') {
-        const file = vehicleMappingFile(b?.id);
-        const data = normalizeVehicleMapping(b.data);
-        fs.mkdirSync(path.dirname(file), { recursive: true });
-        if (fs.existsSync(file)) {
-          const backup = path.join(root, 'data', '.backup', 'vehicle-mappings');
-          fs.mkdirSync(backup, { recursive: true });
-          fs.copyFileSync(file, path.join(backup, b.id + '.json'));
-        }
-        animWriteAtomic(file, JSON.stringify(data, null, 2) + '\n');
-        return send(res, 200, { ok: true, data });
+        if (!b.data) throw Error('Mapeamento de veículo inválido.');
+        return send(res, 200, { ok: true, data: vehicles.run('vehicle.model-data', { id: b?.id, mapping: b.data }).mapping });
       }
       if (route === 'save-vehicle-drivetrain') {
-        vehicleMappingFile(b?.id); // valida o identificador de catálogo também usado pelo mapeamento
-        if (b.settings !== null && (!b.settings || !['front', 'rear', 'all'].includes(b.settings.drive)
-          || !['front', 'rear', 'all'].includes(b.settings.steer))) throw Error('Configuração de tração ou esterço inválida.');
-        const data = readDrivetrains(), id = b.id.toLowerCase();
-        if (b.settings === null) delete data.models[id];
-        else Object.defineProperty(data.models, id, { value: { drive: b.settings.drive, steer: b.settings.steer }, enumerable: true, configurable: true, writable: true });
-        fs.mkdirSync(path.dirname(drivetrainFile), { recursive: true });
-        if (fs.existsSync(drivetrainFile)) {
-          const backup = path.join(root, 'data', '.backup');
-          fs.mkdirSync(backup, { recursive: true });
-          fs.copyFileSync(drivetrainFile, path.join(backup, 'vehicle-drivetrains.json'));
-        }
-        animWriteAtomic(drivetrainFile, JSON.stringify(data, null, 2) + '\n');
-        return send(res, 200, { ok: true, settings: b.settings === null ? null : data.models[id] });
+        if (b.settings === undefined) throw Error('Configuração de tração ou esterço inválida.');
+        return send(res, 200, { ok: true, settings: vehicles.run('vehicle.model-data', { id: b?.id, drivetrain: b.settings }).drivetrain });
       }
       if (route === 'save-vehicle-repair') {
-        vehicleMappingFile(b?.id);
-        const repair = normalizeVehicleRepair(b.repair);
-        const id = b.id.toLowerCase();
-        const manifestFile = path.join(root, 'assets', 'models', id, 'model.json');
-        if (!fs.existsSync(manifestFile)) throw Error('Modelo de veículo desconhecido.');
-        const manifest = JSON.parse(fs.readFileSync(manifestFile, 'utf8'));
-        if (!Array.isArray(manifest.wheels) || Object.keys(repair.wheels).some(index => !manifest.wheels[index])
-          || (repair.door && (!manifest.door || !manifest.meshes?.door))
-          || Object.values(repair.parts || {}).some(part => manifest.meshes?.[part.mesh]?.verts !== part.verts)) throw Error('Peça de reparo ausente no modelo.');
-        const data = fs.existsSync(vehicleRepairsFile) ? JSON.parse(fs.readFileSync(vehicleRepairsFile, 'utf8')) : { version: 1, models: {} };
-        if (data?.version !== 1 || !data.models || typeof data.models !== 'object' || Array.isArray(data.models)) throw Error('Arquivo de reparos inválido.');
-        if (!repair.door && !repair.parts && !Object.keys(repair.wheels).length) delete data.models[id];       // tudo restaurado
-        else Object.defineProperty(data.models, id, { value: repair, enumerable: true, configurable: true, writable: true });
-        fs.mkdirSync(path.dirname(vehicleRepairsFile), { recursive: true });
-        if (fs.existsSync(vehicleRepairsFile)) {
-          const backup = path.join(root, 'data', '.backup');
-          fs.mkdirSync(backup, { recursive: true });
-          fs.copyFileSync(vehicleRepairsFile, path.join(backup, 'vehicle-repairs.json'));
-        }
-        animWriteAtomic(vehicleRepairsFile, JSON.stringify(data, null, 2) + '\n');
-        return send(res, 200, { ok: true, repair });
+        if (!b.repair) throw Error('Reparo inválido.');
+        const out = vehicles.run('vehicle.model-data', { id: b?.id, repair: b.repair });
+        return send(res, 200, { ok: true, repair: out.repair || { wheels: {} } });
       }
       if (route === 'save-police-profiles') {
         const v = POLICE_PROFILES.validate(b); if (!v.ok) throw new Error('perfil policial inválido: ' + v.error);

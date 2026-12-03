@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "rodas_aro_grande",
+  "name": "Rodas de liga aro grande",
+  "slot": "wheels",
+  "description": "Liga de vários raios, maior e mais pesada; pede folga no para-lama",
+  "mass": 24,
+  "modifiers": { "gripFront": { "mul": 1.05 }, "gripRear": { "mul": 1.05 } },
+  "wheel": { "radius": 0.42, "width": 0.3, "from": { "model": "br_intruder", "set": 0 } },
+  "compatibility": { "kinds": ["car"], "factoryRadius": [0.33, 0.46] }
+}

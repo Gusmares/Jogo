@@ -16,7 +16,7 @@ const LAMP_TEX = /vehiclelights|lights|emerglights|lightbar|farol|lanterna/i;
 
 function convertVehicle(cfg) {
   const t0 = Date.now();
-  const dff = loadDFF(modFile(cfg.dff)), txd = cfg.partsOnly ? {} : loadTXD(modFile(cfg.txd));
+  const dff = loadDFF(modFile(cfg.dff)), txd = cfg.partsOnly || !cfg.txd ? {} : loadTXD(modFile(cfg.txd));
   // Alguns mods armazenam rotações de proteção em peças estáticas. Correção explícita por preset.
   for (const f of dff.frames) if ((cfg.resetFrameRotation || []).includes(f.name)) f.m.splice(0,9,1,0,0,0,1,0,0,0,1);
   const GEN = genericIndex();                               // texturas do vehicle.txd genérico (compartilhadas em assets/models/_generic)
@@ -157,6 +157,12 @@ function convertVehicle(cfg) {
   const isDoorAtomic = a => doorFrame >= 0 && dff.frames[a.frame].parent === doorFrame && !isWheelAtomic(a);
   const doorAtoms = atomics.filter(isDoorAtomic);
   const bodyAtoms = atomics.filter(a => !isWheelAtomic(a) && !isDoorAtomic(a));
+  // importação: todas as peças visíveis, com o papel que este conversor dá a cada uma (nada é gravado)
+  if (cfg.nodesOnly) return atomics.map(a => {
+    const p = part(a), mount = mountOf(a.frame), match = mount >= 0 ? wheelDummy.exec(dff.frames[mount].name) : /^wheel_(front|rear)$/i.exec(dff.frames[a.frame].name);
+    return { name: p.name, parent: dff.frames[dff.frames[a.frame].parent]?.name || null, pos: p.pos, tris: p.matIdx.length,
+      role: isWheelAtomic(a) ? (match ? 'wheel-' + match[1].toLowerCase() : 'wheel') : isDoorAtomic(a) ? 'door' : 'body' };
+  });
   // só a lista de peças (editor de veículos): cada nó vira uma faixa contígua de vértices em body.bin / door.bin, na ordem do merge()
   if (cfg.partsOnly) {
     const describe = a => { const p = part(a); return { name: p.name, parent: dff.frames[dff.frames[a.frame].parent]?.name || null, count: p.n, first: [p.pos[0], p.pos[2]] }; };

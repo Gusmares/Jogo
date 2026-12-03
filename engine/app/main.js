@@ -92,7 +92,7 @@ async function start() {
 /* "Testar": abre o jogo do projeto numa janela própria, começando onde a câmera do editor está */
 function openGame(b) {
   const m = P.readManifest(current) || {}, entry = m.entry || 'index.html';
-  const q = 'test=' + [b.x, b.y, b.z, b.h].map(v => (+v || 0).toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : '');
+  const q = 'test=' + [b.x, b.y, b.z, b.h].map(v => (+v || 0).toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : '');
   if (playWin && !playWin.isDestroyed()) playWin.close();
   playWin = new BrowserWindow({ width: 1600, height: 900, backgroundColor: '#000000', title: (m.name || 'Jogo') + ' — teste', autoHideMenuBar: true, webPreferences: { contextIsolation: true, backgroundThrottling: false } });   // sem o preload do jogo: o save de carreira (IPC síncrono) não existe aqui, o teste usa o localStorage
   playWin.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') playWin.webContents.toggleDevTools(); if (input.type === 'keyDown' && input.key === 'F11') playWin.setFullScreen(!playWin.isFullScreen()); });

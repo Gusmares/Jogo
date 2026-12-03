@@ -2,6 +2,7 @@
 // Uso (a partir de projects/neon-coast), um cenário por execução (o runner tem limite de 240 s):
 //   npx electron tools/run-game-script.js tools/perf-profile.js --show --test "37,0.3,80,180&perf=a"
 //   perf = a (centro de SP parado) | b (avenida dirigindo) | c (favela) | d (praia/RJ) | e (estresse) | v (variantes de GPU, no cenário e)
+//          s (só a simulação, sem desenhar: cenário e com sorteio fixo, LOD dos veículos e custo de criar um carro)
 // (o "&perf=" vai junto do --test porque o runner monta a URL index.html?test=... e este script lê location.search)
 // O que cada número significa:
 //   SIM (10 s simulados, __run): ms de CPU por quadro. NÃO espera o vsync. Inclui lógica + montagem da cena + envio de comandos à GPU.
@@ -26,8 +27,8 @@
 
   /* ---- embrulha as fases do quadro ---- */
   const NAMES = ['updateSky', 'applySwamp', 'updateFoot', 'updateVehicleTransition', 'updateCarDoors', 'updateCars', 'stepCars', 'updateDamageEffects', 'updatePeds', 'updateNpcs', 'manageNpcs', 'updatePedAI', 'updatePigeons',
-    'updateGators', 'updatePolice', 'updateOfficers', 'updateEms', 'updatePlayerSeat', 'updateWeapons', 'updateObjective', 'updateCamera', 'updateVegetationCulling', 'updateTrafficLights', 'manageTraffic',
-    'drawMinimap', 'updateAudio', 'updateRadio', 'updateMenuPreview', 'updatePhonePreview', 'updateMapGens', 'postRender'];
+    'updateGators', 'updatePolice', 'updateOfficers', 'updateEms', 'updatePlayerSeat', 'updateVehicleInteractions', 'updateWeapons', 'updateObjective', 'updateCamera', 'updateVegetationCulling', 'updateTrafficLights', 'manageTraffic',
+    'drawMinimap', 'updateAudio', 'updateSfx', 'updateRadio', 'updateMenuPreview', 'updatePhonePreview', 'updateMapGens', 'postRender'];
   const NESTED = new Set(['stepCars', 'updateDamageEffects', 'updateNpcs', 'manageNpcs', 'updatePedAI', 'updatePigeons', 'updateOfficers', 'updateEms']);   // já contados dentro de updateCars/updatePeds/updatePolice
   let cur = null, finishOn = false, queryOn = false, pending = [], gpuQ = [];
   const wrapped = [];
@@ -165,13 +166,43 @@
     d: { nome: 'Beira de praia / Rio de Janeiro', setup() { teleport(RJ.cx, RJ.z1 + 14, 0); }, warm: 14 },
     e: { nome: 'Estresse (máximo de gente e carros + polícia)', setup() { teleport(rc(4), rc(4) + 9, 90); sim(4); fillCrowd(); try { crime(5, 'teste de desempenho'); } catch (e) {} }, warm: 12 }
   };
-  const key = only === 'v' ? 'e' : only, sc = cenarios[key];
+  const key = only === 'v' || only === 's' ? 'e' : only, sc = cenarios[key];
+  if (only === 's') { let seed = 20261203; Math.random = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
   if (!sc) return { erro: 'perf=' + only + ' desconhecido' };
   out.nome = sc.nome;
   sc.setup(); sim(sc.warm); if (key === 'e') { fillCrowd(); sim(4); }
   releaseKeys();
 
-  if (only !== 'v') {
+  if (only === 's') {
+    renderer.render = () => {}; window.postRender = () => {};
+    const px = () => player.car ? player.car.x : player.x, pz = () => player.car ? player.car.z : player.z;
+    const lods = () => {
+      const n = { total: cars.length, iaPertoAte140: 0, iaLonge: 0, iaCinematica: 0, paradosDormindo: 0, emRepouso: 0, outros: 0 };
+      for (const c of cars) {
+        if (c.physics && c.physics.rest) n.emRepouso++;
+        if (c.simFar) n.iaCinematica++;
+        if (c.ai) n[Math.hypot(c.x - px(), c.z - pz()) < 140 ? 'iaPertoAte140' : 'iaLonge']++; else if (c.sleep) n.paradosDormindo++; else n.outros++;
+      }
+      return n;
+    };
+    const blocos = [];
+    for (let k = 0; k < 4; k++) {
+      recOn = true; rec = []; lastNow = 0; sim(5); recOn = false;
+      const m = n => +mean(rec.map(f => f[n] || 0)).toFixed(3);
+      blocos.push({ quadroSemRender: m('total'), updateCars: m('updateCars'), stepCars: m('stepCars'), updatePeds: m('updatePeds'), interacoes: m('updateVehicleInteractions'), sfx: m('updateSfx'), carros: lods() });
+    }
+    out.simulacao = blocos;
+    out.media = {}; for (const k of ['quadroSemRender', 'updateCars', 'stepCars', 'updatePeds', 'interacoes', 'sfx']) out.media[k] = +mean(blocos.map(b => b[k])).toFixed(3);
+    const type = trafficModels.find(t => !t.placeholder);
+    if (type) {                                                       // custo de criar e remover um carro de trânsito (decide se vale reaproveitar)
+      const cria = [], tira = [];
+      for (let i = 0; i < 40; i++) {
+        let t = performance.now(); const c = new Car(0xffffff, 0, 0, 0, false, () => makeVehicleMesh(type, 0xffffff)); applyVehDims(c, type.man); cria.push(performance.now() - t);
+        t = performance.now(); removeCar(c); tira.push(performance.now() - t);
+      }
+      out.criarCarroMs = stat(cria); out.removerCarroMs = stat(tira);
+    }
+  } else if (only !== 'v') {
     recOn = true; rec = []; lastNow = 0;
     sim(10); recOn = false;
     out.sim10s = summarize(rec);

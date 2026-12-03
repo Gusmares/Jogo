@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "capo_carbono",
+  "name": "Capô de fibra",
+  "slot": "hood",
+  "description": "Capô em fibra escura, mais leve.",
+  "mass": -9,
+  "body": {
+    "finish": "carbon"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

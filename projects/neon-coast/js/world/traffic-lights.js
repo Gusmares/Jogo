@@ -62,8 +62,9 @@ function spawnTrafficCar(px, pz) {
   const x = s.x + (-s.dz) * 4.2, z = s.z + s.dx * 4.2;
   if (s.d < 190 && inCamView(x, z)) return null;
   if (cars.some(o => Math.hypot(o.x - x, o.z - z) < 11)) return null;
+  const type = window.upgradeTrafficCar ? pickTrafficType(x, z) : undefined; if (type === null) return null;   // perfis: nenhum modelo circula aqui agora
   const c = new Car(CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, Math.atan2(s.dx, s.dz), true);
-  if (window.upgradeTrafficCar) window.upgradeTrafficCar(c);
+  if (type) window.upgradeTrafficCar(c, type);
   c.from = [s.i, s.j]; c.to = s.b; setTarget(c); c.speed = c.cruise; return c;
 }
 function spawnParkedCar(px, pz) {
@@ -71,8 +72,9 @@ function spawnParkedCar(px, pz) {
   const side = Math.random() < 0.5 ? 1 : -1, x = s.x + (-s.dz) * 7.5 * side, z = s.z + s.dx * 7.5 * side;
   if (s.d < 150 && inCamView(x, z)) return null;
   if (cars.some(o => Math.hypot(o.x - x, o.z - z) < 6.5)) return null;
+  const type = window.upgradeTrafficCar ? pickTrafficType(x, z) : undefined; if (type === null) return null;
   const c = new Car(CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)], x, z, Math.atan2(s.dx, s.dz) + (Math.random() < 0.5 ? 0 : Math.PI) + R2(-0.03, 0.03), false);
-  if (window.upgradeTrafficCar) window.upgradeTrafficCar(c);
+  if (type) window.upgradeTrafficCar(c, type);
   c.parked = true; c.speed = 0; return c;
 }
 function manageTraffic(dt) {
@@ -82,7 +84,7 @@ function manageTraffic(dt) {
   for (const c of cars.slice()) {
     const d = Math.hypot(c.x - px, c.z - pz);
     if (isTrafficCar(c) && c !== player.car) { ai++; if (d > 400) { removeCar(c); ai--; } }
-    else if (c.parked && !c.cop) { parked++; c.sleep = d > 85 && Math.abs(c.speed) < 0.2; if (d > 340 && c !== player.car) { removeCar(c); parked--; } }
+    else if (c.parked && !c.cop) { parked++; c.sleep = !c.control && d > 85 && Math.abs(c.speed) < 0.2; if (d > 340 && c !== player.car && !c.personal) { removeCar(c); parked--; } }
   }
   if (ai < Math.round(30 * (1 - 0.45 * night)) && cars.length < 90) spawnTrafficCar(px, pz);
   if (parked < 26 && cars.length < 90) spawnParkedCar(px, pz);

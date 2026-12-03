@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "mode": "gta4",
+  "scenarios": [
+    { "id": "aceleracao", "name": "Aceleração e máxima", "type": "accel", "seconds": 40 },
+    { "id": "frenagem", "name": "Frenagem de 100 km/h", "type": "brake", "speed": 100, "seconds": 15 },
+    { "id": "skidpad", "name": "Curva (volante todo)", "type": "skidpad", "speeds": [40, 70, 100], "seconds": 6, "measureFrom": 3 },
+    { "id": "lombadas", "name": "Lombadas e rampa", "type": "course", "speed": 40, "seconds": 25, "end": 90,
+      "obstacles": [
+        { "shape": "bump", "z": 15, "length": 0.8, "height": 0.08 },
+        { "shape": "bump", "z": 25, "length": 0.8, "height": 0.08 },
+        { "shape": "bump", "z": 33, "length": 1.2, "height": 0.1, "side": "left" },
+        { "shape": "bump", "z": 37, "length": 1.2, "height": 0.1, "side": "right" },
+        { "shape": "bump", "z": 41, "length": 1.2, "height": 0.1, "side": "left" },
+        { "shape": "ramp", "z": 55, "length": 5, "height": 0.6 }
+      ] },
+    { "id": "subida", "name": "Arrancada em subida de 20°", "type": "climb", "angle": 20, "seconds": 8 },
+    { "id": "terra", "name": "Terra", "type": "surface", "surface": { "name": "terra", "grip": 0.7, "rolling": 0.45 }, "seconds": 8, "cornerSpeed": 40 },
+    { "id": "areia", "name": "Areia", "type": "surface", "surface": { "name": "areia", "grip": 0.53, "rolling": 0.95 }, "seconds": 8, "cornerSpeed": 40 },
+    { "id": "lama", "name": "Lama", "type": "surface", "surface": { "name": "lama", "grip": 0.38, "rolling": 1.3 }, "seconds": 8, "cornerSpeed": 40 }
+  ]
+}

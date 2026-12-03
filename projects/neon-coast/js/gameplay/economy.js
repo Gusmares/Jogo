@@ -1,36 +1,82 @@
 /* NEON COAST — Compras, patrimônio e entrega do veículo pessoal. Valores em dinheiro do jogo. */
 'use strict';
-const ECONOMY_KEY = 'neon-career-v1';
+/* Carreira v2 (acrescenta a garagem). A v1 só é lida (migração) e nunca é regravada: fica como cópia de segurança. */
+const ECONOMY_KEY = 'neon-career-v2';
+const ECONOMY_LEGACY_KEY = 'neon-career-v1';
 const DEFAULT_OUTFITS = [
   {id:'player_emmet', name:'Masculina', role:'civil'},
   {id:'gmz_pessoa_249_mulher', name:'Feminina', role:'civil'}
 ];
-const economy = {skins:[], vehicles:[], ownedSkins:[], ownedVehicles:[], equipped:DEFAULT_OUTFITS[0].id, deliveries:0, earned:0, busy:false, personalCar:null, saveError:false};
+const economy = {skins:[], vehicles:[], ownedSkins:[], ownedVehicles:[], equipped:DEFAULT_OUTFITS[0].id, deliveries:0, earned:0, busy:false, personalCar:null, saveError:false,
+  garage:{active:null, pos:null, cars:{}}, locked:false};
 let careerOutfitLoaded = false;
 const cash = value => '$' + Math.floor(value).toLocaleString('pt-BR');
 function ownsOutfit(id) { return DEFAULT_OUTFITS.some(s=>s.id===id) || economy.ownedSkins.includes(id); }
-function careerSnapshot(changes) {
-  return Object.assign({version:1, money, ownedSkins:economy.ownedSkins, ownedVehicles:economy.ownedVehicles, equipped:economy.equipped, deliveries:economy.deliveries, earned:economy.earned}, changes);
+/* ---------- carro pessoal salvo: posição, aparência, peças e dano ----------
+   garage = { active: id do carro que está no mundo, pos: {x,z,h}, cars: { id: { color, cargo, parts, damage } } } */
+const round2 = n => Math.round(n*100)/100;
+const PERSONAL_COLOR = 0xa9c9d5;
+function readGarage(data) {
+  const garage={active:null, pos:null, cars:{}};
+  const id=v=>typeof v==='string'&&v.length>0&&v.length<150&&v!=='__proto__';
+  if(!data||typeof data!=='object') return garage;
+  for(const [key,car] of Object.entries(data.cars||{})) if(id(key)&&car&&typeof car==='object') garage.cars[key]=car;
+  if(id(data.active)) garage.active=data.active;
+  if(data.pos&&['x','z','h'].every(k=>Number.isFinite(data.pos[k]))) garage.pos={x:data.pos.x,z:data.pos.z,h:data.pos.h};
+  return garage;
 }
+/* copia para a garagem o estado atual do carro pessoal; fora do mundo, vale o último guardado */
+function rememberPersonalCar() {
+  const c=economy.personalCar;
+  if(!c||!c.careerId||!cars.includes(c)||![c.x,c.z,c.h].every(Number.isFinite)) return;
+  const u=c.mesh.userData;
+  economy.garage.cars[c.careerId]={color:c.careerColor, cargo:u.cargo?u.cargo.id:null, parts:c.careerParts, damage:captureVehicleDamage(c)};
+  economy.garage.active=c.careerId;
+  economy.garage.pos={x:round2(c.x), z:round2(c.z), h:round2(c.h)};
+}
+function careerSnapshot(changes) {
+  rememberPersonalCar();
+  return Object.assign({version:2, money, ownedSkins:economy.ownedSkins, ownedVehicles:economy.ownedVehicles, equipped:economy.equipped, deliveries:economy.deliveries, earned:economy.earned, garage:economy.garage}, changes);
+}
+let savedGarage='';
 function saveCareer(changes) {
   try {
+    if(economy.locked) throw Error('Carreira protegida: o save existente não pôde ser lido');
     const data=careerSnapshot(changes);
     if(window.neonDesktop?.saveCareer){if(!window.neonDesktop.saveCareer(data))throw Error('Gravação recusada');}
     else localStorage.setItem(ECONOMY_KEY, JSON.stringify(data));
+    savedGarage=JSON.stringify(data.garage);
     economy.saveError=false; return true;
   }
   catch(e) { economy.saveError=true; return false; }
 }
+/* navegador: v2; se não existir (ou estiver ilegível, guardando uma cópia), a v1 */
+function readStoredCareer() {
+  const raw=localStorage.getItem(ECONOMY_KEY);
+  if(raw!==null) {
+    let data=null;
+    try { data=JSON.parse(raw); } catch(e) { /* tratado abaixo */ }
+    if(data&&data.version>2) throw Error('Carreira de uma versão mais nova do jogo');
+    if(data&&data.version===2) return data;
+    localStorage.setItem(ECONOMY_KEY+'-corrompido', raw);
+  }
+  return JSON.parse(localStorage.getItem(ECONOMY_LEGACY_KEY)||'null');
+}
 function readCareer() {
   try {
     let data;
-    if(window.neonDesktop?.loadCareer){const result=window.neonDesktop.loadCareer();if(!result?.ok)throw Error('Falha ao ler carreira');data=result.data;}
-    else data=JSON.parse(localStorage.getItem(ECONOMY_KEY)||'null');
-    if(!data || data.version!==1) return;
+    if(window.neonDesktop?.loadCareer){const result=window.neonDesktop.loadCareer();if(!result?.ok){economy.locked=true;throw Error('Falha ao ler carreira');}data=result.data;}
+    else {
+      try { data=readStoredCareer(); }
+      catch(e) { if(!(e instanceof SyntaxError)) economy.locked=true; throw e; }   // v1 ilegível não trava: ela não é regravada
+    }
+    if(!data || (data.version!==1&&data.version!==2)) return;
     const amount=n=>Number.isSafeInteger(n)&&n>=0?n:0;
     const ids=list=>Array.isArray(list)?[...new Set(list.filter(id=>typeof id==='string'&&id.length<150))]:[];
     money=amount(data.money); economy.ownedSkins=ids(data.ownedSkins); economy.ownedVehicles=ids(data.ownedVehicles);
     economy.deliveries=amount(data.deliveries); economy.earned=amount(data.earned);
+    economy.garage=readGarage(data.garage);                                     // v1 não tem garagem: começa vazia
+    savedGarage=JSON.stringify(economy.garage);
     if(ownsOutfit(data.equipped)) { economy.equipped=data.equipped; careerOutfitLoaded = true; }
   } catch(e) { console.warn('Progresso local não pôde ser lido:',e); }
 }
@@ -46,12 +92,12 @@ function catalogPrice(id, base, step, count) {
   return base+(hash%count)*step;
 }
 const economyReady = Promise.all([
-  outfitCatalogReady.catch(()=>[]), assetCatalogReady.catch(()=>({vehicles:[]}))
+  outfitCatalogReady.catch(()=>[]), assetCatalogReady.catch(()=>({vehicles:[]})), vehicleDefsReady
 ]).then(async ([skins,catalog])=>{
   if(window.NEON_GAME_CONFIG?.ready) await window.NEON_GAME_CONFIG.ready;
   economy.skins=skins.map(sk=>({...sk, price:ownsDefault(sk.id)?0:catalogPrice(sk.id,sk.role==='policia'?2200:400,100,13)}));
   const starterPrices={honda_biz:2500,vw_fusca:3500,vw_gol:4500,peugeot_206:6500};
-  economy.vehicles=catalog.vehicles.filter(v=>!v.service&&v.weight>0&&['car','bike'].includes(v.kind)&&v.available!==false).map(v=>({...v,price:starterPrices[v.id]||catalogPrice(v.id,v.kind==='bike'?4000:7000,500,27)})).sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name,'pt-BR'));
+  economy.vehicles=VehicleDefs.catalog(catalog.vehicles).filter(v=>!v.service&&v.weight>0&&['car','bike'].includes(v.kind)&&v.available!==false).map(v=>({...v,price:starterPrices[v.id]||catalogPrice(v.id,v.kind==='bike'?4000:7000,500,27)})).sort((a,b)=>a.price-b.price||a.name.localeCompare(b.name,'pt-BR'));
   const available=id=>economy.skins.some(s=>s.id===id&&s.available!==false);
   const projectDefault=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.player.defaultSkinId;
   if(window.NEON_EDITOR&&available(projectDefault)) economy.equipped=projectDefault;
@@ -115,6 +161,33 @@ function deliverySpot(man) {
     });
   });
 }
+/* monta o carro pessoal num ponto, com a aparência e o dano guardados */
+function buildPersonalCar(id, type, spot) {
+  const saved=economy.garage.cars[id]||{};
+  const color=Number.isInteger(saved.color)&&saved.color>=0&&saved.color<=0xffffff?saved.color:PERSONAL_COLOR;
+  const car=new Car(color,spot.x,spot.z,spot.h,false,()=>makeVehicleMesh(type,color,saved.cargo));
+  try {
+    applyVehDims(car,type.man); car.personal=true; car.parked=true; car.driverGone=true;
+    car.careerId=id; car.careerColor=color; car.careerParts=type.man.parts||[];    // peças vêm da definição; ficam registradas no save
+    ensureCarPhysics(car); renderCarPhysics(car);
+    restoreVehicleDamage(car,saved.damage);
+  } catch(e) { removeCar(car); throw e; }
+  return car;
+}
+/* ao abrir o jogo: o carro pessoal volta para onde ficou (não no editor nem na janela de teste de veículo) */
+async function restorePersonalCar() {
+  if(window.NEON_EDITOR||new URLSearchParams(location.search).has('test')) return null;
+  await economyReady;
+  const {active:id,pos}=economy.garage;
+  if(!id||!pos||!economy.ownedVehicles.includes(id)||!economy.vehicles.some(v=>v.id===id&&v.available!==false)) return null;
+  if(typeof mapObjects!=='undefined') await Promise.allSettled(mapObjects.map(o=>o.userData.ready));   // rampas e pisos do mapa
+  const type=await loadVehicleType(id);
+  if(economy.personalCar) return economy.personalCar;                          // já foi chamado pela garagem
+  // mapa mudou (água ou dentro de uma construção): o carro fica na garagem
+  if(carGroundHeight(pos.x,pos.z)<-1.6||pushOut({x:pos.x,z:pos.z},.05,nearby(pos.x,pos.z))) return null;
+  return economy.personalCar=buildPersonalCar(id,type,pos);
+}
+const personalCarReady = restorePersonalCar().catch(e=>{ console.warn('Carro pessoal:',e); return null; });
 async function callPersonalVehicle(id) {
   if(economy.busy) return {ok:false,message:'Aguarde a solicitação em andamento.'};
   if(!started||player.dead||player.trans||player.car||player.stun>0||player.grabbedBy) return {ok:false,message:'Fique a pé e fora de perigo para receber seu veículo.'};
@@ -126,16 +199,24 @@ async function callPersonalVehicle(id) {
     if(player.dead||player.trans||player.car||player.stun>0||player.grabbedBy) return {ok:false,message:'Fique a pé e fora de perigo para receber o veículo.'};
     const spot=deliverySpot(type.man);
     if(!spot) return {ok:false,message:'Não há espaço livre. Aproxime-se de uma rua e tente novamente.'};
-    car=new Car(0xa9c9d5,spot.x,spot.z,spot.h,false,()=>makeVehicleMesh(type,0xa9c9d5));
-    applyVehDims(car,type.man); car.personal=true; car.parked=true; car.driverGone=true;
-    ensureCarPhysics(car); renderCarPhysics(car);
+    rememberPersonalCar();                                                     // guarda o estado do que vai ser recolhido
+    car=buildPersonalCar(id,type,spot);
     const previous=economy.personalCar;
     if(previous&&cars.includes(previous)) removeCar(previous);
     economy.personalCar=car;
-    return {ok:true,message:type.man.name+' chegou a '+Math.round(spot.d)+' m. Procure o ponto azul no minimapa.'};
+    saveCareer();
+    return {ok:true,message:type.man.name+' chegou a '+Math.round(spot.d)+' m. Procure o ponto azul no minimapa.'+(car.dmg?' Ele continua amassado: pare e aperte Backspace para consertar.':'')};
   } catch(e) {
     if(car) removeCar(car);
     console.warn('Entrega do veículo:',e); return {ok:false,message:'Não foi possível entregar o veículo. Tente novamente.'};
   } finally { economy.busy=false; }
 }
-addEventListener('pagehide',()=>saveCareer());
+addEventListener('pagehide',()=>{ if(!window.NEON_EDITOR) saveCareer(); });
+/* o carro pessoal é salvo quando muda: de tempos em tempos e ao sair dele */
+function autosavePersonalCar() {
+  if(window.NEON_EDITOR||!economy.personalCar) return;
+  rememberPersonalCar();
+  if(JSON.stringify(economy.garage)!==savedGarage) saveCareer();
+}
+setInterval(autosavePersonalCar,4000);
+VehicleEvents.on('OnVehicleExited',autosavePersonalCar);

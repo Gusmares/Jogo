@@ -2,10 +2,41 @@
 'use strict';
 /* ============================ CÂMERA ============================ */
 const camTarget=new THREE.Vector3();
+/* vistas do veículo (tecla V): a de sempre e as âncoras de câmera marcadas no Vehicle Studio */
+const CAR_VIEWS={'':'Câmera: externa','camera-cockpit':'Câmera: interna','camera-hood':'Câmera: capô'};
+let carView='';
+const carViews=c=>Object.keys(CAR_VIEWS).filter(v=>!v||(typeof vehAnchor==='function'&&vehAnchor(c,v)));
+const carCameraView=c=>c&&carViews(c).includes(carView)?carView:'';
+function cycleCarCamera(){
+  const c=player.car;if(!c)return;const list=carViews(c);if(list.length<2)return;
+  carView=list[(list.indexOf(carCameraView(c))+1)%list.length];cam.a=c.h;cam.p=0.25;cam.lastMouse=0;
+  if(typeof toast==='function')toast(CAR_VIEWS[carView],1200);
+}
+function setCameraNear(near){if(camera.near!==near){camera.near=near;camera.updateProjectionMatrix();}}
+const _camEye=new THREE.Vector3(),_camDir=new THREE.Vector3(),_camQ=new THREE.Quaternion();
+/* câmera presa à carroceria; o mouse olha em volta e o olhar volta para a frente sozinho */
+function updateAnchorCamera(c,view,dt){
+  if(performance.now()-cam.lastMouse>1500)cam.a+=wrap(c.h-cam.a)*Math.min(1,dt*6);
+  const tilt=c.mesh.userData.tilt;tilt.updateWorldMatrix(true,false);
+  tilt.localToWorld(_camEye.fromArray(vehAnchor(c,view)));
+  const yaw=wrap(cam.a-c.h),pitch=clamp(cam.p-0.25,-0.8,0.9);
+  _camDir.set(Math.sin(yaw)*Math.cos(pitch),-Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch)).applyQuaternion(tilt.getWorldQuaternion(_camQ));
+  setCameraNear(0.08);
+  camera.position.copy(_camEye);
+  if(shake>0.01){camera.position.x+=(Math.random()-0.5)*shake*0.08;camera.position.y+=(Math.random()-0.5)*shake*0.08;shake*=Math.exp(-dt*5);}
+  camera.lookAt(_camEye.add(_camDir));
+  camTarget.set(c.x,c.mesh.position.y+1.4,c.z);
+  if(window.__camHook)window.__camHook(camera);
+  const fov=(view==='camera-cockpit'?72:68)+Math.min(Math.abs(c.speed),45)*0.25;
+  if(Math.abs(camera.fov-fov)>0.1){camera.fov=lerp(camera.fov,fov,Math.min(1,dt*4));camera.updateProjectionMatrix();}
+}
 function updateCamera(dt){
   const look=(keys.ArrowLeft?1:0)-(keys.ArrowRight?1:0),lookP=(keys.ArrowDown?1:0)-(keys.ArrowUp?1:0);
   if(look){cam.a+=look*2*dt;cam.lastMouse=performance.now();}
   if(lookP){cam.p=clamp(cam.p+lookP*1.2*dt,-0.35,1.3);cam.lastMouse=performance.now();}
+  const view=carCameraView(player.car);
+  if(view){updateAnchorCamera(player.car,view,dt);return;}
+  setCameraNear(0.5);
   const c=player.car,aimK=(typeof weapons!=='undefined'&&!c)?weapons.aim:0;let dist=lerp(5.5,2.15,aimK),ty=lerp(1.6,1.68,aimK),fov=lerp(65,52,aimK);
   if(c){
     // distância/altura pelo tamanho do veículo; segue a frente do carro, puxando um pouco para onde ele realmente vai (derrapagem fica legível)

@@ -18,7 +18,7 @@ app.whenReady().then(async()=>{
   try{
     const first=await open(),run=code=>first.win.webContents.executeJavaScript(code,true);
     const save=await run(`(async()=>{started=true;changeMoney(20000);const skin=await buyItem('skin','player_argentina'),car=await buyItem('vehicle','vw_fusca');if(!skin.ok||!car.ok)throw Error('Compra nativa falhou: '+JSON.stringify({skin,car,read:neonDesktop.loadCareer()}));await wearOutfit('player_argentina');return careerSnapshot();})()`);
-    const file=path.join(profile,'career-v1.json');
+    const file=path.join(profile,'career-v2.json');
     if(JSON.stringify(JSON.parse(fs.readFileSync(file,'utf8')))!==JSON.stringify(save))throw Error('Arquivo não corresponde à carreira');
     const rejected=await run(`neonDesktop.saveCareer({...careerSnapshot(),money:-1})`);if(rejected)throw Error('Aceitou saldo inválido');
     const originalWrite=fs.writeFileSync;

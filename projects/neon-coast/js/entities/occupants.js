@@ -7,6 +7,7 @@ const GENERIC_DRIVER_SEAT = [0.45, 0.74, 0.0];      // carros procedurais (sem m
 /* onde fica a pélvis do motorista (no espaço do carro) */
 function vehicleSeat(c) {
   const t = c.modelId && vehReady[c.modelId];
+  if (t && t.man.seatAnchor) return t.man.seatAnchor;                 // banco marcado no Vehicle Studio (posição da pélvis)
   if (t && t.man.kind === 'bike') {
     // o piloto senta em cima do banco, perto do eixo traseiro, não no meio da moto
     const rear = Math.min(...t.man.wheels.map(w => w.pos[2])), s = t.man.seats && t.man.seats.driver;
@@ -45,11 +46,13 @@ function animateSeatedActor(a, c, dt) {
   }
   animateActor(a, dt, 'sit', 0);
   const parent = a.group.parent; if (!parent) return;
+  const head = a.bones[a.index.head]; if (head && a.hiddenHead) head.scale.setScalar(1), a.hiddenHead = false;
   // Recalcula depois da animação para impedir deslocamento da pélvis durante o ciclo.
   a.group.position.set(0,0,0); parent.updateWorldMatrix(true,true);
   const pelvis = new THREE.Vector3().setFromMatrixPosition(a.bones[a.index.pelvis].matrixWorld);
   parent.worldToLocal(pelvis); const anchor = vehicleSeat(c);
   a.group.position.set(anchor[0]-pelvis.x,anchor[1]-pelvis.y,anchor[2]-pelvis.z);
+  if (typeof applySeatIk === 'function') applySeatIk(a, c);             // mãos e pés nos pontos marcados no Vehicle Studio
 }
 
 /* ---------- policial dentro da viatura (só perto da câmera, para não pesar) ---------- */
@@ -69,6 +72,7 @@ function updateNpcDriver(c, dcam, dt) {
     c.driver.group.visible = near;
     if (near) { c.driver.setLod(dcam < 28 ? 1 : 2); animateSeatedActor(c.driver, c, dt); }
   }
+  if (typeof updateNpcPassenger === 'function') updateNpcPassenger(c, near, dt);
 }
 
 /* ---------- jogador sentado enquanto dirige ---------- */
@@ -90,4 +94,7 @@ function updatePlayerSeat(dt) {
   }
   player.seat.group.visible = true;
   animateSeatedActor(player.seat, c, dt);
+  // câmera interna: sem a cabeça na frente da lente
+  const head = player.seat.bones[player.seat.index.head];
+  if (head && typeof carCameraView === 'function' && carCameraView(c) === 'camera-cockpit') { head.scale.setScalar(0.001); player.seat.hiddenHead = true; }
 }

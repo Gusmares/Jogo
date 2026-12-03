@@ -3,7 +3,27 @@
 const {app,BrowserWindow}=require('electron');
 const fs=require('fs'),path=require('path'),http=require('http'),os=require('os');
 const root=path.resolve(__dirname,'..'),profile=fs.mkdtempSync(path.join(os.tmpdir(),'neon-career-test-'));
-app.setPath('userData',profile);app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.setPath('userData',profile);
+const career=require('../electron/career-storage');
+/* migração e proteção dos arquivos do app desktop (pasta temporária) */
+function checkCareerFiles(){
+  const assert=require('assert'),dir=path.join(profile,'carreira'),at=n=>path.join(dir,n);fs.mkdirSync(dir);
+  const v1={version:1,money:900,ownedSkins:[],ownedVehicles:['vw_fusca'],equipped:'player_emmet',deliveries:3,earned:900};
+  const old=JSON.stringify(v1);
+  assert.deepStrictEqual(career.readCareerFiles(dir),{ok:true,data:null});
+  fs.writeFileSync(at('career-v1.json'),old);
+  assert.deepStrictEqual(career.readCareerFiles(dir).data,v1,'v1 lida na migração');
+  assert(!career.writeCareerFile(dir,v1),'não regrava no formato antigo');
+  const v2={...v1,version:2,money:950,garage:{active:null,pos:null,cars:{}}};
+  assert(career.writeCareerFile(dir,v2));assert.deepStrictEqual(career.readCareerFiles(dir).data,v2);
+  assert.strictEqual(fs.readFileSync(at('career-v1.json'),'utf8'),old,'v1 intacta');
+  fs.writeFileSync(at('career-v2.json'),'{quebrado');
+  assert.deepStrictEqual(career.readCareerFiles(dir).data,v1);
+  assert(fs.readdirSync(dir).some(f=>f.startsWith('career-v2.json.corrompido-')),'arquivo ilegível guardado');
+  const newer=JSON.stringify({version:3});fs.writeFileSync(at('career-v2.json'),newer);
+  assert.deepStrictEqual(career.readCareerFiles(dir),{ok:false});assert(!career.writeCareerFile(dir,v2));
+  assert.strictEqual(fs.readFileSync(at('career-v2.json'),'utf8'),newer,'versão mais nova não é sobrescrita');
+}app.commandLine.appendSwitch('ignore-gpu-blocklist');
 app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
 app.whenReady().then(async()=>{
   const server=http.createServer(require('../electron/static-server')(root));await new Promise(r=>server.listen(0,'127.0.0.1',r));
@@ -14,7 +34,18 @@ app.whenReady().then(async()=>{
   const capture=async name=>{await run('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');fs.writeFileSync(path.join(captures,name+'.png'),(await win.webContents.capturePage()).toPNG());};
   const prepare=()=>run(`(async()=>{await Promise.all([economyReady,menuReady,ifpLoaded,trafficReady]);window.testErrors=[];addEventListener('error',e=>testErrors.push(e.message));addEventListener('unhandledrejection',e=>console.error(e.reason?.stack||e.reason));window.checks=[];window.check=(v,m)=>{if(!v){console.error(m);throw Error(m);}checks.push(m);};})()`);
   try{
-    await win.loadURL('http://127.0.0.1:'+server.address().port+'/index.html');await prepare();
+    checkCareerFiles();
+    const url='http://127.0.0.1:'+server.address().port+'/index.html';
+    // carreira antiga (v1) gravada antes de o jogo abrir
+    await win.loadURL('http://127.0.0.1:'+server.address().port+'/css/style.css');
+    const legacy=JSON.stringify({version:1,money:1234,ownedSkins:['player_argentina'],ownedVehicles:['vw_gol'],equipped:'player_argentina',deliveries:7,earned:2000});
+    await run(`localStorage.setItem('neon-career-v1',${JSON.stringify(legacy)})`);
+    await win.loadURL(url);await prepare();
+    await run(`check(money===1234&&economy.deliveries===7&&economy.earned===2000&&economy.ownedVehicles[0]==='vw_gol'&&ownsOutfit('player_argentina')&&economy.equipped==='player_argentina','Carreira v1 migrada sem perdas');
+      saveCareer();check(JSON.parse(localStorage.getItem(ECONOMY_KEY)).version===2&&localStorage.getItem(ECONOMY_LEGACY_KEY)===${JSON.stringify(legacy)},'Gravação em v2 preserva a v1');`);
+    const migrated=await run('checks');
+    await run('localStorage.clear();economy.locked=true');            // a página que sai não regrava
+    await win.loadURL(url);await prepare();
     await run(`(async()=>{
       check(money===0&&economy.ownedVehicles.length===0,'Carreira nova sem dinheiro nem carros');
       showMenu('skin');await selectMenuSkin(DEFAULT_OUTFITS[1].id);
@@ -54,6 +85,16 @@ app.whenReady().then(async()=>{
       const px=player.x;player.x=100000;
       check(!(await callPersonalVehicle(testCar.id)).ok&&economy.personalCar===activePersonal,'Local sem rua livre preserva veículo anterior');player.x=px;
       updateCars(.016);check(Number.isFinite(activePersonal.mesh.position.y),'Veículo entregue simula sem valores inválidos');
+      // batida, roda solta e carro largado longe: tudo precisa voltar ao reabrir
+      const c=economy.personalCar;
+      applyVehicleDamage(c,18,null,c.x+Math.sin(c.h)*c.len/2,c.z+Math.cos(c.h)*c.len/2,-Math.sin(c.h),-Math.cos(c.h),{kind:'wall'});
+      detachWheel(c,0,25);
+      check(c.dmg.front>0&&c.dmgHits.length>0&&c.dmg.lost>=1,'Carro pessoal danificado');
+      saveCareer();
+      const stored=JSON.parse(localStorage.getItem(ECONOMY_KEY));
+      check(stored.garage.active===testCar.id&&stored.garage.cars[testCar.id].damage.hits.length===c.dmgHits.length,'Posição, aparência e dano salvos');
+      player.x=c.x+1000;trafficSpawnT=0;manageTraffic(1);check(cars.includes(c),'Carro pessoal não some quando o jogador se afasta');player.x=px;
+      window.savedShape=c.mesh.userData.def.list[0].P.reduce((s,v)=>s+Math.abs(v),0);
       phoneNavigate('home');window.savedCareer=careerSnapshot();return checks;
     })()`);await capture('celular');
     await run(`phoneNavigate('dealer');selectPhoneItem('vehicle',testCar);`);
@@ -61,7 +102,8 @@ app.whenReady().then(async()=>{
     await win.setSize(960,540);await capture('concessionaria-960');
     await run(`check(document.querySelector('.coast-phone').getBoundingClientRect().bottom<=innerHeight,'Celular cabe em 960x540');check($('phoneContent').scrollHeight>$('phoneContent').clientHeight,'Detalhes rolam em tela pequena');phoneNavigate('clothes');selectPhoneItem('skin',testSkin);`);
     await win.setSize(1440,900);await run(`new Promise(r=>setTimeout(r,500))`);await capture('roupas');
-    const first=await run(`({checks,save:savedCareer,errors:testErrors})`);
+    const first=await run(`({checks,save:savedCareer,shape:savedShape,errors:testErrors})`);
+    first.checks.unshift(...migrated);
     await new Promise(resolve=>{win.webContents.once('did-finish-load',resolve);win.reload();});await prepare();
     const expected=JSON.stringify(first.save);
     const second=await run(`(async()=>{
@@ -70,6 +112,17 @@ app.whenReady().then(async()=>{
       check(economy.ownedVehicles.includes('vw_fusca')&&ownsOutfit('player_argentina'),'Compras restauradas ao reabrir');
       check(player.actor.type.id==='player_argentina','Skin equipada restaurada ao reabrir');
       check(economy.deliveries===1,'Histórico de entregas restaurado');
+      const car=await personalCarReady,garage=saved.garage,state=garage.cars[garage.active];
+      check(car&&cars.includes(car)&&car.modelId===garage.active&&Math.hypot(car.x-garage.pos.x,car.z-garage.pos.z)<.05&&Math.abs(car.h-garage.pos.h)<.01,'Carro volta ao mesmo lugar');
+      check(car.careerColor===state.color&&JSON.stringify(car.careerParts)===JSON.stringify(state.parts),'Aparência e peças restauradas');
+      check(['front','rear','left','right','total'].every(k=>car.dmg[k]===state.damage[k])&&car.physics.wheels[0].lost&&!car.mesh.userData.wheels[0].pivot.visible,'Dano e roda solta restaurados');
+      const shape=car.mesh.userData.def.list[0].P.reduce((s,v)=>s+Math.abs(v),0);
+      check(Math.abs(shape-${first.shape})<${first.shape}*1e-4,'Amassado igual ao salvo');
+      const place=[player.x,player.z];player.x=20;player.z=0;started=true;
+      const again=await callPersonalVehicle(car.careerId);
+      check(again.ok&&economy.personalCar!==car&&economy.personalCar.dmg.front===state.damage.front,'Chamar pela garagem mantém o dano');
+      repairVehicle(economy.personalCar);saveCareer();[player.x,player.z]=place;
+      check(JSON.parse(localStorage.getItem(ECONOMY_KEY)).garage.cars[car.careerId].damage===null,'Conserto também é salvo');
       started=true;paused=false;dispatchEvent(new KeyboardEvent('keydown',{code:'KeyP',bubbles:true,cancelable:true}));
       check(coastPhone.open&&paused,'P abre celular durante jogo');
       keys.KeyW=false;dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW',bubbles:true}));check(!keys.KeyW,'Celular impede movimento');

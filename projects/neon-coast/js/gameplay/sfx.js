@@ -2,7 +2,8 @@
    Motor em camadas por giro/carga, pneus, batidas, portas, buzina (tecla E), motores dos carros próximos em 3D e ambiente.
    Observa o estado do jogo a cada quadro; os poucos avisos diretos são sfxImpact (damage.js), sfxDoor (vehicle-anim.js),
    sfxPlay (weapons.js), sfxEngineOn (input.js) e sfxMute (pausa). Sem a pasta de áudio tudo fica desligado e o jogo
-   usa o som sintetizado de antes. O rádio não passa por aqui. */
+   usa o som sintetizado de antes. O rádio não passa por aqui.
+   Cada veículo pode ter o seu som: "audio" na definição (data/vehicles), ajustado no Vehicle Studio, que ouve a prévia daqui. */
 'use strict';
 const SFX_PRELOAD = /^(carro.porta|batida.|pneu.(chiado|estoura)|motor.(partida|marcha|estouro)|arma.|passos|carro.buzina)/;
 const SFX_MAX_LOOPS = 48, SFX_MAX_SHOTS = 16, SFX_MAX_OTHERS = 3;
@@ -11,10 +12,11 @@ const sfx = {
   frame: 0, time: 0, dt: 0, car: null, state: null, engineOn: false, others: [], othersT: 0, ambientT: 0, amb: {}, timers: {}, impacts: [], scrapes: new Map(),
   stats: { decoded: 0, failed: 0, played: {}, loopsStarted: {} }
 };
-const sfxReady = window.NEON_EDITOR ? Promise.resolve(false) : fetch('assets/audio/manifest.json', { cache: 'no-store' })
+const sfxLoadManifest = () => fetch('assets/audio/manifest.json', { cache: 'no-store' })
   .then(r => r.ok ? r.json() : null)
   .then(m => { if (!m || !m.sons || !m.motor) return false; sfx.m = m; return true; })
   .catch(() => false);
+const sfxReady = window.NEON_EDITOR ? Promise.resolve(false) : sfxLoadManifest();   // no editor, só quando pedem a prévia
 
 const sfxClamp = (v, a, b) => v < a ? a : v > b ? b : v;
 const sfxSmooth = (a, b, v) => { const t = sfxClamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -22,7 +24,11 @@ const sfxSmooth = (a, b, v) => { const t = sfxClamp((v - a) / (b - a), 0, 1); re
 function sfxInit() {
   if (sfx.master) return true;
   if (!sfx.m || typeof audio === 'undefined' || !audio) return false;
-  const ac = sfx.ac = audio.ac, comp = ac.createDynamicsCompressor();
+  sfxBuild(audio.ac);
+  return true;
+}
+function sfxBuild(context) {
+  const ac = sfx.ac = context, comp = ac.createDynamicsCompressor();
   comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.2;
   sfx.master = ac.createGain(); sfx.master.gain.value = 0; sfx.master.connect(comp); comp.connect(ac.destination);
   const g = sfx.m.geral || {};
@@ -30,7 +36,6 @@ function sfxInit() {
     const node = ac.createGain(); node.gain.value = g[name] === undefined ? 0.7 : g[name]; node.connect(sfx.master); sfx.bus[name] = node;
   }
   for (const [id, ev] of Object.entries(sfx.m.sons)) if (SFX_PRELOAD.test(id)) (ev.arquivos || []).forEach(sfxBuffer);   // avulsos curtos: prontos já na primeira vez
-  return true;
 }
 
 /* ---------- arquivos: carregados só quando pedidos ---------- */
@@ -146,14 +151,28 @@ function sfxLoop(key, id, vol, rate, opts) {
 /* ---------- motor ---------- */
 const sfxCarId = c => c._sfxId || (c._sfxId = (sfx.nextId = (sfx.nextId || 0) + 1));
 const sfxCarY = c => c.mesh.position.y + 0.7;
+/* perfil do manifesto que o modelo ganha sozinho (regras "veiculos") */
+function sfxAutoProfile(id, kind) {
+  const key = String(id || '').toLowerCase();
+  for (const rule of sfx.m.veiculos || []) { if (key && new RegExp(rule.modelos, 'i').test(key)) return rule.perfil; }
+  return kind === 'bike' ? 'moto' : kind === 'bus' ? 'pesado' : 'popular';
+}
+/* ajuste do veículo (definição) -> campo do perfil */
+const SFX_TUNING = { pitch: 'pitch', volume: 'volume', rpmMax: 'rpmMax', filter: 'filtro', pops: 'estouros', hornPitch: 'buzina', hornVolume: 'buzinaVolume',
+  tirePitch: 'pneuTom', tireVolume: 'pneuVolume', doorPitch: 'portaTom', doorVolume: 'portaVolume' };
+/* perfil final: o do manifesto (o escolhido, ou o automático) e, por cima, os ajustes do veículo */
+function sfxResolveProfile(id, kind, own) {
+  const perfis = sfx.m.perfis || {}, name = own && perfis[own.profile] ? own.profile : sfxAutoProfile(id, kind);
+  const prof = { nome: name, pitch: 1, volume: 1, filtro: 0, rpmMax: 6600, estouros: 0, buzina: 1, buzinaVolume: 1,
+    pneuTom: 1, pneuVolume: 1, portaTom: 1, portaVolume: 1, ...(perfis[name] || {}) };
+  for (const [key, field] of Object.entries(SFX_TUNING)) if (own && Number.isFinite(own[key])) prof[field] = own[key];
+  return prof;
+}
 function sfxProfile(c) {
-  if (c._sfxProf) return c._sfxProf;
-  const type = c.mesh.userData.typeId, id = String(type || c.modelId || '').toLowerCase(), perfis = sfx.m.perfis || {};
-  let name = null;
-  for (const rule of sfx.m.veiculos || []) { if (id && new RegExp(rule.modelos, 'i').test(id)) { name = rule.perfil; break; } }
-  if (!name) name = c.kind === 'bike' ? 'moto' : c.kind === 'bus' ? 'pesado' : 'popular';
-  const prof = { nome: name, pitch: 1, volume: 1, filtro: 0, rpmMax: 6600, estouros: 0, buzina: 1, ...(perfis[name] || {}) };
-  if (type) c._sfxProf = prof;                                   // sem id ainda (modelo não montado): reavalia depois
+  const type = c.mesh.userData.typeId, entry = type && typeof VehicleDefs !== 'undefined' ? VehicleDefs.get(type) : null, own = (entry && entry.audio) || null;
+  if (c._sfxProf && c._sfxOwn === own) return c._sfxProf;        // definição recarregada: o perfil é refeito
+  const prof = sfxResolveProfile(c.assetId || type || c.modelId, c.kind, own);
+  if (type) { c._sfxProf = prof; c._sfxOwn = own; }              // sem id ainda (modelo não montado): reavalia depois
   return prof;
 }
 /* giro 0..1, acelerador, marcha e estado dos pneus, com ou sem a física completa */
@@ -212,7 +231,7 @@ function sfxPlayerEngine(c, dt) {
   s.load += (d.throttle - s.load) * (1 - Math.exp(-dt * 11));
   const offMix = (motor.solto || []).length ? (1 - s.load) * sfxSmooth(1300, 2600, s.rpm) : 0;
   const level = prof.volume * (0.62 + 0.38 * s.load) * sfxClamp(s.age / (s.starter ? 1.4 : 0.5), 0, 1) * (1 + (Math.random() - 0.5) * 0.04);
-  const node = sfxEngineNode('player:' + sfxCarId(c) + ':' + prof.nome, prof, null);
+  const node = sfxEngineNode('player:' + sfxCarId(c) + ':' + prof.nome + ':' + prof.filtro, prof, null);
   let n = sfxLayers('on:' + sfxCarId(c), motor.acelerando, s.rpm, level * Math.sqrt(1 - offMix), prof, node.input);
   n += sfxLayers('off:' + sfxCarId(c), motor.solto || [], s.rpm, level * Math.sqrt(offMix) * 0.85, prof, node.input);
   sfx.engineOn = n > 0;
@@ -245,17 +264,17 @@ function sfxTires(c) {
   return d;
 }
 function sfxPlayerTires(c, dt) {
-  const t = sfxTires(c), s = sfx.state, paved = t.surface === 'asfalto', v = t.speed;
-  sfxLoop('burn', 'pneu.fritando', paved ? t.burn : t.burn * 0.25, 0.88 + Math.min(v, 40) / 130);
-  sfxLoop('brake', 'pneu.derrapagem', paved ? t.brake : t.brake * 0.25, 0.82 + Math.min(v, 45) / 110);
-  sfxLoop('roll', 'pneu.rolando', paved ? sfxSmooth(2, 32, v) * t.ground : 0, 0.65 + v / 55);
+  const t = sfxTires(c), s = sfx.state, paved = t.surface === 'asfalto', v = t.speed, prof = sfxProfile(c), tv = prof.pneuVolume, tp = prof.pneuTom;
+  sfxLoop('burn', 'pneu.fritando', (paved ? t.burn : t.burn * 0.25) * tv, (0.88 + Math.min(v, 40) / 130) * tp);
+  sfxLoop('brake', 'pneu.derrapagem', (paved ? t.brake : t.brake * 0.25) * tv, (0.82 + Math.min(v, 45) / 110) * tp);
+  sfxLoop('roll', 'pneu.rolando', paved ? sfxSmooth(2, 32, v) * t.ground * tv : 0, (0.65 + v / 55) * tp);
   for (const [name, id] of [['terra', 'pneu.terra'], ['areia', 'pneu.areia'], ['lama', 'pneu.lama']])
     sfxLoop('ground:' + name, id, t.surface === name ? sfxSmooth(0.5, 16, v) * t.ground : 0, 0.75 + v / 60);
   sfxLoop('rattle', 'carro.lataria', paved ? 0 : sfxSmooth(5, 22, v) * t.ground, 0.9 + v / 120);
   sfxLoop('wind', 'carro.vento', Math.pow(sfxSmooth(12, 50, v), 1.5), 0.8 + v / 110);
   const sliding = t.burn + t.brake;
   s.chirpCd -= dt;
-  if (paved && !s.skidding && sliding > 0.4 && v > 3 && s.chirpCd <= 0) { sfxPlay('pneu.chiado', { vol: Math.min(1, sliding) }); s.chirpCd = 1.6; }
+  if (paved && !s.skidding && sliding > 0.4 && v > 3 && s.chirpCd <= 0) { sfxPlay('pneu.chiado', { vol: Math.min(1, sliding) * tv, rate: tp }); s.chirpCd = 1.6; }
   s.skidding = s.skidding ? sliding > 0.08 : sliding > 0.4;
   const lost = sfxLostWheels(c);
   if (lost > s.lost) sfxPlay('pneu.estoura');
@@ -278,10 +297,10 @@ function sfxOtherCars(dt) {
     const prof = sfxProfile(c), d = sfxDrive(c), pos = [c.x, sfxCarY(c), c.z], id = sfxCarId(c);
     const target = 1000 + d.n * 0.8 * (prof.rpmMax - 1000);
     c._sfxRpm = c._sfxRpm ? c._sfxRpm + (target - c._sfxRpm) * (1 - Math.exp(-dt * 8)) : target;
-    const node = sfxEngineNode('car:' + id + ':' + prof.nome, prof, pos);
+    const node = sfxEngineNode('car:' + id + ':' + prof.nome + ':' + prof.filtro, prof, pos);
     sfxLayers('car:' + id, low, c._sfxRpm, prof.volume * (0.7 + 0.3 * d.throttle), prof, node.input);
     const t = sfxTires(c);
-    sfxLoop('skid:' + id, 'pneu.derrapagem', t.surface === 'asfalto' ? Math.max(t.burn, t.brake) * 0.8 : 0, 0.9 + t.speed / 120, { pos });
+    sfxLoop('skid:' + id, 'pneu.derrapagem', t.surface === 'asfalto' ? Math.max(t.burn, t.brake) * 0.8 * prof.pneuVolume : 0, (0.9 + t.speed / 120) * prof.pneuTom, { pos });
   }
 }
 /* motorista da IA buzina quando fica parado com o jogador na frente */
@@ -293,14 +312,15 @@ function sfxAIHorns(dt) {
     c._sfxWait = Math.abs(c.speed) < 0.6 && along > 0 && along < 9 && lat < 2.2 ? (c._sfxWait || 0) + dt : 0;
     c._sfxHornCd = (c._sfxHornCd || 0) - dt;
     if (c._sfxWait > 1.6 && c._sfxHornCd <= 0) { c._sfxHorn = 0.35 + Math.random() * 0.7; c._sfxHornCd = 6 + Math.random() * 6; }
-    if (c._sfxHorn > 0) { c._sfxHorn -= dt; sfxLoop('horn:' + sfxCarId(c), 'carro.buzina', 0.8, sfxProfile(c).buzina, { pos: [c.x, sfxCarY(c), c.z], slow: 0.01 }); }
+    if (c._sfxHorn > 0) { const p = sfxProfile(c); c._sfxHorn -= dt; sfxLoop('horn:' + sfxCarId(c), 'carro.buzina', 0.8 * p.buzinaVolume, p.buzina, { pos: [c.x, sfxCarY(c), c.z], slow: 0.01 }); }
   }
 }
 
 /* ---------- avisos do jogo ---------- */
 function sfxDoor(c, open) {
   if (!sfx.master || !c || !c.mesh) return;
-  sfxPlay(open ? 'carro.porta_abre' : 'carro.porta_fecha', { pos: [c.x, sfxCarY(c), c.z], ref: 4, range: 45 });
+  const p = sfxProfile(c);
+  sfxPlay(open ? 'carro.porta_abre' : 'carro.porta_fecha', { pos: [c.x, sfxCarY(c), c.z], ref: 4, range: 45, vol: p.portaVolume, rate: p.portaTom });
 }
 function sfxImpact(c, impact, scrape, x, z, kind) {
   if (!sfx.master || !started || paused || !Number.isFinite(x) || !Number.isFinite(z)) return;
@@ -384,7 +404,8 @@ function updateSfx(elapsed) {
   if (c && !player.dead) {
     sfxPlayerEngine(c, dt);
     sfxPlayerTires(c, dt);
-    sfxLoop('horn:player', 'carro.buzina', keys.KeyE ? 1 : 0, sfxProfile(c).buzina, { slow: 0.01 });
+    const p = sfxProfile(c);
+    sfxLoop('horn:player', 'carro.buzina', keys.KeyE ? p.buzinaVolume : 0, p.buzina, { slow: 0.01 });
   } else { sfx.car = null; sfx.state = null; sfx.engineOn = false; }
   sfxOtherCars(dt);
   sfxAIHorns(dt);
@@ -396,4 +417,58 @@ function updateSfx(elapsed) {
   sfxAmbient(dt);
   for (const [key, v] of sfx.loops) if (v.seen !== sfx.frame) sfxStopLoop(key, v);
   for (const [key, e] of sfx.engines) if (sfx.frame - e.seen > 120) { e.input.disconnect(); if (e.filter) e.filter.disconnect(); if (e.pan) e.pan.disconnect(); sfx.engines.delete(key); }
+}
+
+/* ---------- prévia do som de um veículo (Vehicle Studio; o jogo não usa) ---------- */
+const SFX_PREVIEW = { motor: 4.5, escape: 3.5, pneus: 3, porta: 1.4, buzina: 1 };   // duração em segundos
+let sfxPreviewTimer = 0, sfxPreviewRequest = 0;
+function sfxPreviewStop() {
+  sfxPreviewRequest++;
+  clearInterval(sfxPreviewTimer);
+  if (!sfx.master) return;
+  for (const [key, v] of sfx.loops) sfxStopLoop(key, v);
+  for (const shot of sfx.shots.splice(0)) { try { shot.stop(); } catch (e) { /* já parou */ } }
+}
+/* what: chave de SFX_PREVIEW; prof: sfxResolveProfile(). Devolve false quando não há gravação para tocar. */
+async function sfxPreview(what, prof) {
+  sfxPreviewStop();
+  const request = sfxPreviewRequest;
+  if (!sfx.m && !await sfxLoadManifest()) return false;
+  if (!sfx.master) sfxBuild(typeof audio !== 'undefined' && audio ? audio.ac : new AudioContext());
+  await sfx.ac.resume();
+  const ids = { motor: [], escape: ['motor.estouro'], pneus: ['pneu.derrapagem', 'pneu.fritando'], porta: ['carro.porta_abre', 'carro.porta_fecha'], buzina: ['carro.buzina'] }[what];
+  const motor = what === 'motor' || what === 'escape';
+  const files = ids.flatMap(id => (sfxEvent(id) && sfxEvent(id).arquivos) || [])
+    .concat(motor ? sfx.m.motor.acelerando.concat(sfx.m.motor.solto || []).map(l => l.arquivo) : []);
+  for (let i = 0; i < 100; i++) {                                // espera os arquivos (até 5 s)
+    files.forEach(sfxBuffer);
+    if (files.every(f => sfx.buffers.get(f) !== null)) break;
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+  if (request !== sfxPreviewRequest) return true;                // pediram outra prévia no meio
+  if (!files.some(f => sfx.buffers.get(f))) return false;
+  sfx.master.gain.setValueAtTime(sfx.m.geral && sfx.m.geral.volume !== undefined ? sfx.m.geral.volume : 0.9, sfx.ac.currentTime);
+  const door = id => sfxPlay(id, { vol: prof.portaVolume, rate: prof.portaTom, jitter: 0 });
+  if (what === 'porta') door('carro.porta_abre');
+  let time = 0, closed = false, pop = 0;
+  const step = () => {
+    time += 0.05; sfx.frame++; sfx.dt = 0.05;
+    const t = time / SFX_PREVIEW[what];
+    if (t >= 1) { sfxPreviewStop(); return; }
+    if (motor) {                                                 // acelera até o limite e tira o pé
+      const up = what === 'motor' ? 0.65 : 0.4, load = t < up ? 1 : 0, rpm = 1000 + (prof.rpmMax - 1000) * (t < up ? t / up : 1 - (t - up) / (1 - up));
+      const off = (sfx.m.motor.solto || []).length ? 1 - load : 0;
+      const node = sfxEngineNode('previa:' + prof.filtro, prof, null);
+      sfxLayers('previa:on', sfx.m.motor.acelerando, rpm, prof.volume * Math.sqrt(1 - off), prof, node.input);
+      sfxLayers('previa:off', sfx.m.motor.solto || [], rpm, prof.volume * Math.sqrt(off) * 0.85, prof, node.input);
+      pop -= 0.05;
+      if (what === 'escape' && !load && t < 0.75 && prof.estouros > 0 && pop <= 0) { pop = 0.16; sfxPlay('motor.estouro', { vol: prof.estouros, jitter: 0.2 }); }
+    } else if (what === 'pneus') sfxLoop('previa:pneu', t < 0.5 ? 'pneu.derrapagem' : 'pneu.fritando', prof.pneuVolume, prof.pneuTom);
+    else if (what === 'buzina') sfxLoop('previa:buzina', 'carro.buzina', prof.buzinaVolume, prof.buzina, { slow: 0.01 });
+    else if (!closed && time > 0.7) { closed = true; door('carro.porta_fecha'); }
+    for (const [key, v] of sfx.loops) if (v.seen !== sfx.frame) sfxStopLoop(key, v);
+  };
+  step();
+  sfxPreviewTimer = setInterval(step, 50);
+  return true;
 }

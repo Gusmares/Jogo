@@ -15,6 +15,7 @@ function emsCall(x, z, sev) {
 }
 function spawnEms(job) {
   const type = vehReady[job.kind]; if (!type) return false;
+  if (type.man.disabled) return true;                               // desativado: o chamado sai da fila
   for (let tries = 0; tries < 40; tries++) {
     const [i, j] = nodeNear(job.x, job.z, 5), nb = neighbors(i, j); if (!nb.length) continue; const b = nb[Math.floor(Math.random() * nb.length)];
     const ax = roadC(i), az = roadC(j), bx = roadC(b[0]), bz = roadC(b[1]); let dx = bx - ax, dz = bz - az; const l = Math.hypot(dx, dz); dx /= l; dz /= l;

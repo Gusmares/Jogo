@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "parachoque_diant_labio",
+  "name": "Lábio esportivo",
+  "slot": "frontBumper",
+  "description": "Lâmina preta embaixo do para-choque de fábrica.",
+  "mass": 3,
+  "body": {
+    "add": "splitter",
+    "color": "#141416"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

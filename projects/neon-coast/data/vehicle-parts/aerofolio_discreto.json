@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "aerofolio_discreto",
+  "name": "Aerofólio discreto",
+  "slot": "spoiler",
+  "description": "Aba na ponta da traseira, na cor do carro.",
+  "mass": 2,
+  "body": {
+    "add": "ducktail",
+    "color": "paint"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  },
+  "modifiers": {
+    "drag": {
+      "mul": 1.02
+    }
+  }
+}

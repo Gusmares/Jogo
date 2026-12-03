@@ -314,6 +314,7 @@ const mapGens = (Array.isArray(MAPDATA.vehicles) ? MAPDATA.vehicles : []).map(g 
 function mapSpawnGen(G) {
   const d = G.def; G.cd = 4;
   return loadVehicleType(d.model).then(type => {
+    if (type.man.disabled) return null;                             // veículo desativado na definição não nasce no jogo
     if (G.car && cars.includes(G.car)) return G.car;
     const color = d.color ? parseInt(String(d.color).replace('#', ''), 16) : CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
     const c = new Car(color, d.pos[0], d.pos[2], (d.h || 0) * DEG, false, () => makeVehicleMesh(type, color));
@@ -400,6 +401,7 @@ if (!window.NEON_EDITOR) {
     addEventListener('load', () => setTimeout(async () => {
       player.x = x; player.z = z; player.y = carGroundHeight(x, z); player.h = (h || 0) * DEG; if (typeof cam !== 'undefined') cam.a = player.h;
       startGame(); updateMapGens(0, true);
+      if (typeof TestTrack !== 'undefined' && TestTrack.active) { await TestTrack.go(TestTrack.requested, carId); return; }   // &track=<estação>: já dentro do carro, na pista de testes
       if (carId) { try { const type = await loadVehicleType(carId), c = new Car(0x2a6fdb, x + Math.sin(player.h) * 3, z + Math.cos(player.h) * 3, player.h, false, () => makeVehicleMesh(type, 0x2a6fdb)); applyVehDims(c, type.man); c.parked = true; } catch (e) { console.warn(e); } }
       if (typeof toast === 'function') toast('TESTE DO EDITOR — Esc para o menu', 2600);
     }, 600));

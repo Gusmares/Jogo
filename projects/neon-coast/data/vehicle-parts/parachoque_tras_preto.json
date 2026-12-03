@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "id": "parachoque_tras_preto",
+  "name": "Para-choque preto",
+  "slot": "rearBumper",
+  "description": "Parte pintada do para-choque traseiro em plástico preto.",
+  "body": {
+    "finish": "black"
+  },
+  "compatibility": {
+    "kinds": [
+      "car"
+    ]
+  }
+}

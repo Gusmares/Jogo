@@ -107,25 +107,34 @@ function updateAICar(c,dt){
   let target=blocked?0:c.cruise*(1-Math.min(0.55,Math.abs(diff)*0.6));
   if(lightStop<99)target=Math.min(target,lightStop<0.6?0:Math.sqrt(2*4.2*Math.max(0,lightStop-0.4)));
   {const mood=typeof aiDriverMood==='function'?aiDriverMood(c,dt,target):null;if(mood)target=blocked?0:mood[0];}   // motorista com medo/irritado (ped-ai.js): foge acelerando, para para largar o carro ou descer
-  if(usesCarPhysics(c)){driveCarAI(c,dt,target,diff);return;}
+  if(usesCarPhysics(c)){if(c.simFar)moveCarFar(c,target,diff,dt);else driveCarAI(c,dt,target,diff);return;}
   c.speed+=clamp(target-c.speed,-24*dt,6*dt);if(c.speed>0.3)c.h+=clamp(diff*3,-1.7,1.7)*dt;c.steer=clamp(diff,-0.5,0.5);driveCar(c,dt);
 }
-let carPhysicsAccumulator=0;
+let carPhysicsAccumulator=0,carSimTick=0;
 function updateCars(dt){
+  updateSimLod(dt);                                                   // quem está longe (car-physics.js)
   carPhysicsAccumulator=Math.min(.15,carPhysicsAccumulator+dt);
   while(carPhysicsAccumulator+1e-9>=CarPhysics.STEP){stepCars(CarPhysics.STEP);carPhysicsAccumulator-=CarPhysics.STEP;}
   for(const c of cars)if(usesCarPhysics(c)&&!c.sleep)renderCarPhysics(c);
   if(typeof updateDamageEffects==='function')updateDamageEffects(dt);
 }
 function stepCars(dt){
+  carSimTick++;
+  let turn=0;
   for(const c of cars){
-    if(c===player.car)updatePlayerCar(c,dt);else if(c.ai)(c.ems?updateEmsCar:c.chase?updatePoliceChase:c.torPatrol?updateTorPatrol:updateAICar)(c,dt);
-    else if(usesCarPhysics(c)){if(c.sleep)continue;advanceCarPhysics(c,dt,{brake:.4,park:Math.abs(c.speed)<.15});}
+    turn++;
+    if(c===player.car)updatePlayerCar(c,dt);
+    else if(c.ai&&c.simFar){if((carSimTick+turn)%SIM_LOD.EVERY===0)updateAICar(c,dt*SIM_LOD.EVERY);}      // longe: menos vezes, com o passo somado
+    else if(c.ai)(c.ems?updateEmsCar:c.chase?updatePoliceChase:c.torPatrol?updateTorPatrol:updateAICar)(c,dt);
+    else if(usesCarPhysics(c)){if(c.sleep)continue;driveVehicle(c,dt,{brake:.4,park:Math.abs(c.speed)<.15});}
     else if(c.speed!==0){c.speed-=Math.sign(c.speed)*Math.min(Math.abs(c.speed),14*dt);c.steer*=0.9;driveCar(c,dt);}
   }
   for(let i=0;i<cars.length;i++)for(let j=i+1;j<cars.length;j++){
-    if(resolvePhysicsCars(cars[i],cars[j]))continue;
-    const a=cars[i],b=cars[j],dx=b.x-a.x,dz=b.z-a.z,d=Math.hypot(dx,dz),lim=(a.len+b.len)*0.48;
+    const a=cars[i],b=cars[j],dx=b.x-a.x,dz=b.z-a.z,reach=(a.len+b.len)/2+1;
+    if(dx*dx+dz*dz>reach*reach)continue;                              // longe demais para se tocar (a maioria dos pares)
+    if(a.simFar&&(b.simFar||b.sleep)||b.simFar&&a.sleep)continue;     // distantes não batem entre si
+    if(resolvePhysicsCars(a,b))continue;
+    const d=Math.hypot(dx,dz),lim=(a.len+b.len)*0.48;
     if(d<lim&&d>1e-4){
       let pen=0,nx=0,nz=0;const rr=a.cr+b.cr;
       for(const [ax,az] of carCircles(a))for(const [bx,bz] of carCircles(b)){const dd=Math.hypot(bx-ax,bz-az),pp=rr-dd;if(pp>pen){pen=pp;nx=dd>0.0001?(bx-ax)/dd:dx/d;nz=dd>0.0001?(bz-az)/dd:dz/d;}}

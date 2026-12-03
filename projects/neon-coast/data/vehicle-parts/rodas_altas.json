@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "rodas_altas",
+  "name": "Rodas altas de picape",
+  "slot": "wheels",
+  "description": "O desenho original, maior e mais largo: sobe o carro e perde um pouco de aderência",
+  "mass": 48,
+  "modifiers": { "gripFront": { "mul": 0.95 }, "gripRear": { "mul": 0.95 } },
+  "wheel": { "radius": 0.5, "width": 0.36 },
+  "compatibility": { "kinds": ["car"], "factoryRadius": [0.4, 0.52] }
+}

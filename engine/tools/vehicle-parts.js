@@ -11,6 +11,8 @@ function vehicleParts(id) {
   if (!/^[a-z0-9_]+$/.test(id || '')) throw Error('Identificador de veículo inválido.');
   const dir = path.join(root, 'assets', 'models', id), man = readJson('assets/models/' + id + '/model.json');
   if (!man) throw Error('Modelo de veículo desconhecido.');
+  const record = readJson('assets/models/' + id + '/import.json', null);          // veículo importado: as faixas foram gravadas na importação
+  if (record && Array.isArray(record.ranges)) return { id, parts: record.ranges.filter(r => man.meshes[r.mesh]?.verts === r.verts).map(({ key, ...part }) => part) };
   const configs = ['tools/models.json', 'tools/assets.json', 'tools/auto-catalog.json']
     .flatMap(file => { const data = readJson(file, []); return Array.isArray(data) ? data : data.vehicles || []; });
   const preset = readJson('data/vehicle-import-variants.json', []).find(entry => entry.id === id);
