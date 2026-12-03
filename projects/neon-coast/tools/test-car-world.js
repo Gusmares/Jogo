@@ -28,10 +28,10 @@
   assert(fusca.physics.grounded===4&&Math.abs(fusca.physics.vy)<.1,'pouso estável na ladeira real');
   const sampleBike=make('honda_biz');assert(!usesCarPhysics(sampleBike)&&!sampleBike.physics,'motos mantêm sistema anterior');removeCar(sampleBike);
   // Trânsito, viatura e emergência usam o mesmo solver; valida a integração em ruas.
-  await Promise.all([prefetchUnit('rp'),loadVehicleType('ambulancia')]);
+  await Promise.all([prefetchUnit('rp'),loadVehicleType('br_ambulan')]);
   const ai=make('vw_gol');ai.x=roadC(3)-4.2;ai.z=blockC(3);ai.h=0;ai.ai=true;ai.from=[3,3];ai.to=[3,4];setTarget(ai);
   const policeCar=make('palio_rp');policeCar.x=roadC(4)-4.2;policeCar.z=blockC(3);policeCar.h=0;
-  const ambulance=make('ambulancia');ambulance.x=roadC(5)-4.2;ambulance.z=blockC(3);ambulance.h=0;
+  const ambulance=make('br_ambulan');ambulance.x=roadC(5)-4.2;ambulance.z=blockC(3);ambulance.h=0;
   const aiStart=ai.z;
   for(let i=0;i<1200;i++){updateAICar(ai,CarPhysics.STEP);driveToward(policeCar,CarPhysics.STEP,policeCar.x,roadC(5),20,5,20);driveToward(ambulance,CarPhysics.STEP,ambulance.x,roadC(5),18,5,18);}
   assert(ai.z>aiStart+20,'trânsito se desloca usando pneus e suspensão');

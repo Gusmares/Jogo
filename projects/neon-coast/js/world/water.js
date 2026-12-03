@@ -27,5 +27,5 @@ waterMat.onBeforeCompile=sh=>{
    if(vWPos.x>${f(PINH.x0)}&&vWPos.x<${f(PINH.x1)}&&vWPos.z>${f(PINH.z0)}&&vWPos.z<${f(PINH.z1)})discard;   // o Rio Pinheiros tem água própria, mais baixa`);
 };
 const water=new THREE.Mesh(new THREE.PlaneGeometry(6000,6000).rotateX(-Math.PI/2),waterMat);
-water.position.y=WL;scene.add(water);
+water.position.y=WL;if (SceneRuntime.city) scene.add(water);
 

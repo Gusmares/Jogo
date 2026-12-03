@@ -389,21 +389,38 @@ function applyWorldEdits() {
 
 if (typeof PACK_VEG !== 'undefined' && PACK_VEG) buildPackGrass();   // jogo e editor: o capim dos packs substitui o procedural
 /* ---------------- partida no jogo ---------------- */
-if (!window.NEON_EDITOR) {
+if (!window.NEON_EDITOR && SceneRuntime.city) {
   addEventListener('DOMContentLoaded', applyWorldEdits);              // depois de todos os scripts: vale também para o que é criado depois deste arquivo (vida de rua)
   buildMapObjects();
   if (MAPDATA.spawn && Array.isArray(MAPDATA.spawn.pos)) { player.x = MAPDATA.spawn.pos[0]; player.z = MAPDATA.spawn.pos[2]; player.y = carGroundHeight(player.x, player.z); player.h = (MAPDATA.spawn.h || 0) * DEG; }
   setInterval(() => { if (typeof started !== 'undefined' && started && !paused) updateMapGens(0.5); }, 500);
+}
+if (!window.NEON_EDITOR) {
   /* "Testar no jogo" do editor: index.html?test=x,y,z,graus[&car=modelo] começa direto naquele ponto */
-  const q = new URLSearchParams(location.search), t = q.get('test');
+  const q = new URLSearchParams(location.search), t = q.get('test') || (SceneRuntime.id === 'interior' ? '0,0,0,180' : '');
   if (t) {
     const [x, , z, h] = t.split(',').map(Number), carId = q.get('car');
-    addEventListener('load', () => setTimeout(async () => {
-      player.x = x; player.z = z; player.y = carGroundHeight(x, z); player.h = (h || 0) * DEG; if (typeof cam !== 'undefined') cam.a = player.h;
-      startGame(); updateMapGens(0, true);
-      if (typeof TestTrack !== 'undefined' && TestTrack.active) { await TestTrack.go(TestTrack.requested, carId); return; }   // &track=<estação>: já dentro do carro, na pista de testes
-      if (carId) { try { const type = await loadVehicleType(carId), c = new Car(0x2a6fdb, x + Math.sin(player.h) * 3, z + Math.cos(player.h) * 3, player.h, false, () => makeVehicleMesh(type, 0x2a6fdb)); applyVehDims(c, type.man); c.parked = true; } catch (e) { console.warn(e); } }
-      if (typeof toast === 'function') toast('TESTE DO EDITOR — Esc para o menu', 2600);
-    }, 600));
-  }
+    addEventListener('load', async () => {
+      try {
+        await economyReady;
+        if (TestTrack.active) await TestTrack.go(TestTrack.requested, carId);
+        else if (SceneRuntime.id === 'interior') buildInteriorScene();
+        else {
+          player.x = x; player.z = z; player.y = carGroundHeight(x, z); player.h = (h || 0) * DEG; cam.a = player.h;
+          updateMapGens(0, true);
+          if (carId) {
+            const type = await loadVehicleType(carId);
+            const car = new Car(0x2a6fdb, x + Math.sin(player.h) * 3, z + Math.cos(player.h) * 3, player.h, false, () => makeVehicleMesh(type, 0x2a6fdb));
+            applyVehDims(car, type.man); car.parked = true;
+          }
+        }
+        updateCamera(0);
+        startGame();
+      } catch (error) {
+        console.error('Cena: falha no carregamento', error);
+        showMenu('home');
+        toast('Não foi possível carregar ' + SceneRuntime.name, 5000);
+      } finally { SceneRuntime.finish(); }
+    }, { once: true });
+  } else addEventListener('load', SceneRuntime.finish, { once: true });
 }

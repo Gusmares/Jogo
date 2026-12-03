@@ -6,7 +6,7 @@ const fs = require('fs'), path = require('path');
 const { VehicleError } = require('./vehicle-core');
 
 /* as mesmas de js/world/test-track.js (test-vehicle-track.js confere) */
-const STATIONS = Object.freeze(['aceleracao', 'frenagem', 'curva', 'suspensao', 'terra', 'cidade']);
+const STATIONS = Object.freeze(['aceleracao', 'frenagem', 'curva', 'suspensao', 'terra', 'cidade', 'patio']);
 const NAME = /^[a-z0-9_-]{1,140}$/, ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const MAX_ROWS = 3600, MAX_COLUMNS = 120, LISTED = 50;
 const fail = (code, message) => { throw new VehicleError(code, message); };

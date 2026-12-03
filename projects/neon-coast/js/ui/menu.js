@@ -17,8 +17,8 @@ function showMenu(panel){
  $('play').querySelector('span').textContent=started?'Continuar':'Iniciar';
  $('changeSkin').hidden=!started;$('menuEyebrow').textContent=started?'PAUSADO':'';$('menuEyebrow').hidden=!started;
  $('menuPhone').hidden=!started;
- $('skinEyebrow').textContent=started?'SEU GUARDA-ROUPA':'SEU COMEÇO';
- $('skinHeading').textContent=started?'Seu estilo.':'Escolha seu personagem.';
+ $('skinEyebrow').textContent='SEU GUARDA-ROUPA';
+ $('skinHeading').textContent='Seu estilo.';
  document.querySelector('.skin-filters').hidden=!started;
  $('confirmSkin').textContent=started?'Usar esta skin':'Entrar na cidade';
  $('menuFooterHint').textContent=panel==='home'?'':'ESC · Voltar';
@@ -68,7 +68,14 @@ function updateMenuPreview(dt){
  if(p.actor&&p.actor.group.visible){animateActor(p.actor,dt,'idle',0);p.actor.group.rotation.y+=dt*.16;}
  p.render.render(p.world,p.view);
 }
-$('play').addEventListener('click',()=>started?startGame():showMenu('skin'));
+$('play').addEventListener('click',async()=>{
+ if(started){startGame();return;}
+ if(gameMenu.loading)return;
+ gameMenu.loading=true;
+ SceneRuntime.show(SceneRuntime.name);
+ try { await menuReady; startGame(); }
+ finally { gameMenu.loading=false; SceneRuntime.finish(); }
+});
 $('changeSkin').addEventListener('click',()=>showMenu('skin'));
 $('settingsButton').addEventListener('click',()=>showMenu('settings'));
 $('quitButton').addEventListener('click',()=>{if(window.neonDesktop)window.neonDesktop.quit();else{window.close();$('menuFooterHint').textContent='Pode fechar esta aba para sair.';}});

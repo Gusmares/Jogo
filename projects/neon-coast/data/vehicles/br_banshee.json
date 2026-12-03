@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "br_banshee",
+  "handling": {
+    "maxSpeed": 94.44444444444444,
+    "mass": 1695,
+    "power": 533236.59375,
+    "brakeDecel": 11.35
+  }
+}

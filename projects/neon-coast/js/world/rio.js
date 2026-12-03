@@ -2,6 +2,7 @@
    o Cristo Redentor no alto do Corcovado e o bondinho do Pão de Açúcar.
    Os prédios do Rio saem do mesmo construtor da cidade (city.js, LAYOUT_RJ); os morros com favela, de favela.js. */
 'use strict';
+if (SceneRuntime.city) {
 const RIO_PROPS = new Mesher();
 (function buildHighway() {
   const y = x => hwyH(x) + 0.12, x0 = HWY.x0 + RW / 2, x1 = HWY.x1 - RW / 2, step = 6, z = HWY.z;
@@ -132,3 +133,4 @@ worldEntity('bondinho', 'Bondinho do Pão de Açúcar', RIO.paoAcucar.x, RIO.pao
   sign(SP.x1 + 40, HWY.z + RW / 2 + 6, Math.PI / 2, 'BEM-VINDO A', 'SÃO PAULO', '#8a1f2a');
 })();
 scene.add(RIO_PROPS.build(propMat, true));
+}

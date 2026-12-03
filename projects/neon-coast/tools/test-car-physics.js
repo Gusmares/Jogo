@@ -5,6 +5,8 @@
 //   node tools/test-car-physics.js --baseline       grava a referência em tools/physics-baseline.json (carros de referência, modos gta4 e neon)
 //   node tools/test-car-physics.js --check          compara com a referência e falha (código 1) se algo mudou
 //   node tools/test-car-physics.js --params         handling por definição: cada parâmetro de CarPhysics.PARAMS muda uma métrica (não usa assets/)
+//   node tools/test-car-physics.js --rollover       capotamento/impacto de carroceria (regime livre; não usa assets/; também roda no modo padrão)
+//   --base-file <arquivo>                           com --baseline/--check: usa outro arquivo de referência
 'use strict';
 const fs = require('fs'), path = require('path');
 const CP = require('../js/entities/car-physics-core.js');
@@ -12,7 +14,7 @@ const root = path.resolve(__dirname, '..');
 // eixos de tração/esterço salvos pelo inspetor (o jogo aplica em c.drivetrain)
 const drivetrains = (() => { try { return JSON.parse(fs.readFileSync(path.join(root, 'data/vehicle-drivetrains.json'), 'utf8')).models || {}; } catch (e) { return {}; } })();
 // modo da física: --modo gta4 (padrão) ou --modo neon; a tabela do GTA IV vem de assets/physics/gta4-handling.json (gerada por engine/tools/gta4-handling.js)
-{ const mi = process.argv.indexOf('--modo'); CP.setMode(mi > 0 ? process.argv[mi + 1] : 'gta4'); const tf = path.join(root, 'assets/physics/gta4-handling.json'); if (fs.existsSync(tf)) CP.setGTA4(JSON.parse(fs.readFileSync(tf, 'utf8'))); }
+{ const mi = process.argv.indexOf('--modo'); CP.setMode(mi > 0 ? process.argv[mi + 1] : 'neon'); const tf = path.join(root, 'assets/physics/gta4-handling.json'); if (fs.existsSync(tf)) CP.setGTA4(JSON.parse(fs.readFileSync(tf, 'utf8'))); }
 const flat = (grip = 1, name = 'asfalto') => () => ({ height: 0.06, name, grip, rolling: name === 'asfalto' ? 0 : 0.45, gx: 0, gz: 0 });
 const slope = deg => { const t = Math.tan(deg * Math.PI / 180); return (x, z) => ({ height: 0.06 + z * t, name: 'asfalto', grip: 1, rolling: 0, gx: 0, gz: t }); };
 
@@ -194,15 +196,96 @@ function testParams() {
   if (process.argv.includes('--verbose')) console.log(table.join('\n'));
   console.log('OK: ' + CP.PARAMS.length + ' parâmetros de handling mudam uma métrica (modos gta4 e neon)');
 }
+/* ---------- capotamento / impacto de carroceria (--rollover; roda também no modo padrão): carro sintético, sem assets/ ---------- */
+function testRollover() {
+  const assert = require('assert'), dt = CP.STEP, G = 9.81, PI = Math.PI;
+  const DIMS = { height: 1.5, width: 1.8, len: 4.4 };
+  const WHEELS = [[0.8, 1.35], [-0.8, 1.35], [0.8, -1.35], [-0.8, -1.35]].map(([x, z]) => ({ x, y: 0.33, z, r: 0.33, front: z > 0 }));
+  const S = flat(), grass = flat(0.5, 'grama'), GY = 0.06;
+  const car = (handling, S2 = S) => { const c = { x: 0, z: 0, h: 0, speed: 0, steer: 0, kind: 'car', len: DIMS.len, modelId: 'teste', dims: DIMS, wr: 0.33, handlingOverrides: handling || null }; CP.create(c, WHEELS.map(w => ({ ...w })), {}, S2); return c; };
+  const sim = (c, secs, input, S2 = S, each, step = dt) => { for (let t = 0; t < secs; t += step) { CP.step(c, input || {}, step, S2); if (each) each(t, c); } };
+  const sane = p => [p.vx, p.vy, p.vz, p.yawV, p.pitchV, p.rollV, p.roll, p.pitch, p.y].every(Number.isFinite);
+  const roofY = p => GY + p.body.top - p.cfg.cg;                         // altura do centro de massa com o teto encostando no chão (de cabeça para baixo)
+  const energy = (p, y0) => 0.5 * p.cfg.mass * (p.vx * p.vx + p.vy * p.vy + p.vz * p.vz) + p.cfg.mass * G * (p.y - y0) + 0.5 * (p.ix * p.pitchV ** 2 + p.iy * p.yawV ** 2 + p.iz * p.rollV ** 2);
+  const settle = (c, secs, step = dt) => { let t = 0; for (; t < secs; t += step) { CP.step(c, {}, step, S); if (c.physics.flipRest) break; } return t; };
+  for (const mode of ['neon', 'gta4']) {
+    CP.setMode(mode);
+    /* 1) sem regressão: slalom a 90 km/h não entra no regime livre */
+    { const c = car(), p = c.physics; c.speed = p.vz = 90 / 3.6; let roll = 0, free = false;
+      for (let t = 0; t < 6; t += dt) { CP.step(c, { throttle: c.speed < 25 ? 0.6 : 0.1, steer: Math.sin(t * 2.4) }, dt, S); roll = Math.max(roll, Math.abs(p.roll)); free = free || p.rolling; }
+      assert(roll < CP.ROLLOVER.free && !free && !p.hits.length, mode + ' slalom entrou no regime livre: ' + roll); }
+    /* 2) rotação livre no ar: dá várias voltas sem trava de ângulo e conserva o momento angular (amortecimento pequeno) */
+    { const c = car(), p = c.physics; p.y = 300; p.rollV = 6; let turned = 0, last = p.roll;
+      sim(c, 1.2, null, S, (t, q) => { let d = q.physics.roll - last; if (d > PI) d -= 2 * PI; if (d < -PI) d += 2 * PI; turned += Math.abs(d); last = q.physics.roll; if (Math.abs(t - 1) < dt / 2) assert(Math.abs(q.physics.rollV - 6) / 6 < 0.05, mode + ' momento angular não conservado: ' + q.physics.rollV); });
+      assert(turned > 2 * PI && sane(p) && Math.abs(p.roll) <= PI + 1e-9, mode + ' não girou livre: ' + turned); }
+    /* 3) queda no teto e de lado: repouso estável, sem endireitar sozinho */
+    { const c = car(), p = c.physics; p.roll = PI; p.y = 2.4; p.vz = 2;
+      const t = settle(c, 6), touched = p.hits.some(h => h.kind === 'roof');
+      assert(p.flipRest && t < 6 && sane(p) && p.upDot < -0.65 && Math.abs(p.roll) > 2.5 && touched && p.state === 'inverted', mode + ' teto: t=' + t.toFixed(2) + ' up=' + p.upDot.toFixed(2) + ' ' + p.state);
+      const y0 = p.y; sim(c, 3); assert(p.flipRest && p.y === y0 && Math.abs(p.roll) > 2.5, mode + ' invertido não ficou parado'); }
+    for (const roll0 of [PI / 2, -PI / 2]) { const c = car(), p = c.physics; p.roll = roll0; p.y = 1.2; p.vx = 1;
+      const t = settle(c, 8);
+      /* repouso de lado; no modo GTA IV (centro de massa baixo) a queda pode balançar para o teto ou de volta para as rodas, o que é físico (nunca por endireitar automático) */
+      const side = p.flipRest && Math.abs(p.upDot) < 0.65 && p.state === 'side', other = p.flipRest && p.state === 'inverted' || !p.flipRest && !p.rolling && Math.abs(p.roll) < 0.1;
+      assert(sane(p) && (side || (other && mode === 'gta4')), mode + ' lado: t=' + t.toFixed(2) + ' up=' + p.upDot.toFixed(2) + ' ' + p.state); }
+    /* 4) queda em pé: continua no código normal (mesmo impacto de antes, sem evento de teto) */
+    { const run = off => { const c = car(), p = c.physics; if (off) p.cfg.rollover = false; p.y += 1; let imp = 0;
+        sim(c, 3, null, S, (t, q) => { imp = Math.max(imp, q.physics.impact); q.physics.impact = 0; });
+        assert(!p.rolling && !p.hits.length && Math.abs(p.roll) < 0.05, mode + ' queda em pé entrou no regime livre'); return [imp, p.y, p.pitch]; };
+      const a = run(false), b = run(true); assert.deepStrictEqual(a, b, mode + ' queda em pé mudou'); assert(a[0] > 2, 'sem impacto de pouso'); }
+    /* 5) energia: nunca sobe entre passos (cada quique só perde) e o quique é baixo */
+    { const c = car(), p = c.physics; p.roll = PI; p.y = roofY(p) + 2.4; p.vz = 0.5; const y0 = roofY(p), E0 = energy(p, y0), drop = 2.4; let prev = E0, worst = 0, bounce = 0, hit = false, ymin = p.y;
+      sim(c, 4, null, S, (t, q) => { const E = energy(q.physics, y0); worst = Math.max(worst, E - prev); prev = E; hit = hit || q.physics.bodyContact; if (hit) { ymin = Math.min(ymin, q.physics.y); bounce = Math.max(bounce, q.physics.y - ymin); } });
+      assert(hit && worst < 0.003 * E0 && prev < 0.05 * E0, mode + ' energia subiu: passo ' + worst.toFixed(0) + ' J, final ' + (prev / E0).toFixed(3) + ' de E0');
+      assert(bounce < 0.15 * drop, mode + ' quique alto: ' + bounce.toFixed(3)); }
+    /* 6) atrito de Coulomb: deslize de teto a 15 m/s para em ~ v²/(2·mu·g); em grama (mu menor) desliza mais */
+    { const dist = (S2, mu) => { const c = car(null, S2), p = c.physics; p.roll = PI; p.y = roofY(p) + 0.004; p.vz = 15; const z0 = c.z;
+        for (let t = 0; t < 12 && Math.hypot(p.vx, p.vz) > 0.3; t += dt) CP.step(c, {}, dt, S2);
+        const d = c.z - z0, exp = 15 * 15 / (2 * mu * G); assert(Math.abs(d - exp) / exp < 0.25, mode + ' deslize de teto: ' + d.toFixed(1) + ' m, esperado ' + exp.toFixed(1)); return d; };
+      const a = dist(S, CP.ROLLOVER.mu), g = dist(grass, CP.ROLLOVER.muSoft); assert(g > a * 1.3, mode + ' grama não desliza mais: ' + a.toFixed(1) + ' / ' + g.toFixed(1)); }
+    /* 7) tropeço (meio-fio): 60 km/h com 14 m/s de deslize lateral, o impulso trava as rodas de um lado. Capota com cg alto/estreito, não com cg baixo */
+    { const trip = (h, secs) => { const c = car(h), p = c.physics, cg = p.cfg.cg; c.speed = p.vz = 60 / 3.6; p.vx = 14; let mr = 0;
+        const j = p.cfg.mass * p.vx / (1 + p.cfg.mass * cg * cg / p.iz); CP.kick(c, -j, 0, 0, 0, -cg, 0);          // impulso lateral na altura do chão
+        sim(c, secs, { throttle: 0.2 }, S, () => { mr = Math.max(mr, Math.abs(p.roll)); });
+        assert(sane(p)); return { mr, p, ssf: p.track / (2 * cg) }; };
+      const hi = trip({ cgHeight: 0.95 }, 4), lo = trip({ cgHeight: 0.4 }, 6);
+      assert(hi.ssf < 1.2 && hi.mr > PI / 2 && lo.mr < PI / 2, mode + ' tropeço: cg alto ' + hi.mr.toFixed(2) + ' rad, cg baixo ' + lo.mr.toFixed(2) + ' rad');
+      assert(!lo.p.rolling && Math.abs(lo.p.roll) < 0.1, mode + ' cg baixo não voltou ao normal depois do tropeço'); }
+    /* 8) sem contato fantasma: de cabeça para baixo as rodas não tocam, não puxam e não empurram */
+    { const c = car(), p = c.physics; p.roll = PI; p.y = roofY(p) + 1; let bad = 0, steps = 0;
+      sim(c, 3, { throttle: 1, steer: 1 }, S, () => { steps++; if (p.wheels.some(w => w.contact || w.load || w.fLon || w.fLat) || p.grounded) bad++; });
+      assert(bad === 0 && steps > 0, mode + ' contato fantasma das rodas invertido: ' + bad); }
+    /* 9) dano: um evento por quique; raspagem e repouso não geram evento; impacto compatível (p.impact) */
+    { const c = car(), p = c.physics; p.roll = PI; p.y = roofY(p) + 0.004; p.vz = 15; sim(c, 2);
+      assert(p.hits.length === 0 && p.scrape > 0, mode + ' raspagem: eventos ' + p.hits.length + ', scrape ' + p.scrape);
+      const d = car(), q = d.physics; q.roll = PI; q.y = roofY(q) + 1.5; q.vz = 1; let impact = 0;
+      sim(d, 5, null, S, () => { impact = Math.max(impact, q.impact); q.impact = 0; });
+      const events = q.hits.length;
+      assert(events >= 1 && events <= 3 && q.hits[0].kind === 'roof' && q.hits[0].j > 0 && impact > 1 && q.hits[0].dv > 1, mode + ' eventos de teto: ' + events);
+      sim(d, 10); assert(q.hits.length === events && q.flipRest, mode + ' repouso gerou eventos novos'); }
+    /* 10) passo de tempo: STEP e 2·STEP chegam ao mesmo estado final */
+    for (const roll0 of [PI, PI / 2]) { const end = step => { const c = car(), p = c.physics; p.roll = roll0; p.y = 1.6; p.vz = 2; settle(c, 8, step); return p; };
+      const a = end(dt), b = end(2 * dt), diff = Math.abs(Math.abs(a.roll) - Math.abs(b.roll));
+      assert(a.state === b.state && a.flipRest && b.flipRest && diff < 0.1 * Math.max(Math.abs(a.roll), 1), mode + ' passo de tempo (' + roll0.toFixed(2) + '): ' + a.state + ' ' + a.roll.toFixed(2) + ' / ' + b.state + ' ' + b.roll.toFixed(2)); }
+    /* 11) batida lateral (crashKick, como o jogo faz depois de collide): forte capota cg alto; leve ou cg baixo não */
+    { const crash = (h, dv) => { const c = car(h), p = c.physics; c.speed = p.vz = 0; CP.crashKick(c, 1, 0, dv); let mr = 0;
+        sim(c, 4, {}, S, () => { mr = Math.max(mr, Math.abs(p.roll)); }); assert(sane(p)); return mr; };
+      const hi = crash({ cgHeight: 0.95 }, 12), lo = crash({ cgHeight: 0.4 }, 12), soft = crash({ cgHeight: 0.95 }, 4);
+      assert(hi > PI / 2 && lo < PI / 2 && soft < PI / 2, mode + ' batida lateral: alto ' + hi.toFixed(2) + ', baixo ' + lo.toFixed(2) + ', leve ' + soft.toFixed(2)); }
+  }
+  CP.setMode('neon');
+  console.log('OK: capotamento (regime livre): rotação livre, repouso de teto/lado, energia, atrito, tropeço, sem contato fantasma, dano e passo de tempo (modos neon e gta4)');
+}
+if (process.argv.includes('--rollover')) { testRollover(); return; }
 if (process.argv.includes('--params')) { testParams(); return; }
 
-const ids = process.argv.slice(2).filter((a, i, A) => !a.startsWith('--') && A[i - 1] !== '--modo');
+const ids = process.argv.slice(2).filter((a, i, A) => !a.startsWith('--') && A[i - 1] !== '--modo' && A[i - 1] !== '--base-file');
 const all = process.argv.includes('--all');
 const REF = ['honda_biz', 'moto_rocam', 'moto_moto_esportiva', 'br_pcj600', 'br_faggio', 'br_sanchez', 'moto_moto_custom', 'pmsp_moto_pm_sp', 'vw_gol', 'vw_fusca', 'palio_rp', 'br_sultan', 'br_voodoo', 'br_admiral', 'br_infernus', 'br_sentinel', 'hilux_tor', 'br_sadler', 'br_bus', 'br_linerun'];
 const list = all ? fs.readdirSync(path.join(root, 'assets/models')).filter(id => { try { const m = JSON.parse(fs.readFileSync(path.join(root, 'assets/models', id, 'model.json'))); return m.kind !== 'prop' && m.wheels && m.wheels.length >= 2; } catch (e) { return false; } }) : (ids.length ? ids : REF).filter(id => fs.existsSync(path.join(root, 'assets/models', id, 'model.json')));
 
 /* ---------- linha de base (--baseline / --check) ---------- */
-const BASE_FILE = path.join(__dirname, 'physics-baseline.json');
+const BASE_FILE = (i => i > 0 ? path.resolve(process.argv[i + 1]) : path.join(__dirname, 'physics-baseline.json'))(process.argv.indexOf('--base-file'));
 // tolerâncias: relativa, com piso absoluto (a simulação é determinística; a folga só cobre arredondamento entre máquinas)
 const TOL = { rel: 0.005, abs: 0.005 }, CFG_TOL = { rel: 1e-5, abs: 1e-6 };
 const sha = file => { try { return require('crypto').createHash('sha1').update(fs.readFileSync(file)).digest('hex').slice(0, 12); } catch (e) { return null; } };
@@ -238,6 +321,7 @@ if (process.argv.includes('--baseline') || process.argv.includes('--check')) {
   return;
 }
 
+testRollover();      // capotamento (sintético): falha o comando se algo quebrar
 const bad = [];
 console.log('id'.padEnd(26) + 'cat     kg   tr  0-100  máx  fr100  g60  g100 β100  raio  resp  βsolta βpé  freioMão slalomβ terra rolagem');
 for (const id of list) {

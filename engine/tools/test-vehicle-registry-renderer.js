@@ -37,12 +37,27 @@
     card('vw_gol').scrollIntoView();
     await wait(() => card('vw_gol').querySelector('.vr-th').style.backgroundImage.startsWith('url("data:image/png'), 'Sem miniatura');
 
+    set('Filtrar por função', 'police');
+    set('Filtrar por carroceria', 'pickup');
+    check(card('hilux_rota')?.textContent.includes('Polícia · Picape') && !card('br_firela'), 'Polícia e carroceria não foram combinadas');
+    await open('hilux_rota');
+    await act('inspect');
+    const back = await wait(() => document.querySelector('.vi-dialog [data-act="back-to-library"]'), 'Sem volta para a biblioteca');
+    back.click();
+    await wait(() => !document.querySelector('.vi-dialog') && card('hilux_rota')?.classList.contains('on'), 'Não retornou ao veículo selecionado');
+    check(field('Filtrar por função').value === 'police' && field('Filtrar por carroceria').value === 'pickup', 'A volta perdeu os filtros');
+    set('Filtrar por função', 'fire');
+    set('Filtrar por carroceria', 'truck');
+    check(card('br_firela')?.textContent.includes('Bombeiros · Caminhão') && !card('hilux_rota'), 'Os caminhões dos bombeiros não foram separados');
+    set('Filtrar por função', '');
+    set('Filtrar por carroceria', '');
+
     set('Buscar veículo', 'vw_gol');
     check(card('vw_gol') && cards() < total, 'A busca não filtrou');
     set('Buscar veículo', '');
-    set('Filtrar por tipo', 'motorcycle');
+    set('Filtrar por categoria', 'motorcycle');
     check(!card('vw_gol') && cards() > 0, 'O filtro de tipo não funcionou');
-    set('Filtrar por tipo', '');
+    set('Filtrar por categoria', '');
 
     card('vw_gol').querySelector('.vr-star').click(); await idle();
     await wait(() => card('vw_gol').querySelector('.vr-star.on'), 'Não favoritou');

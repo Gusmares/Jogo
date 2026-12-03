@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "mode": "gta4",
+  "mode": "neon",
   "scenarios": [
     { "id": "aceleracao", "name": "Aceleração e máxima", "type": "accel", "seconds": 40 },
     { "id": "frenagem", "name": "Frenagem de 100 km/h", "type": "brake", "speed": 100, "seconds": 15 },

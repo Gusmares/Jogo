@@ -2,7 +2,13 @@
    Toda escrita passa pelos comandos do Vehicle Core (POST __engine/vehicle-command), os mesmos da CLI. */
 'use strict';
 
-const VR_TYPES = { automobile: 'Carro', motorcycle: 'Moto', bus: 'Ônibus', truck: 'Caminhão', van: 'Van', other: 'Outro' };
+const VR_TYPES = { automobile: 'Carro', pickup: 'Picape', suv: 'SUV', motorcycle: 'Moto', bus: 'Ônibus', truck: 'Caminhão', van: 'Van', equipment: 'Máquina', other: 'Outro' };
+const VR_SERVICE_ROLES = {
+  police: 'Polícia', fire: 'Bombeiros', medical: 'Saúde e resgate', military: 'Forças Armadas',
+  taxi: 'Táxi', media: 'Imprensa', security: 'Segurança', utility: 'Serviços urbanos',
+  funeral: 'Serviço funerário', construction: 'Obras', agriculture: 'Agrícola',
+  freight: 'Transporte de carga', commercial: 'Comércio', civilian: 'Uso civil'
+};
 const VR_FILTERS = {
   all: ['Todos', () => true], favorite: ['Favoritos', v => v.favorite], created: ['Criados por mim', v => v.source === 'definition' || v.imported],
   traffic: ['No trânsito', v => v.trafficEnabled && v.enabled !== false && v.status !== 'draft'],
@@ -18,9 +24,13 @@ function openVehicleRegistry(initialId) {
   let vehicles = [], selected = null, mode = 'view', formDirty = false, busy = false, request = 0, observer = null;
 
   const status = el('p', { class: 'vr-status', role: 'status' });
-  const search = el('input', { type: 'search', placeholder: 'Buscar por nome, ID ou fabricante…', 'aria-label': 'Buscar veículo', oninput: () => renderGrid() });
-  const typeFilter = el('select', { 'aria-label': 'Filtrar por tipo', onchange: () => renderGrid() },
-    el('option', { value: '' }, 'Todos os tipos'), Object.entries(VR_TYPES).map(([v, t]) => el('option', { value: v }, t)));
+  const search = el('input', { type: 'search', placeholder: 'Buscar veículo…', 'aria-label': 'Buscar veículo', oninput: () => renderGrid() });
+  const typeFilter = el('select', { 'aria-label': 'Filtrar por categoria', onchange: () => renderGrid() },
+    el('option', { value: '' }, 'Todas as categorias'), Object.entries(VEHICLE_CATALOG_GROUPS).map(([v, t]) => el('option', { value: v }, t)));
+  const bodyFilter = el('select', { 'aria-label': 'Filtrar por carroceria', onchange: () => renderGrid() },
+    el('option', { value: '' }, 'Todas as carrocerias'), Object.entries(VR_TYPES).map(([v, t]) => el('option', { value: v }, t)));
+  const serviceFilter = el('select', { 'aria-label': 'Filtrar por função', onchange: () => renderGrid() },
+    el('option', { value: '' }, 'Todas as funções'), Object.entries(VR_SERVICE_ROLES).map(([v, t]) => el('option', { value: v }, t)));
   const showFilter = el('select', { 'aria-label': 'Filtrar por situação', onchange: () => renderGrid() },
     Object.entries(VR_FILTERS).map(([v, [t]]) => el('option', { value: v }, t)));
   const count = el('small', {});
@@ -30,14 +40,17 @@ function openVehicleRegistry(initialId) {
   const redoButton = el('button', { type: 'button', 'data-act': 'redo', onclick: () => travel('history.redo') }, 'Refazer');
   const dialog = el('dialog', { class: 'vr-dialog', 'aria-labelledby': 'vrTitle' },
     el('header', {}, el('h2', { id: 'vrTitle' }, 'Biblioteca de veículos'),
-      el('div', { class: 'vr-row' }, el('button', { type: 'button', class: 'primary', 'data-act': 'new', onclick: () => { if (canLeave()) showCreate(); } }, 'Novo veículo'),
-        el('button', { type: 'button', 'data-act': 'import', title: 'GLB, glTF ou DFF', onclick: () => { if (!canLeave()) return; dialog.close(); openVehicleImport(); } }, 'Importar modelo'),
-        el('button', { type: 'button', 'data-act': 'batch', title: 'Vários GLB, glTF ou DFF de uma vez', onclick: () => tool(openVehicleBatchImport) }, 'Importar em lote'),
-        el('button', { type: 'button', 'data-act': 'compare', onclick: () => tool(openVehicleCompare) }, 'Comparar'),
-        el('button', { type: 'button', 'data-act': 'history', onclick: () => tool(openVehicleHistory) }, 'Histórico'),
-        el('button', { type: 'button', 'data-act': 'unused', title: 'Só lista; apagar é manual', onclick: () => tool(openVehicleUnused) }, 'Sem uso'),
-        undoButton, redoButton, el('button', { type: 'button', 'data-act': 'close', onclick: () => { if (canLeave()) dialog.close(); } }, 'Fechar'))),
-    el('div', { class: 'vr-row' }, search, typeFilter, showFilter, count), status,
+      el('button', { type: 'button', 'data-act': 'close', onclick: () => { if (canLeave()) dialog.close(); } }, 'Fechar')),
+    el('div', { class: 'vr-row', role: 'toolbar', 'aria-label': 'Ações da biblioteca' },
+      el('button', { type: 'button', onclick: () => edPlay(undefined, 'patio') }, 'Pátio de testes'),
+      el('button', { type: 'button', class: 'primary', 'data-act': 'new', onclick: () => { if (canLeave()) showCreate(); } }, 'Novo veículo'),
+      el('button', { type: 'button', 'data-act': 'import', title: 'GLB, glTF ou DFF', onclick: () => { if (!canLeave()) return; dialog.close(); openVehicleImport(); } }, 'Importar modelo'),
+      el('button', { type: 'button', 'data-act': 'batch', title: 'Vários GLB, glTF ou DFF de uma vez', onclick: () => tool(openVehicleBatchImport) }, 'Importar em lote'),
+      el('button', { type: 'button', 'data-act': 'compare', onclick: () => tool(openVehicleCompare) }, 'Comparar'),
+      el('button', { type: 'button', 'data-act': 'history', onclick: () => tool(openVehicleHistory) }, 'Histórico'),
+      el('button', { type: 'button', 'data-act': 'unused', title: 'Só lista; apagar é manual', onclick: () => tool(openVehicleUnused) }, 'Sem uso'),
+      undoButton, redoButton),
+    el('div', { class: 'vr-row' }, search, typeFilter, serviceFilter, bodyFilter, showFilter, count), status,
     el('div', { class: 'vr-content' }, grid, side));
   dialog.addEventListener('cancel', e => { if (!canLeave()) e.preventDefault(); });
   dialog.addEventListener('close', () => { observer?.disconnect(); dialog.remove(); });
@@ -101,7 +114,9 @@ function openVehicleRegistry(initialId) {
   /* ---------- lista ---------- */
   function shown() {
     const q = search.value.trim().toLowerCase(), filter = VR_FILTERS[showFilter.value][1];
-    return vehicles.filter(v => filter(v) && (!typeFilter.value || v.vehicleType === typeFilter.value)
+    return vehicles.filter(v => filter(v) && (!typeFilter.value || (v.catalogClass || 'other') === typeFilter.value)
+      && (!bodyFilter.value || v.vehicleType === bodyFilter.value)
+      && (!serviceFilter.value || v.serviceRole === serviceFilter.value)
       && (!q || (v.id + ' ' + name(v) + ' ' + (v.manufacturer || '')).toLowerCase().includes(q)));
   }
   function renderGrid() {
@@ -117,15 +132,30 @@ function openVehicleRegistry(initialId) {
     grid.textContent = '';
     count.textContent = list.length + ' de ' + vehicles.length;
     if (!list.length) grid.append(el('p', {}, 'Nenhum veículo com esses filtros.'));
-    for (const v of list) {
-      const badges = [v.source === 'definition' && 'novo', v.imported && 'importado', v.status === 'draft' && 'rascunho', v.enabled === false && 'desativado', v.error && 'com erro'].filter(Boolean);
-      const open = el('button', { type: 'button', class: 'vr-open', title: v.id, onclick: () => { if (selected === v.id && mode === 'view') return; if (canLeave()) show(v.id); } },
-        el('span', { class: 'vr-th' }), el('b', {}, name(v)), el('small', {}, v.id + ' · ' + (VR_TYPES[v.vehicleType] || '?')), el('small', { class: 'vr-badges' }, badges.join(' · ')));
-      const star = el('button', { type: 'button', class: 'vr-star' + (v.favorite ? ' on' : ''), 'aria-label': (v.favorite ? 'Tirar dos favoritos: ' : 'Favoritar: ') + name(v), 'aria-pressed': String(!!v.favorite),
-        onclick: () => { if (canLeave()) write(async () => { await command('vehicle.update', { id: v.id, expectedRevision: v.revision, ...(v.favorite ? { unset: ['favorite'] } : { patch: { favorite: true } }) }); }); } }, v.favorite ? '★' : '☆');
-      const card = el('div', { class: 'vr-card' + (v.id === selected ? ' on' : ''), 'data-id': v.id }, open, star);
-      grid.append(card);
-      if (v.asset) observer.observe(card);
+    function renderCards(entries, label) {
+      for (const v of entries) {
+        const badges = [v.source === 'definition' && 'novo', v.imported && 'importado', v.status === 'draft' && 'rascunho', v.enabled === false && 'desativado', v.error && 'com erro'].filter(Boolean);
+        const role = v.serviceRole !== 'civilian' && VR_SERVICE_ROLES[v.serviceRole];
+        const open = el('button', { type: 'button', class: 'vr-open', onclick: () => { if (selected === v.id && mode === 'view') return; if (canLeave()) show(v.id); } },
+          el('span', { class: 'vr-th' }), el('b', {}, name(v)), el('small', {}, [role, VR_TYPES[v.vehicleType] || label].filter(Boolean).join(' · ')), el('small', { class: 'vr-badges' }, badges.join(' · ')));
+        const star = el('button', { type: 'button', class: 'vr-star' + (v.favorite ? ' on' : ''), 'aria-label': (v.favorite ? 'Tirar dos favoritos: ' : 'Favoritar: ') + name(v), 'aria-pressed': String(!!v.favorite),
+          onclick: () => { if (canLeave()) write(async () => { await command('vehicle.update', { id: v.id, expectedRevision: v.revision, ...(v.favorite ? { unset: ['favorite'] } : { patch: { favorite: true } }) }); }); } }, v.favorite ? '★' : '☆');
+        const card = el('div', { class: 'vr-card' + (v.id === selected ? ' on' : ''), 'data-id': v.id }, open, star);
+        grid.append(card);
+        if (v.asset) observer.observe(card);
+      }
+    }
+    for (const [category, label] of Object.entries(VEHICLE_CATALOG_GROUPS)) {
+      const entries = list.filter(vehicle => (vehicle.catalogClass || 'other') === category);
+      if (!entries.length) continue;
+      grid.append(el('h3', { class: 'vr-category' }, label));
+      if (category !== 'service') { renderCards(entries, label); continue; }
+      for (const [role, service] of Object.entries(VR_SERVICE_ROLES)) {
+        const group = entries.filter(vehicle => vehicle.serviceRole === role);
+        if (!group.length) continue;
+        grid.append(el('h4', { class: 'vr-category vr-service-group' }, service));
+        renderCards(group, label);
+      }
     }
   }
   const markSelected = () => grid.querySelectorAll('.vr-card').forEach(c => c.classList.toggle('on', c.dataset.id === selected));
@@ -153,6 +183,8 @@ function openVehicleRegistry(initialId) {
       displayName: input('Nome', { type: 'text', maxlength: 80 }, r.displayName),
       manufacturer: input('Fabricante', { type: 'text', maxlength: 80 }, r.manufacturer),
       description: input('Descrição', { rows: 3, maxlength: 2000 }, r.description),
+      vehicleType: select('Carroceria do veículo', Object.entries(VR_TYPES), r.vehicleType || 'other'),
+      serviceRole: select('Função do veículo', Object.entries(VR_SERVICE_ROLES), r.serviceRole || 'civilian'),
       status: select('Publicação', [['draft', 'Rascunho'], ['ready', 'Pronto']], r.status || 'draft'),
       enabled: el('input', { type: 'checkbox', 'aria-label': 'Ativo no jogo' }),
       traffic: el('input', { type: 'checkbox', 'aria-label': 'Circula no trânsito' }),
@@ -176,7 +208,7 @@ function openVehicleRegistry(initialId) {
     for (const [k, c] of Object.entries(fields)) initial[k] = c.type === 'checkbox' ? c.checked : c.value;
     const save = button('save', 'Salvar dados', () => {
       const patch = {}, unset = [], changed = k => (fields[k].type === 'checkbox' ? fields[k].checked : fields[k].value) !== initial[k];
-      for (const k of ['displayName', 'manufacturer', 'description', 'status']) if (changed(k)) patch[k] = fields[k].value.trim();
+      for (const k of ['displayName', 'manufacturer', 'description', 'status', 'vehicleType', 'serviceRole']) if (changed(k)) patch[k] = fields[k].value.trim();
       if (changed('enabled')) patch.enabled = fields.enabled.checked;
       if (changed('traffic')) patch.gameplay = { trafficEnabled: fields.traffic.checked };
       if (changed('weight')) {
@@ -195,15 +227,28 @@ function openVehicleRegistry(initialId) {
 
     const saved = () => !formDirty || (say('Salve ou descarte as alterações antes.', true), false);
     const hasModel = !!info.model, model = r.model && r.model.asset;
-    side.append(el('h3', {}, name(v)), el('small', {}, info.id + (r.base ? ' · variante de ' + r.base : '') + (model && model !== info.id ? ' · modelo ' + model : '')),
+    side.append(el('h3', {}, name(v)), el('details', {}, el('summary', {}, 'Dados técnicos'),
+      el('small', {}, info.id + (r.base ? ' · variante de ' + r.base : '') + (model && model !== info.id ? ' · modelo ' + model : ''))),
       el('div', { class: 'vr-row' },
         button('test', 'Testar', () => { if (saved()) edPlay(info.id); }, { disabled: !hasModel, title: 'Abre o jogo já dentro deste veículo' }),
         button('place', 'Colocar no mapa', () => { if (!saved()) return; dialog.close(); edStartPlacing({ model: info.id, __key: 'm:' + info.id }); }, { disabled: !hasModel }),
-        button('inspect', 'Abrir no Studio', () => { if (!canLeave()) return; dialog.close(); openVehicleInspector(info.id); }, { disabled: !hasModel }),
+        button('inspect', 'Abrir no Studio', () => {
+          if (!canLeave()) return;
+          if (formDirty) show(selected);
+          const scroll = grid.scrollTop;
+          openVehicleInspector(info.id, (back, id) => {
+            if (!back) { if (dialog.open) dialog.close(); return; }
+            refresh().then(() => {
+              grid.scrollTop = scroll;
+              return show(id);
+            }).catch(error => say(error.message, true));
+          });
+        }, { disabled: !hasModel }),
         info.imported ? button('reimport', 'Reimportar', () => { if (!saved()) return; dialog.close(); openVehicleImport(info); }) : '',
         button('duplicate', 'Duplicar', () => { if (canLeave()) showDuplicate(info); }),
         button('variant', 'Criar variante', () => { if (canLeave()) showCreate(info.id); })),
       labeled('Nome', fields.displayName), labeled('Fabricante', fields.manufacturer), labeled('Descrição', fields.description),
+      labeled('Carroceria', fields.vehicleType), labeled('Função', fields.serviceRole),
       labeled('Publicação', fields.status),
       el('label', { class: 'vr-check' }, fields.enabled, 'Ativo no jogo'),
       el('label', { class: 'vr-check' }, fields.traffic, 'Circula no trânsito'),
@@ -265,7 +310,7 @@ function openVehicleRegistry(initialId) {
   function showCreate(baseId) {
     const usable = vehicles.filter(v => v.asset && !v.error);
     if (!usable.length) return say('Nenhum modelo de veículo disponível (a pasta assets/ está presente?).', true);
-    const base = select('Veículo base', usable.map(v => [v.id, name(v) + ' · ' + v.id]), usable.some(v => v.id === (baseId || selected)) ? baseId || selected : usable[0].id);
+    const base = select('Veículo base', usable.map(v => [v.id, name(v)]), usable.some(v => v.id === (baseId || selected)) ? baseId || selected : usable[0].id);
     const template = select('Modelo de partida', Object.entries(VR_TEMPLATES).map(([k, [t]]) => [k, t]), 'inherit');
     const sync = () => { const bike = byId(base.value)?.vehicleType === 'motorcycle'; template.disabled = bike; if (bike) template.value = 'inherit'; };
     base.addEventListener('change', sync); sync();

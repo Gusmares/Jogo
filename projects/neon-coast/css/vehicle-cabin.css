@@ -1,0 +1,50 @@
+#vehicleCabin[hidden], .cabin-dashboard[hidden] { display: none; }
+#vehicleCabin {
+  position: fixed;
+  z-index: 8;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #090f16a3;
+  color: #eff4f5;
+}
+.cabin-controls {
+  width: min(480px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  box-sizing: border-box;
+  overflow: auto;
+  padding: clamp(12px, 3vh, 24px);
+  border: 1px solid #95b3c14d;
+  border-radius: 8px;
+  background: #101820;
+  box-shadow: 0 16px 50px #0008;
+}
+.cabin-controls h2 { margin: 0; font-size: 23px; }
+.cabin-controls header p { margin: 4px 0 0; color: #afc3cc; font-size: 13px; }
+.cabin-actions { display: grid; gap: 4px; margin: 12px 0; }
+.cabin-actions button {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  min-height: 30px;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: #1b2832;
+  color: inherit;
+  text-align: left;
+}
+.cabin-actions button:disabled { opacity: .55; }
+.cabin-actions button.cabin-selected, .cabin-actions button:hover:not(:disabled) {
+  border-color: #75d3c2;
+  background: #253b44;
+}
+.cabin-actions button strong { color: #bdcdd4; font-size: 11px; text-align: right; }
+.cabin-actions button.cabin-active strong { color: #a9f4d0; }
+.cabin-controls kbd { padding: 1px 4px; border-radius: 3px; background: #0a1117; }
+.cabin-controls footer { display: flex; gap: 8px 12px; flex-wrap: wrap; color: #afc3cc; font-size: 11px; }
+.cabin-dashboard { display: flex; gap: 7px; justify-content: flex-end; font-size: 12px; }
+.cabin-dashboard span { color: #617c8a; }
+.cabin-dashboard .cabin-indicator-on { color: #7fecb5; }
+.cabin-dashboard .cabin-indicator-on:last-child { color: #ff996f; }

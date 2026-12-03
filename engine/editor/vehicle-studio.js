@@ -4,11 +4,12 @@
 
 const VS_MODE_KEY = 'neon.vehicleStudio.mode';
 
-function openVehicleStudio(initialId) {
+function openVehicleStudio(initialId, fromLibrary) {
   if (document.querySelector('.vi-dialog')) return;
   let modelId = '', type = null, draft = null, info = null, busy = false, selected = 'root', doorOpen = false, steerPreview = 0;
   let gizmoMode = 'translate', request = 0, importRequest = 0, history = { undo: [], redo: [] }, contact = [];
   let advanced = localStorage.getItem(VS_MODE_KEY) !== 'basic';
+  let returningToLibrary = false;
   let picking = null, lastMaterial = -1, showCollision = false;             // oficina
   let target = '', tuned = null, tab = 'chassis';                             // dirigibilidade: modelo ou variante
   const groups = new Map();                                                 // grupos da árvore abertos/fechados
@@ -61,7 +62,7 @@ function openVehicleStudio(initialId) {
     .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
 
   const button = (label, onclick, attrs) => el('button', { type: 'button', onclick, ...attrs }, label);
-  const picker = el('select', { 'aria-label': 'Modelo de veículo' }, models.map(model => el('option', { value: model.id }, model.name + ' · ' + model.id)));
+  const picker = el('select', { 'aria-label': 'Modelo de veículo' }, models.map(model => el('option', { value: model.id }, model.name)));
   if (models.some(model => model.id === initialId)) picker.value = initialId;
   const saveButton = button('Salvar', () => save(), { class: 'primary', title: 'Ctrl+S', 'data-act': 'save' });
   const undoButton = button('Desfazer', () => step('undo'), { 'data-act': 'undo' });
@@ -79,6 +80,11 @@ function openVehicleStudio(initialId) {
     refresh();
   }, { 'data-mode-ui': mode }));
   const closeButton = button('Fechar', () => { if (canLeave()) dialog.close(); }, { 'data-act': 'close' });
+  const libraryButton = button('Voltar à biblioteca', () => {
+    if (!canLeave()) return;
+    returningToLibrary = true;
+    dialog.close();
+  }, { 'data-act': 'back-to-library', class: 'vs-back' });
   const appearance = el('select', { 'aria-label': 'Pintura da família' });
   const appearanceLabel = el('label', { class: 'vi-appearance', hidden: true }, 'Pintura da família ', appearance);
   const cargo = el('select', { 'aria-label': 'Logo do baú' });
@@ -102,9 +108,10 @@ function openVehicleStudio(initialId) {
   const lod = el('select', { 'aria-label': 'Nível de detalhe' },
     el('option', { value: '0' }, 'Detalhado'), el('option', { value: '1' }, 'Médio'), el('option', { value: '2' }, 'Distante'));
   const dialog = el('dialog', { class: 'vi-dialog', 'aria-labelledby': 'viTitle' },
-    el('header', {}, el('h2', { id: 'viTitle' }, 'Vehicle Studio'), picker,
-      el('div', { class: 'vs-bar', role: 'toolbar' }, saveButton, undoButton, redoButton, testButton, liveLabel,
-        el('span', { class: 'vs-modes' }, modeButtons), closeButton)),
+    el('header', {}, libraryButton, el('h2', { id: 'viTitle' }, 'Vehicle Studio'), closeButton),
+    el('div', { class: 'vs-bar', role: 'toolbar', 'aria-label': 'Ações do veículo' },
+      picker, saveButton, undoButton, redoButton, testButton, liveLabel,
+      el('span', { class: 'vs-modes' }, modeButtons)),
     el('div', { class: 'vs-row' }, appearanceLabel, cargoLabel,
       el('span', { class: 'vs-row' }, Object.keys(VS_VIEWS).map(label => button(label, () => view?.setView(label)))), lod,
       el('span', { class: 'vs-row' }, gizmoButtons), status));
@@ -255,7 +262,7 @@ function openVehicleStudio(initialId) {
     [tree.scrollTop, panel.scrollTop] = scroll;
     const names = { repair: 'peças', drivetrain: 'tração e direção', mapping: 'pontos', colliders: 'colisão', anchors: 'âncoras', handling: 'dirigibilidade', audio: 'som' };
     const { dims } = type.man, changed = draft.dirtyParts().map(k => names[k]);
-    metrics.textContent = modelId + ' · ' + [dims.len, dims.width, dims.height].map(fmtNum).join(' × ') + ' m · ' + view.nodes.size
+    metrics.textContent = (models.find(model => model.id === modelId)?.name || modelId) + ' · ' + [dims.len, dims.width, dims.height].map(fmtNum).join(' × ') + ' m · ' + view.nodes.size
       + ' peças do modelo · ' + (changed.length ? 'a salvar: ' + changed.join(', ') : 'igual ao salvo');
     updateBar();
   }
@@ -582,13 +589,19 @@ function openVehicleStudio(initialId) {
     const mode = { KeyW: 'translate', KeyE: 'rotate', KeyR: 'scale' }[event.code];
     if (mode && !control && !/^(INPUT|SELECT)$/.test(event.target.tagName)) { gizmoMode = mode; attachGizmo(); }
   });
-  dialog.addEventListener('cancel', event => { if (!canLeave()) event.preventDefault(); });
+  dialog.addEventListener('cancel', event => {
+    if (!canLeave()) event.preventDefault();
+    else returningToLibrary = !!fromLibrary;
+  });
   dialog.addEventListener('close', () => {
     liveBox.checked = false;
     live.stop();
     sfxPreviewStop();
     view.dispose();
     dialog.remove();
+    const id = tuned?.id || modelId || asVariant?.id || initialId;
+    if (fromLibrary) fromLibrary(returningToLibrary, id);
+    else if (returningToLibrary) openVehicleRegistry(id);
   }, { once: true });
   if (asVariant) log('"' + asVariant.name + '" é uma variante: a Dirigibilidade é ajustada nela; o resto do Studio edita o modelo ' + initialId + '.', 'warn');
   load();

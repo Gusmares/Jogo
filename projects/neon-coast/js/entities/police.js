@@ -19,7 +19,7 @@ const UNITS = {
   tor:   { label: 'TOR',   models: ['hilux_tor'],                           skins: ['tor'],                    cruise: [13, 16], chase: 26 },
   baep:  { label: 'BAEP',  models: ['baep_baep_toyota', 'baep_baep_trailblazer'], skins: ['baep_baep_farda_1', 'baep_baep_farda_2', 'baep_baep_farda_3'], cruise: [11, 13], chase: 25 },
   // Rio de Janeiro: PMERJ (patrulha), motos da PMERJ e o BOPE com o Caveirão em ocorrência gravíssima
-  pmerj: { label: 'PMERJ', models: ['pmerj_viatura_seda_pmerj', 'pmerj_viatura_seda_2_pmerj', 'pmerj_viatura_seda_3_pmerj', 'pmerj_viatura_suv_pmerj', 'pmerj2_audi_a4_pmerj', 'pmerj2_trailblazer_pmerj'], skins: ['pmerj_policial_pmerj_280', 'pmerj_policial_pmerj_281', 'pmerj_policial_pmerj_284', 'pmerj2_recruta_pmerj'], cruise: [11, 14], chase: 24 },
+  pmerj: { label: 'PMERJ', models: ['pmerj_viatura_seda_pmerj', 'pmerj_viatura_seda_2_pmerj', 'pmerj_viatura_seda_3_pmerj', 'pmerj_viatura_suv_pmerj', 'pmerj2_trailblazer_pmerj'], skins: ['pmerj_policial_pmerj_280', 'pmerj_policial_pmerj_281', 'pmerj_policial_pmerj_284', 'pmerj2_recruta_pmerj'], cruise: [11, 14], chase: 24 },
   gtm:   { label: 'PMERJ MOTO', models: ['pmerj_moto_pmerj'], skins: ['pmerj_policial_pmerj_281'], cruise: [12, 15], chase: 27, rider: true },
   bope:  { label: 'BOPE',  models: ['br_fbitruck', 'pmerj_viatura_suv_pmerj'], skins: ['pmerj2_comandante_pmerj', 'rota_swat'], cruise: [10, 12], chase: 23 }
 };
@@ -396,7 +396,7 @@ function policeHud() {
 }
 
 /* ---------- início: carrega a ronda básica e a viatura estacionada ---------- */
-if (!window.NEON_EDITOR) Promise.all([...['rp', 'rocam', 'tor'].map(prefetchUnit), loadVehicleType('palio_rp')]).then(() => {
+if (!window.NEON_EDITOR && SceneRuntime.city) Promise.all([...['rp', 'rocam', 'tor'].map(prefetchUnit), loadVehicleType('palio_rp')]).then(() => {
   const ids = unitModelReady('rp'), type = vehReady[ids[0]];
   if (!type) { policeReady = true; return; }                        // viaturas desativadas nas definições
   const pk = new Car(0xffffff, 44, -4.5, Math.PI / 2, false, () => makeVehicleMesh(type));   // viatura estacionada perto do início

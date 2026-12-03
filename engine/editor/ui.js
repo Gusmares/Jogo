@@ -24,13 +24,24 @@ function thumbOf(key, make) {
 async function thumbPump() {
   if (TH.busy) return; TH.busy = true; thumbInit();
   while (TH.queue.length) {
-    const j = TH.queue.shift(); let url = '';
+    const j = TH.queue.shift(); let url = '', obj;
     try {
-      const obj = await j.make(); TH.scene.add(obj); obj.updateMatrixWorld(true);
+      obj = await j.make();
+      const textures = new Set();
+      if (typeof vehicleTextureReady !== 'undefined') obj.traverseVisible(node => {
+        const materials = Array.isArray(node.material) ? node.material : [node.material];
+        for (const material of materials) {
+          const ready = material?.map && vehicleTextureReady.get(material.map);
+          if (ready) textures.add(ready);
+        }
+      });
+      await Promise.all(textures);
+      TH.scene.add(obj); obj.updateMatrixWorld(true);
       const bb = new THREE.Box3().setFromObject(obj), c = bb.getCenter(new THREE.Vector3()), r = Math.max(0.3, bb.getSize(new THREE.Vector3()).length() / 2);
       const dist = r / Math.sin(16 * DEG) * 1.02; TH.cam.position.set(c.x + dist * 0.62, c.y + dist * 0.42, c.z + dist * 0.66); TH.cam.lookAt(c); TH.cam.near = dist / 50; TH.cam.far = dist * 4; TH.cam.updateProjectionMatrix();
-      TH.r.render(TH.scene, TH.cam); url = TH.r.domElement.toDataURL('image/png'); TH.scene.remove(obj);
+      TH.r.render(TH.scene, TH.cam); url = TH.r.domElement.toDataURL('image/png');
     } catch (e) { console.warn('miniatura', j.key, e); }
+    finally { if (obj) TH.scene.remove(obj); }
     TH.cache.set(j.key, url); j.ok(url);
   }
   TH.busy = false;
@@ -38,13 +49,21 @@ async function thumbPump() {
 
 /* ---------------- biblioteca ---------------- */
 let libTab = 'prefab';
+const VEHICLE_CATALOG_GROUPS = {
+  standard: 'Carros de rua', sport: 'Esportivos', service: 'Veículos de serviço',
+  truck: 'Caminhões', bus: 'Ônibus', motorcycle: 'Motos', other: 'Outros veículos'
+};
 const KIND_NAME = { car: 'Carros', bike: 'Motos', bus: 'Ônibus e caminhões', object3d: 'Modelos 3D importados (FBX, GLB, OBJ…)', object: 'Objetos do GTA SA (DFF)', prop: 'Armas e acessórios' };
 function libItems() {
   const q = $e('edLibSearch').value.trim().toLowerCase(), m = s => !q || s.toLowerCase().includes(q);
   if (libTab === 'prefab') return Object.entries(MAP_PREFABS).filter(([k, v]) => m(v.name + ' ' + v.cat)).map(([k, v]) => ({ key: 'p:' + k, cat: v.cat, name: v.name, tpl: { type: 'prefab', ref: k },
     thumb: () => mapBuildObject({ type: 'prefab', ref: k }) }));
   const kinds = libTab === 'model' ? ['object3d', 'object', 'prop'] : ['car', 'bike', 'bus'];
-  return ED.models.filter(x => kinds.includes(x.kind) && m(x.name + ' ' + x.id + ' ' + (x.cat || ''))).sort((a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || String(a.cat || '').localeCompare(String(b.cat || '')) || a.name.localeCompare(b.name, 'pt-BR')).map(x => ({ key: 'm:' + x.id, cat: x.cat || KIND_NAME[x.kind] || x.kind, name: x.name, sub: x.id,
+  const group = model => libTab === 'vehicle' ? VEHICLE_CATALOG_GROUPS[model.catalogClass || 'other'] : model.cat || KIND_NAME[model.kind] || model.kind;
+  const compareGroup = libTab === 'vehicle'
+    ? (a, b) => group(a).localeCompare(group(b), 'pt-BR')
+    : (a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || String(a.cat || '').localeCompare(String(b.cat || ''));
+  return ED.models.filter(x => kinds.includes(x.kind) && m(x.name + ' ' + x.id + ' ' + group(x))).sort((a, b) => compareGroup(a, b) || a.name.localeCompare(b.name, 'pt-BR')).map(x => ({ key: 'm:' + x.id, cat: group(x), name: x.name, sub: libTab === 'vehicle' ? null : x.id,
     tpl: x.kind === 'object3d' ? { type: 'gltf', ref: x.id } : libTab === 'model' ? { type: 'model', ref: x.id } : { model: x.id },
     thumb: () => x.kind === 'object3d' ? mapLoadGLB(x.id).then(s => s.clone(true)) : loadVehicleType(x.id).then(t => libTab === 'vehicle' || x.kind !== 'object' && x.kind !== 'prop' ? makeVehicleMesh(t, 0x9aa4ae) : new THREE.Mesh(t.geo.body, t.mats)) }));
 }
@@ -317,6 +336,7 @@ function edUiStart() {
   $e('edTopView').addEventListener('click', () => edSetTop(!ED.top));
   $e('edUndo').addEventListener('click', edUndo); $e('edRedo').addEventListener('click', edRedo);
   $e('edSave').addEventListener('click', edSave); $e('edPlay').addEventListener('click', edPlay); $e('edBuild').addEventListener('click', openBuild);
+  $e('edPlayInterior').addEventListener('click', () => edPlay(undefined, 'interior'));
   $e('edPlan').addEventListener('click', openPlan); $e('edExport').addEventListener('click', openExport); $e('edTerrain').addEventListener('click', () => ttSetOn(!TT.on)); $e('edVeg').addEventListener('click', () => vbSetOn(!VB.on)); edOn('terrain', renderInspector); $e('edImport').addEventListener('click', openImport3D);
   $e('edModalClose').addEventListener('click', closeModal); $e('edModal').addEventListener('pointerdown', e => { if (e.target === $e('edModal')) closeModal(); });
   $e('edModal').addEventListener('keydown', e => { if (e.code === 'Escape') closeModal(); });

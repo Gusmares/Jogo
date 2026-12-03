@@ -7,6 +7,7 @@ const PED_POOL = 14;
 let pedestrianTypes = [], pedCatalog = [];
 function drawPedSkin() { const free = pedCatalog.filter(s => !pedestrianTypes.some(t => t.id === s.id)); return free.length ? free[Math.floor(Math.random() * free.length)] : null; }
 const pedestriansReady = (async () => {
+  if (!SceneRuntime.city) return pedestrianTypes;
   let cat = null; try { cat = await (await fetch('assets/catalog.json')).json(); } catch (e) { cat = null; }
   pedCatalog = (cat && cat.skins ? cat.skins.filter(s => s.role !== 'policia') : []).concat(PEDESTRIAN_SKINS.map(id => ({ id, role: 'civil' })));
   const first = []; while (first.length < 10) { const s = pedCatalog[Math.floor(Math.random() * pedCatalog.length)]; if (!s) break; if (!first.includes(s)) first.push(s); if (first.length >= pedCatalog.length) break; }

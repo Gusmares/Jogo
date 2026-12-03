@@ -2,6 +2,7 @@
    gente encostada nas paredes, fumando, tomando sol. Cada cena é só um ponto no mapa; as pessoas aparecem quando o jogador chega perto. */
 'use strict';
 (function cityScenes() {
+  if (!SceneRuntime.city) return;
   const rs = mulberry32(31337), R = (a, b) => a + (b - a) * rs(), pk = arr => arr[Math.floor(rs() * arr.length)];
   const props = new Mesher(), SLAB = 0.3, RING = 26;
   const spot = (t, x, z, h, o) => npcSpots.push(Object.assign({ t, x, z, h, area: 'city', n: 1 }, o || {}));

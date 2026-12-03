@@ -4,8 +4,14 @@ const RADIO_STYLES = {
  TERR:['Sertanejo raiz','#e6b66d','TV'], BROC:['Rock nacional','#f37679','BR'], FUNK:['Funk brasileiro','#baff68','FM'],
  DOPE:['Bass & trap','#bd94ff','DP'], BTOP:['Sertanejo universitário','#ffd26e','BT'], TRAC:['Rap nacional','#ff9f78','CT'],
  BEAT:['Eletrônica & house','#65e5dc','BH'], ROLL:['Rock internacional','#f190c2','RR'], BRAS:['MPB & reggae','#7bd8ad','BR'],
- APOP:['Pop','#d6a2ff','AP'], RAPU:['Hip-hop internacional','#9aafff','RP'], PAGO:['Pagode & samba','#ffbf82','PG']
+ APOP:['Pop','#d6a2ff','AP'], RAPU:['Hip-hop internacional','#9aafff','RP'], PAGO:['Pagode & samba','#ffbf82','PG'],
+ USPOP:['Pop americano','#f9a6c7','CP'], USROCK:['Rock americano','#ffb670','IR'], USHIP:['Hip-hop americano','#a9b9ff','808']
 };
+const AMERICAN_RADIO = [
+ {id:'USPOP',name:'Coast Pop',source:'APOP',artists:['Billie Eilish','Demi Lovato','Maroon 5','Katy Perry','Michael Jackson','Pitbull']},
+ {id:'USROCK',name:'Interstate Rock',source:'ROLL',artists:['Bon Jovi','Disturbed','Green Day','Kiss','Linkin Park','Metallica','Nirvana','Red Hot Chili Peppers','Slipknot','System of a Down']},
+ {id:'USHIP',name:'Block 808',source:'RAPU',artists:['2Pac','50 Cent','Dr. Dre','Eminem','Future','Juice Wrld','The Notorious B.I.G.','Wiz Khalifa']}
+];
 const radio = {stations:[],ads:[],station:0,enabled:false,volume:0.35,clock:0,car:null,audio:new Audio(),error:'',loaded:''};
 try { const s=JSON.parse(localStorage.getItem('neon-radio')||'null'); if(s&&Number.isFinite(s.volume))radio.volume=clamp(s.volume,0,1); } catch {}
 function saveRadio(){try{localStorage.setItem('neon-radio',JSON.stringify({volume:radio.volume}));}catch{}}
@@ -13,13 +19,19 @@ function radioShuffle(values){const a=values.slice();for(let i=a.length-1;i>0;i-
 function makeRadioProgram(s){
  const last=s.program&&s.program[s.program.length-1],songs=radioShuffle(s.tracks);
  if(songs.length>1&&songs[0]===last)[songs[0],songs[1]]=[songs[1],songs[0]];
- s.program=[];const ads=radioShuffle(radio.ads);
+ s.program=[];const ads=s.musicOnly?[]:radioShuffle(radio.ads);
  songs.forEach((song,i)=>{s.program.push(song);if(ads.length&&(i+1)%4===0)s.program.push(ads[Math.floor(i/4)%ads.length]);});
  s.cursor=0;s.index=s.tracks.indexOf(s.program[0]);
 }
 const radioReady=fetch('assets/radio/stations.json').then(r=>{if(!r.ok)throw Error('Catálogo ausente');return r.json();}).then(data=>{
  radio.ads=data.ads||[];
- radio.stations=data.stations.filter(s=>s.tracks.length).map(s=>{
+ const localStations=AMERICAN_RADIO.map(({id,name,source,artists})=>{
+  const original=data.stations.find(station=>station.id===source);
+  const tracks=(original?.tracks||[]).filter(({title})=>artists.some(artist=>
+   title.startsWith(artist+' - ')||title.startsWith(artist+' (')));
+  return {id,name,tracks,musicOnly:true};
+ });
+ radio.stations=[...data.stations,...localStations].filter(s=>s.tracks.length).map(s=>{
   const [genre,color,mark]=RADIO_STYLES[s.id]||['Seleção musical','#65e5dc',s.id];
   const station={...s,genre,color,mark,failed:new Set(),start:0};makeRadioProgram(station);
   station.start=-Math.random()*Math.max(1,(station.program[0].duration||180)-3);return station;
@@ -85,6 +97,6 @@ function updateRadio(dt=0){
 addEventListener('keydown',e=>{
  if(e.repeat||!started||paused||!player.car||(typeof selectionWheel!=='undefined'&&selectionWheel.open))return;
  if(e.code==='KeyR')changeStation(e.shiftKey?-1:1);if(e.code==='KeyM'){cabinRadio.blocked=false;toggleRadio();}
- if(e.code==='BracketLeft')radioVolume(-0.05);if(e.code==='BracketRight')radioVolume(0.05);
+ if(e.shiftKey&&e.code==='BracketLeft')radioVolume(-0.05);if(e.shiftKey&&e.code==='BracketRight')radioVolume(0.05);
 });
 addEventListener('pointerdown',()=>{cabinRadio.blocked=false;streetRadios.forEach(c=>c.blocked=false);});

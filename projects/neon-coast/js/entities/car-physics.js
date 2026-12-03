@@ -1,15 +1,7 @@
 /* Adaptação do solver ao mundo, controles, colisores e modelos do NEON COAST. Motos usam a física anterior. */
 'use strict';
-/* modo da física: GTA IV (padrão) ou NEON (v3). F7 alterna no jogo; a escolha fica salva neste PC.
-   A tabela do GTA IV (assets/physics/gta4-handling.json) é gerada da cópia local do jogo por engine/tools/gta4-handling.js; sem ela, o modo GTA IV usa perfis por classe. */
-{ let mode = 'gta4'; try { mode = localStorage.getItem('neon-physics-mode') || 'gta4'; } catch (e) { /* sem armazenamento */ } CarPhysics.setMode(mode); }
-fetch('assets/physics/gta4-handling.json').then(r => r.ok ? r.json() : null).then(t => { if (!t) return; CarPhysics.setGTA4(t); if (typeof cars !== 'undefined') for (const c of cars) if (c.physics) CarPhysics.reconfig(c); }).catch(() => {});
-function togglePhysicsMode() {
-  const next = CarPhysics.mode === 'gta4' ? 'neon' : 'gta4'; CarPhysics.setMode(next); try { localStorage.setItem('neon-physics-mode', next); } catch (e) { /* sem armazenamento */ }
-  for (const c of cars) if (c.physics) CarPhysics.reconfig(c);
-  const pc = player.car && player.car.physics && player.car.physics.cfg;
-  if (typeof toast === 'function') toast(next === 'gta4' ? 'FÍSICA: GTA IV' + (pc && pc.iv ? ' (como ' + pc.iv + ')' : '') : 'FÍSICA: NEON (v3, com assistências)', 2600);
-}
+// A física do jogo e da pista usa o mesmo perfil nativo.
+CarPhysics.setMode('neon');
 const usesCarPhysics = c => c.kind !== 'prop';      // carro, ônibus e moto usam o mesmo solver (a moto tem o modelo de inclinação)
 function carGroundHeight(x,z){
   // Mesmos triângulos da malha visível: Hq é bilinear e diverge nas diagonais das colinas.
@@ -118,9 +110,12 @@ function advanceCarPhysics(c,dt,input){
     const correction=Math.hypot(q.x-cx,q.z-cz);
     const impact=CarPhysics.collide(c,null,hit.nx,hit.nz,correction,cx-hit.nx*c.cr,cz-hit.nz*c.cr);
     physicsCrash(c,impact);
+    if(impact>3)CarPhysics.crashKick(c,hit.nx,hit.nz,impact);              // batida lateral forte em carro alto pode capotar
     if(typeof applyVehicleDamage==='function'){const bx=hit.box,thin=bx&&Math.max(bx.x1-bx.x0,bx.z1-bx.z0)<1.3;applyVehicleDamage(c,impact,null,cx-hit.nx*c.cr,cz-hit.nz*c.cr,hit.nx,hit.nz,{kind:thin?'pole':'wall'});}
   }
-  if(p.impact){physicsCrash(c,p.impact);if(typeof applyVehicleDamage==='function'&&p.impact>9)applyVehicleDamage(c,p.impact,null,c.x,c.z,undefined,undefined,{kind:'land'});p.impact=0;}
+  /* capotamento: p.hits = um evento por quique de carroceria (teto/lateral/assoalho; dv em m/s); a raspagem não gera evento. Mesmo caminho de dano da queda ('land' já amassa o teto de carro capotado) */
+  if(p.hits&&p.hits.length){let hi=p.impact;for(const h of p.hits)hi=Math.max(hi,h.dv);p.hits.length=0;if(hi>0){physicsCrash(c,hi);if(typeof applyVehicleDamage==='function'&&hi>4)applyVehicleDamage(c,hi,null,c.x,c.z,undefined,undefined,{kind:'land'});}p.impact=0;}
+  else if(p.impact){physicsCrash(c,p.impact);if(typeof applyVehicleDamage==='function'&&p.impact>9)applyVehicleDamage(c,p.impact,null,c.x,c.z,undefined,undefined,{kind:'land'});p.impact=0;}
   p.lastX=c.x;p.lastZ=c.z;
   if(idle)settleCarRest(c,p,input,dt);else p.restT=0;
 }
@@ -149,7 +144,9 @@ function drivePlayerPhysics(c,dt){
   if(forward&&back)brake=1;
   else if(forward){if(c.speed<-.6)brake=1;else throttle=1;}
   else if(back){if(c.speed>.6)brake=1;else throttle=-.65;}
-  driveVehicle(c,dt,{throttle,brake,handbrake:!!keys.Space,steer:(keys.KeyA?1:0)-(keys.KeyD?1:0),park:keys.Space&&Math.abs(c.speed)<.2});
+  const handbrake=!!keys.Space||vehicleCabinParked(c);
+  if(!vehicleCabinEngineOn(c)||vehicleCabinParked(c))throttle=0;
+  driveVehicle(c,dt,{throttle,brake,handbrake,steer:(keys.KeyA?1:0)-(keys.KeyD?1:0),park:handbrake&&Math.abs(c.speed)<.2});
 }
 function resolvePhysicsCars(a,b){
   if(!usesCarPhysics(a)||!usesCarPhysics(b))return false;
@@ -165,6 +162,7 @@ function resolvePhysicsCars(a,b){
     a.simHold=b.simHold=3;a.simFar=b.simFar=false;                  // batida precisa do solver nos dois
     const impact=CarPhysics.collide(a,b,nx,nz,depth,px,pz);
     physicsCrash(a,impact);physicsCrash(b,impact);
+    if(impact>3){const ma=pa.cfg.mass,mb=pb.cfg.mass;CarPhysics.crashKick(a,nx,nz,impact*mb/(ma+mb));CarPhysics.crashKick(b,-nx,-nz,impact*ma/(ma+mb));}   // o mais leve/alto leva a pior
     if(typeof applyVehicleDamage==='function'){applyVehicleDamage(a,impact,b,px,pz,nx,nz);applyVehicleDamage(b,impact,a,px,pz,-nx,-nz);}
     if(impact>2){const pc=a===player.car?a:b===player.car?b:null;if(pc)carHitCrime(pc,pc===a?b:a);}
   }

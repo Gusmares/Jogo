@@ -4,8 +4,7 @@
 const ECONOMY_KEY = 'neon-career-v2';
 const ECONOMY_LEGACY_KEY = 'neon-career-v1';
 const DEFAULT_OUTFITS = [
-  {id:'player_emmet', name:'Masculina', role:'civil'},
-  {id:'gmz_pessoa_249_mulher', name:'Feminina', role:'civil'}
+  {id:'player_emmet', name:'Emmet', role:'civil'}
 ];
 const economy = {skins:[], vehicles:[], ownedSkins:[], ownedVehicles:[], equipped:DEFAULT_OUTFITS[0].id, deliveries:0, earned:0, busy:false, personalCar:null, saveError:false,
   garage:{active:null, pos:null, cars:{}}, locked:false};

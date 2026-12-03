@@ -155,6 +155,15 @@ module.exports = function engineApi(opts) {
       if (own) { if (def.name) own.name = def.name; }
       else out.push({ id, name: def.name || source.name, kind: source.kind, dims: source.dims, asset: def.asset, variant: true });
     }
+    const cards = new Map(vehicles.run('vehicle.list').vehicles.map(vehicle => [vehicle.id, vehicle]));
+    for (const model of out) {
+      const card = cards.get(model.id);
+      if (!card || card.error) continue;
+      model.name = card.displayName;
+      model.catalogClass = card.catalogClass;
+      model.vehicleType = card.vehicleType;
+      model.serviceRole = card.serviceRole;
+    }
     const od = path.join(root, 'assets/objects');                    // modelos 3D importados (GLB)
     if (fs.existsSync(od)) for (const id of fs.readdirSync(od)) { try { const m = JSON.parse(fs.readFileSync(path.join(od, id, 'object.json'), 'utf8')); if (fs.existsSync(path.join(od, id, 'model.glb'))) out.push({ id, name: m.name || id, kind: 'object3d', dims: m.dims || null, source: m.source || null, cat: m.cat || null, veg: !!m.veg }); } catch (e) { /* sem object.json */ } }
     return out.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));

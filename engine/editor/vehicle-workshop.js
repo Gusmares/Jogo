@@ -23,6 +23,10 @@ const VS_ANCHORS = {
   'headlight-right': { label: 'Farol direito', pair: 'headlight-left', hint: 'Brilho aceso à noite com o motor ligado.' },
   'taillight-left': { label: 'Lanterna esquerda', pair: 'taillight-right', hint: 'Brilho vermelho à noite e ao frear.' },
   'taillight-right': { label: 'Lanterna direita', pair: 'taillight-left', hint: 'Brilho vermelho à noite e ao frear.' },
+  'indicator-front-left': { label: 'Pisca dianteiro esquerdo', pair: 'indicator-front-right', hint: 'Marque a lente do pisca na carroceria.' },
+  'indicator-front-right': { label: 'Pisca dianteiro direito', pair: 'indicator-front-left', hint: 'Marque a lente do pisca na carroceria.' },
+  'indicator-rear-left': { label: 'Pisca traseiro esquerdo', pair: 'indicator-rear-right', hint: 'Marque a lente do pisca na lanterna traseira.' },
+  'indicator-rear-right': { label: 'Pisca traseiro direito', pair: 'indicator-rear-left', hint: 'Marque a lente do pisca na lanterna traseira.' },
   exhaust: { label: 'Escapamento', hint: 'Fumaça com o motor ligado.' }
 };
 const VS_FINISHES = { '': 'Como no modelo', solid: 'Opaco (não é vidro)', paint: 'Pintura do carro', glass: 'Vidro' };

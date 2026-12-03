@@ -147,6 +147,7 @@ plazaBlock = entityFn('praca', 'Praça', plazaBlock); stadiumBlock = entityFn('e
 parkBlock = entityFn('parque', 'Parque', parkBlock); beachBlock = entityFn('orla', 'Prédios da orla', beachBlock);
 for (const k of Object.keys(SP_BUILD)) SP_BUILD[k] = entityFn('marco-' + k, 'Marco: ' + k, SP_BUILD[k]);
 let spMuralBlock = false;
+if (SceneRuntime.city) {
 /* ---- monta a cidade ---- */
 for (const C of CITIES) for (let j = C.j0; j < C.j0 + C.nj; j++) for (let i = C.i0; i < C.i0 + C.ni; i++) {
   curCityId = C.id;
@@ -204,4 +205,5 @@ cityBatch.flush(true, true);
   const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.18, 0.5).translate(0, 7.1, 0), lampMat, lampSpots.length), m = new THREE.Matrix4();
   lampSpots.forEach((p, i) => { m.makeTranslation(p[0], 0.3, p[1]); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); });
   poles.frustumCulled = false; heads.frustumCulled = false; scene.add(poles, heads);
+}
 }

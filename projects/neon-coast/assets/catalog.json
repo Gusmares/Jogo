@@ -449,12 +449,6 @@
    "kind": "car"
   },
   {
-   "id": "br_hotring",
-   "weight": 3,
-   "name": "Formula 1 '02",
-   "kind": "car"
-  },
-  {
    "id": "br_huntley",
    "weight": 3,
    "name": "Trailblazer",
@@ -1039,14 +1033,6 @@
    "unit": "pmerj"
   },
   {
-   "id": "pmerj2_audi_a4_pmerj",
-   "weight": 0,
-   "name": "Audi A4 PMERJ",
-   "kind": "car",
-   "service": "policia",
-   "unit": "pmerj"
-  },
-  {
    "id": "pmerj2_trailblazer_pmerj",
    "weight": 0,
    "name": "Trailblazer PMERJ",
@@ -1141,18 +1127,6 @@
    "weight": 2,
    "name": "Moto esportiva 2",
    "kind": "bike"
-  },
-  {
-   "id": "fla_carro_do_flamengo",
-   "weight": 3,
-   "name": "Carro do Flamengo",
-   "kind": "car"
-  },
-  {
-   "id": "com_picape_da_comunidade",
-   "weight": 3,
-   "name": "Picape da comunidade",
-   "kind": "car"
   }
  ],
  "weapons": [

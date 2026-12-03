@@ -125,11 +125,12 @@ function dropPassenger(c) {
 
 /* ---------- faróis, lanternas e escapamento ---------- */
 const VEH_GLOWS = [['headlight-left', 0xfff1c4, 0.75], ['headlight-right', 0xfff1c4, 0.75], ['taillight-left', 0xff2a1a, 0.45], ['taillight-right', 0xff2a1a, 0.45]];
-const vehicleEngineRunning = c => c === player.car || !!(c.ai && !c.parked && !c.driverGone);
+const vehicleEngineRunning = c => c === player.car ? vehicleCabinEngineOn(c) : !!(c.engineRunning || (c.ai && !c.parked && !c.driverGone));
 function updateVehicleGlows(c, running, dt) {
+  const light = c === player.car ? vehicleCabinHeadlightIntensity(c, nightF) : running ? nightF : 0;
   let glows = c.glows;
   if (!glows) {
-    if (nightF < 0.2 || !running || !VEH_GLOWS.some(([name]) => vehAnchor(c, name))) return;
+    if ((light < 0.2 && c !== player.car) || !VEH_GLOWS.some(([name]) => vehAnchor(c, name))) return;
     glows = c.glows = [];
     for (const [name, color, size] of VEH_GLOWS) {
       const at = vehAnchor(c, name);
@@ -144,11 +145,11 @@ function updateVehicleGlows(c, running, dt) {
   }
   const lost = (c.speed - (c.glowSpeed ?? c.speed)) / Math.max(dt, 0.001);
   c.glowSpeed = c.speed;
-  const braking = c === player.car ? !!(keys.Space || (keys.KeyS && c.speed > 0.5)) : lost < -3;
+  const braking = c === player.car ? !!(keys.Space || vehicleCabinParked(c) || (keys.KeyS && c.speed > 0.5)) : lost < -3;
   for (const s of glows) {
     const { front, size } = s.userData, broken = c.dmg && (front ? c.dmg.front : c.dmg.rear) > 0.6;
-    s.visible = running && !broken && (nightF > 0.2 || (!front && braking));
-    s.material.opacity = front ? nightF : braking ? 1 : nightF * 0.55;
+    s.visible = !broken && (light > 0.2 || (!front && braking));
+    s.material.opacity = front ? light : braking ? 1 : light * 0.55;
     s.scale.setScalar(size * (!front && braking ? 1.5 : 1));
   }
 }
@@ -194,10 +195,13 @@ function watchPlayerVehicle() {
   const leaving = previous && player.trans && player.trans.c === previous && (player.trans.kind === 'out' || player.trans.kind === 'jacked');
   if (leaving && !car) return;                                         // só conta como fora quando a animação termina
   vehicleOccupied = car;
-  if (previous) { previous.engineRunning = false; VehicleEvents.emit('OnVehicleExited', previous); }
+  if (previous) {
+    if (previous.cabin?.engineOn === undefined) previous.engineRunning = false;
+    VehicleEvents.emit('OnVehicleExited', previous);
+  }
   if (car) {
     VehicleEvents.emit('OnVehicleEntered', car);
-    if (!car.engineRunning) { car.engineRunning = true; VehicleEvents.emit('OnEngineStarted', car); }   // roubado em movimento: já estava ligado
+    if (!car.engineRunning && vehicleCabinEngineOn(car)) { car.engineRunning = true; VehicleEvents.emit('OnEngineStarted', car); }
   }
 }
 

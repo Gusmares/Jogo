@@ -1,0 +1,8 @@
+{
+  "schemaVersion": 1,
+  "id": "br_supergt",
+  "handling": {
+    "yawInertia": 2000,
+    "cgHeight": 0.28
+  }
+}

@@ -215,22 +215,20 @@
   });
 
   /* ---------- rodapé ---------- */
-  const style = document.createElement('style');
-  style.textContent = '#vtelemetry{position:fixed;left:240px;right:240px;bottom:10px;z-index:5;pointer-events:none;background:#08101b;border:1px solid #ffffff22;border-radius:6px;'
-    + 'color:#e8eef0;font:12px/1.35 Consolas,monospace;padding:7px 10px;text-shadow:none;max-width:980px;margin:0 auto}'
-    + '#vtelemetry .vt-row{display:flex;gap:14px;align-items:flex-start;justify-content:space-between}#vtelemetry b{color:#ffe066}#vtelemetry .vt-big{font-size:22px;line-height:1.1}'
-    + '#vtelemetry table{border-collapse:collapse}#vtelemetry td,#vtelemetry th{white-space:nowrap;padding:0 4px;text-align:right;font-weight:normal}#vtelemetry th{color:#8ea3ad}'
-    + '#vtelemetry canvas{width:150px;height:62px;background:#0004}#vtelemetry .vt-note{color:#9badb5;margin-top:3px}'
-    + '#vtelemetry .vt-rec{color:#ff6b6b;font-weight:bold}.in-menu #vtelemetry,.phone-open #vtelemetry{display:none}'
-    + 'body.vt-on #prompt{left:auto;right:28px;bottom:170px;transform:none}body.vt-on #radioHud{top:90px;bottom:auto}@media (max-width:1500px){#vtelemetry canvas{display:none}#vtelemetry{font-size:11px}#vtelemetry .vt-row{gap:8px}#vtelemetry .vt-big{font-size:18px}}';
-  document.head.append(style);
   const panel = document.createElement('div'); panel.id = 'vtelemetry';
-  panel.innerHTML = '<div class="vt-row"><div data-f="main"></div><div data-f="inputs"></div><div data-f="wheels"></div><div data-f="body"></div><canvas width="300" height="124"></canvas></div>'
+  panel.innerHTML = '<header class="vt-header"><strong data-f="name"></strong><span data-f="course"></span></header>'
+    + '<div class="vt-row"><section><h3>Motor e velocidade</h3><div data-f="main"></div></section>'
+    + '<section><h3>Comandos e tração</h3><div data-f="inputs"></div></section>'
+    + '<section class="vt-wheels"><h3>Rodas</h3><div data-f="wheels"></div></section>'
+    + '<section><h3>Carroceria e piso</h3><div data-f="body"></div></section><canvas width="300" height="124"></canvas></div>'
     + '<div class="vt-note" data-f="station"></div><div class="vt-note" data-f="state"></div>';
   document.body.append(panel);
-  document.body.classList.add('vt-on');
   const field = Object.fromEntries([...panel.querySelectorAll('[data-f]')].map(el => [el.dataset.f, el]));
   const canvas = panel.querySelector('canvas'), g = canvas.getContext('2d');
+  let catalogNames = {};
+  fetch('data/vehicle-catalog-labels.json').then(response => response.ok ? response.json() : {}).then(data => {
+    catalogNames = data.names || {};
+  }).catch(() => {});
   const fmt = (v, d = 0) => Number(v || 0).toFixed(d);
   const percent = v => fmt(Math.abs(v) * 100) + '%';
   function draw() {
@@ -247,6 +245,9 @@
     const c = player.car, p = c?.physics, station = TestTrack.station_;
     panel.hidden = !station;
     if (!station) return;
+    const tested = c || TestTrack.car;
+    field.name.textContent = catalogNames[tested?.modelId] || catalogNames[tested?.assetId] || tested?.vehName || tested?.modelId || 'Veículo de teste';
+    field.course.textContent = station.name;
     const lap = TestTrack.lap;
     field.station.textContent = station.name + ' — ' + station.hint + (station.city ? '  |  próximo arco ' + (lap.next + 1) + '/' + TestTrack.points.length
       + ' (amarelo) · voltas ' + lap.lap + (lap.last ? ' · última ' + fmt(lap.last, 1) + ' s · melhor ' + fmt(lap.best, 1) + ' s' : '') : '');
@@ -259,18 +260,19 @@
     }).filter(Boolean).join(' · ');
     field.state.innerHTML = '';
     if (recording) { const mark = document.createElement('span'); mark.className = 'vt-rec'; mark.textContent = '● GRAVANDO ' + fmt(recording.rows.length / 20, 1) + ' s  '; field.state.append(mark); }
-    field.state.append('F6 próxima pista · F8 ' + (recording ? 'parar' : 'gravar') + ' · F9 recomeçar · F10 exportar CSV'
+    field.state.append('F4 Ajustes · F6 Próxima pista · F8 ' + (recording ? 'Parar' : 'Gravar') + ' · F9 Recomeçar · F10 Exportar CSV'
       + (!recording && last ? '  |  ' + brief(last) + (before ? ' (entre parênteses: contra a anterior)' : '') + ' · ' + saved : ''));
     if (!c || !p || !row) { field.main.textContent = 'Entre no carro'; field.inputs.textContent = field.wheels.textContent = field.body.textContent = ''; return; }
     const v = key => row[columns(names).findIndex(column => column.key === key)];
     field.main.innerHTML = '<div class="vt-big"><b>' + fmt(Math.abs(c.speed) * 3.6) + '</b> km/h</div>' + fmt(p.rpm) + ' rpm<br>marcha <b>' + (p.gear < 0 ? 'R' : p.gear) + '</b>';
-    field.inputs.innerHTML = 'acel. ' + percent(v('throttle')) + '<br>freio ' + percent(v('brake')) + (v('handbrake') ? ' + mão' : '') + '<br>volante ' + fmt(v('wheelAngle'), 1) + '°'
+    field.inputs.innerHTML = 'Acelerador ' + percent(v('throttle')) + '<br>Freio ' + percent(v('brake')) + (v('handbrake') ? ' + mão' : '') + '<br>Ângulo do volante ' + fmt(v('wheelAngle'), 1) + '°'
       + '<br>tração ' + fmt(v('driveForce') / 1000, 1) + ' kN · ' + fmt(v('driveTorque')) + ' N·m';
-    field.wheels.innerHTML = '<table><tr><th></th><th>carga kN</th><th>susp %</th><th>long kN</th><th>lat kN</th><th>desliza m/s</th></tr>' + p.wheels.slice(0, 4).map((w, i) =>
+    field.wheels.innerHTML = '<table><tr><th>Roda</th><th>Carga<br>kN</th><th>Compressão<br>%</th><th>Força longitudinal<br>kN</th><th>Força lateral<br>kN</th><th>Deslize lateral<br>m/s</th></tr>' + p.wheels.slice(0, 4).map((w, i) =>
       '<tr><th>' + names[i] + (w.contact ? '' : ' ar') + '</th><td>' + fmt(w.load / 1000, 1) + '</td><td>' + fmt((w.compression || 0) * 100) + '</td><td>' + fmt((w.fLon || 0) / 1000, 1)
       + '</td><td>' + fmt((w.fLat || 0) / 1000, 1) + '</td><td>' + fmt(w.slipLat, 1) + '</td></tr>').join('') + '</table>';
-    field.body.innerHTML = 'lat. ' + fmt(v('accelLat') / G, 2) + ' g · long. ' + fmt(v('accelLong') / G, 2) + ' g<br>incl. ' + fmt(v('pitch'), 1) + '° / ' + fmt(v('roll'), 1) + '°'
-      + '<br>piso ' + p.surface + ' · ' + p.grounded + ' rodas no chão<br>física ' + fmt(stepMs, 2) + ' ms/passo';
+    field.body.innerHTML = 'Acel. lateral ' + fmt(v('accelLat') / G, 2) + ' g<br>Acel. longitudinal ' + fmt(v('accelLong') / G, 2) + ' g'
+      + '<br>Inclinação frente / lado ' + fmt(v('pitch'), 1) + '° / ' + fmt(v('roll'), 1) + '°'
+      + '<br>' + p.surface + ' · ' + p.grounded + ' rodas no chão';
     draw();
   }
   setInterval(render, 100);

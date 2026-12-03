@@ -2417,47 +2417,6 @@
    "trafficWeight": 3
   },
   {
-   "id": "br_hotring",
-   "name": "Formula 1 '02",
-   "kind": "car",
-   "dff": "mods/Pack_185_vehicles_Extras_-_GTA_Brasil_v4.1_-_ImVehSys/Pack 185 vehicles Extras - GTA Brasil v4.1 - ImVehSys/VEHICLES/hotring.dff",
-   "txd": "mods/Pack_185_vehicles_Extras_-_GTA_Brasil_v4.1_-_ImVehSys/Pack 185 vehicles Extras - GTA Brasil v4.1 - ImVehSys/VEHICLES/hotring.txd",
-   "source": "GTA Brasil v4.1",
-   "sa": "hotring",
-   "service": null,
-   "sa_handling": {
-    "mass": 1500,
-    "turnMass": 1000,
-    "drag": 1,
-    "com": [
-     0,
-     0,
-     -0.7
-    ],
-    "traction": 0.5,
-    "tractionLoss": 2.5,
-    "tractionBias": 0.5,
-    "gears": 5,
-    "vmax": 230,
-    "accel": 35,
-    "inertia": 6,
-    "drive": "4",
-    "engine": "P",
-    "brake": 5,
-    "brakeBias": 0.5,
-    "abs": 1,
-    "steer": 25,
-    "susForce": 1.5,
-    "susDamp": 0.1,
-    "susUpper": 0.2,
-    "susLower": -0.2,
-    "susBias": 0.5,
-    "antiDive": 0.5,
-    "hflags": "308200"
-   },
-   "trafficWeight": 3
-  },
-  {
    "id": "br_huntley",
    "name": "Trailblazer",
    "kind": "car",
@@ -5831,17 +5790,6 @@
    "trafficWeight": 0
   },
   {
-   "id": "pmerj2_audi_a4_pmerj",
-   "name": "Audi A4 PMERJ",
-   "kind": "car",
-   "dff": "mods/pack_pmerj_obs_tem_um_audi_bymosquitin_br_store/[BrStore-Pack-PMERJ-ByMosquitin]/[PMERJ]VIATURA-AUDI-ByMosquitn/MsQ.dff",
-   "txd": "mods/pack_pmerj_obs_tem_um_audi_bymosquitin_br_store/[BrStore-Pack-PMERJ-ByMosquitin]/[PMERJ]VIATURA-AUDI-ByMosquitn/MsQ.txd",
-   "source": "pack_pmerj_obs_tem_um_audi_bymosquitin_br_store",
-   "service": "policia",
-   "unit": "pmerj",
-   "trafficWeight": 0
-  },
-  {
    "id": "pmerj2_trailblazer_pmerj",
    "name": "Trailblazer PMERJ",
    "kind": "car",
@@ -6005,28 +5953,6 @@
    "service": null,
    "unit": null,
    "trafficWeight": 2
-  },
-  {
-   "id": "fla_carro_do_flamengo",
-   "name": "Carro do Flamengo",
-   "kind": "car",
-   "dff": "mods/Skin&CarroDoFlamengo/CarroDoFlamengo/CarroDoFlamengo/445.dff",
-   "txd": "mods/Skin&CarroDoFlamengo/CarroDoFlamengo/CarroDoFlamengo/445.txd",
-   "source": "Skin&CarroDoFlamengo",
-   "service": null,
-   "unit": null,
-   "trafficWeight": 3
-  },
-  {
-   "id": "com_picape_da_comunidade",
-   "name": "Picape da comunidade",
-   "kind": "car",
-   "dff": "mods/pack_cv_chave/[CV]Carro/Veiculo01.dff",
-   "txd": "mods/pack_cv_chave/[CV]Carro/Veiculo01.txd",
-   "source": "pack_cv_chave",
-   "service": null,
-   "unit": null,
-   "trafficWeight": 3
   }
  ],
  "skins": [

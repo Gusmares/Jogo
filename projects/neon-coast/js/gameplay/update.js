@@ -78,7 +78,8 @@ function driveCar(c,dt){
 function updatePlayerCar(c,dt){
   if(usesCarPhysics(c)){drivePlayerPhysics(c,dt);return;}
   c.crashCd=Math.max(0,c.crashCd-dt);
-  const h=c.handling||{},W=keys.KeyW,Sb=keys.KeyS,hand=keys.Space,MAXV=h.maxSpeed||46;let acc=0;
+  const h=c.handling||{},park=vehicleCabinParked(c),power=vehicleCabinEngineOn(c)&&!park;
+  const W=keys.KeyW&&(power||c.speed<0),Sb=keys.KeyS&&(power||c.speed>0.5),hand=keys.Space||park,MAXV=h.maxSpeed||46;let acc=0;
   if(W)acc=c.speed<0?(h.brake||30):(h.acceleration||17)*(1-Math.max(0,c.speed)/MAXV);
   if(Sb)acc=c.speed>0.5?-(h.brake||30):-9;
   if(!W&&!Sb)acc=-Math.sign(c.speed)*Math.min(Math.abs(c.speed)/Math.max(dt,1e-3),4.5);
@@ -86,6 +87,7 @@ function updatePlayerCar(c,dt){
   const hf=Hq(c.x+Math.sin(c.h)*1.4,c.z+Math.cos(c.h)*1.4),hb=Hq(c.x-Math.sin(c.h)*1.4,c.z-Math.cos(c.h)*1.4);
   acc-=Math.sin(Math.atan2(hf-hb,2.8))*7;
   c.speed=clamp(c.speed+acc*dt,-11,MAXV);
+  if(park&&Math.abs(c.speed)<0.2)c.speed=0;
   const sin=(keys.KeyA?1:0)-(keys.KeyD?1:0),maxSteer=0.62/(1+Math.abs(c.speed)*0.07);
   c.steer+=(sin*maxSteer-c.steer)*Math.min(1,dt*8);c.h+=c.speed/(h.wheelbase||2.8)*Math.tan(c.steer)*dt;
   if(hand&&Math.abs(c.speed)>8)c.h+=sin*1.1*dt*Math.sign(c.speed);

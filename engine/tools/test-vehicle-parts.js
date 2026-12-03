@@ -14,7 +14,7 @@ const write = (rel, data) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: 
 const throwsCode = (code, fn, text) => assert.throws(fn, e => { assert.strictEqual(e.code, code, e.message); if (text) assert(e.message.includes(text), e.message); return true; });
 
 fs.mkdirSync(at('js/entities'), { recursive: true });
-for (const file of ['car-physics-core.js', 'vehicle-defs.js']) fs.copyFileSync(path.join(game, file), at('js/entities', file));
+for (const file of ['car-physics-core.js', 'car-factory-specs.js', 'vehicle-defs.js']) fs.copyFileSync(path.join(game, file), at('js/entities', file));
 const model = (id, kind) => write('assets/models/' + id + '/model.json', { id, name: id, kind, dims: { len: 4, width: 1.8, height: 1.5, wheelRadius: .3 }, ...fakeMeshes(at('assets/models', id), kind === 'bike' ? 2 : 4) });
 model('gol', 'car'); model('moto', 'bike'); model('doador', 'car');
 const part = (id, extra) => write('data/vehicle-parts/' + id + '.json', { schemaVersion: 1, id, name: 'Peça ' + id, slot: 'wheels', ...extra });

@@ -16,7 +16,8 @@
     { id: 'curva', name: 'Curva (skidpad)', hint: 'Siga o círculo de 30 m à esquerda, aumentando a velocidade (há outro de 50 m).', x: PAD.x - PAD.radii[0], z: PAD.z },
     { id: 'suspensao', name: 'Suspensão', hint: 'Lombadas, ondas alternadas, buracos, costelas, rampa de salto e ondulações.', x: BUMPS.x, z: 0 },
     { id: 'terra', name: 'Fora de estrada', hint: 'Terra, areia, lama, valetas e subida de 20°.', x: DIRT.x, z: 0 },
-    { id: 'cidade', name: 'Circuito urbano', hint: 'Passe pelos arcos nas ruas de São Paulo (com o trânsito normal).', city: true }
+    { id: 'cidade', name: 'Circuito urbano', hint: 'Passe pelos arcos nas ruas de São Paulo (com o trânsito normal).', city: true },
+    { id: 'patio', name: 'Pátio do catálogo', hint: 'Escolha os veículos por categoria com F4.', x: 110, z: -20 }
   ]);
   const CIRCUIT = [[2, 4], [4, 4], [4, 3], [5, 3], [5, 2], [2, 2]];        // cruzamentos (grade de ruas) na ordem da volta
 
@@ -100,16 +101,18 @@
 
   /* ---------------- daqui para baixo: só na janela de teste do jogo com ?track= ---------------- */
   const query = new URLSearchParams(location.search);
-  if (scope.NEON_EDITOR || !query.has('test') || !query.has('track')) return;
+  if (scope.NEON_EDITOR || SceneRuntime.id === 'interior' || !query.has('test') || !query.has('track')) return;
   api.active = true;
   api.requested = query.get('track');
 
   /* o chão do jogo passa a conhecer a plataforma (só nesta janela) */
   const baseHq = Hq, baseGround = carGroundHeight, baseSample = sampleCarGround, baseZone = zoneName;
-  Hq = (x, z) => heightAt(x, z) ?? baseHq(x, z);
-  carGroundHeight = (x, z) => heightAt(x, z) ?? baseGround(x, z);
-  sampleCarGround = (x, z) => sample(x, z) || baseSample(x, z);
-  zoneName = (x, z) => inside(x, z) ? 'Pista de testes' : baseZone(x, z);
+  if (!SceneRuntime.city) {
+    Hq = (x, z) => heightAt(x, z) ?? baseHq(x, z);
+    carGroundHeight = (x, z) => heightAt(x, z) ?? baseGround(x, z);
+    sampleCarGround = (x, z) => sample(x, z) || baseSample(x, z);
+    zoneName = (x, z) => inside(x, z) ? 'Pista de testes' : baseZone(x, z);
+  }
 
   const points = CIRCUIT.map(([i, j]) => ({ x: roadC(i), z: roadC(j) }));
   api.points = points;
@@ -118,6 +121,7 @@
   api.car = null;
 
   /* ---------- desenho ---------- */
+  if (!SceneRuntime.city) {
   const group = new THREE.Group(); group.name = 'pista-de-testes'; scene.add(group);
   const material = color => new THREE.MeshLambertMaterial({ color });
   const box = (w, h, d, color, x, y, z, parent = group) => {
@@ -136,6 +140,9 @@
   /* plataforma (o topo fica 1 cm abaixo do piso para não piscar com as marcas) */
   const width = BOUNDS.x1 - BOUNDS.x0, length = BOUNDS.z1 - BOUNDS.z0, cx = ORIGIN.x + (BOUNDS.x0 + BOUNDS.x1) / 2, cz = ORIGIN.z + (BOUNDS.z0 + BOUNDS.z1) / 2;
   box(width, 3, length, 0x575d63, cx, BASE - 1.51, cz);
+  label('PÁTIO · F4', 137, -37);
+  api.catalogBay = i => ({ x: ORIGIN.x + 116 + i * 10, z: ORIGIN.z - 30, h: Math.PI });
+  for (let i = 0; i <= 6; i++) mark(.12, 15, 0xeadea5, 111 + i * 10, -30);
   for (let x = BOUNDS.x0 + 20; x < BOUNDS.x1; x += 20) mark(.08, length, 0x666d74, x, (BOUNDS.z0 + BOUNDS.z1) / 2);
   for (let z = 0; z < BOUNDS.z1; z += 20) mark(width, .08, 0x666d74, (BOUNDS.x0 + BOUNDS.x1) / 2, z);
   /* pistas especiais: malha tirada da mesma função de altura da física */
@@ -179,14 +186,15 @@
   }
   label('30 m / 50 m', PAD.x, PAD.z, 2.5);
   for (const s of STATIONS) if (!s.city) label(s.name.toUpperCase(), s.x - 8, s.z + 34, 1.1);          // ao lado, para não tapar a vista
+  }
   /* arcos do circuito urbano (sem colisão) */
-  const arches = points.map((p, i) => {
+  const arches = SceneRuntime.city ? points.map((p, i) => {
     const ring = new THREE.Mesh(new THREE.TorusGeometry(6, .22, 8, 32), new THREE.MeshBasicMaterial({ color: 0x65e5dc, transparent: true, opacity: .75 }));
     ring.position.set(p.x, baseGround(p.x, p.z) + 1.2, p.z);
     const from = points[(i + points.length - 1) % points.length];
     ring.rotation.y = i ? Math.atan2(p.x - from.x, p.z - from.z) : 0;
     ring.visible = false; scene.add(ring); return ring;
-  });
+  }) : [];
   api.showCircuit = () => arches.forEach((ring, i) => {
     const city = api.station_?.city;
     ring.visible = !!city;
@@ -209,9 +217,14 @@
   let request = 0;
   /* põe o jogador dentro do carro (carId) na estação */
   api.go = async (id, carId) => {
-    const s = station(id) || STATIONS[0], ticket = ++request, at = pose(s.id, { roadC, blockC });
-    let type = null;
+    const s = station(id) || STATIONS[0];
     const wanted = carId || api.car?.modelId || 'vw_gol';
+    if (!!s.city !== SceneRuntime.city) {
+      SceneRuntime.go(s.city ? 'city' : 'track', { track: s.id, car: wanted });
+      return null;
+    }
+    const ticket = ++request, at = pose(s.id, { roadC, blockC });
+    let type = null;
     try { type = await loadVehicleType(wanted); } catch (e) { console.warn('Pista de testes: veículo', wanted, e); if (typeof toast === 'function') toast('Veículo "' + wanted + '" não carregou', 3000); }
     if (ticket !== request) return null;
     const color = 0x2a6fdb;
@@ -225,6 +238,7 @@
     player.mesh.visible = false; if (player.actor) player.actor.group.visible = false;
     hour = 13;
     api.restart();
+    window.dispatchEvent(new Event('vehicle-test-station'));
     if (typeof toast === 'function') toast('PISTA DE TESTES — ' + s.name, 2600);
     return c;
   };

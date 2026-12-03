@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plano de produção · Ilha do Vale do Sul</title>
+<style>
+:root{color-scheme:dark;background:#0c1b24;color:#eef0e5;font:16px/1.55 system-ui}
+body{max-width:1200px;margin:auto;padding:clamp(16px,4vw,50px)}
+h1{font-size:clamp(2rem,5vw,4rem);line-height:1.05;margin:0 0 .4em}
+h2{margin-top:2em;color:#e9ca8b} h3{margin-bottom:.25em} p{max-width:78ch}
+a{color:#a7e3d8} img{width:100%;display:block;border:1px solid #48636b}
+nav,ul,ol{padding-inline-start:1.3em} nav a{margin-right:1em}
+table{width:100%;border-collapse:collapse} th,td{padding:.55em .7em;text-align:left;vertical-align:top;border-bottom:1px solid #35505b} th{color:#a7e3d8}
+.scroll{overflow-x:auto} .grade td{min-width:3em;text-align:center}.grade th{text-align:center}
+.grade [data-terra]{background:#253b32}.grade [data-cidade]{background:#624b33} .grade [data-agua]{background:#173543}
+</style>
+<body>
+<header>
+<h1>Ilha do Vale do Sul</h1>
+<p>Plano de produção do mapa do Neon Coast. A BR-116 liga Mandirituba → Curitiba → São Paulo → Rio de Janeiro. Curitiba recebe um traçado urbano mais reconhecível. Mandirituba preserva a geografia local. São Paulo e Rio usam geração procedural com pontos marcantes feitos à mão.</p>
+<p><a href="editor-tracado-vale-do-sul.html">Abrir o editor de traçado</a></p><nav aria-label="Seções"><a href="#grade">Setores</a><a href="#cidades">Cidades</a><a href="#territorio">Interior</a><a href="#modulos">Módulos</a><a href="#entregas">Montagem</a></nav>
+</header>
+<main>
+<figure style="margin:1.5em 0"><img src="ilha-do-vale-do-sul-conceito.png" alt="Planta da ilha com as quatro cidades, áreas rurais, serras e detalhe de Mandirituba"><figcaption>Planta conceitual da ilha. A grade abaixo indica a ocupação dominante por setor. Cada setor pode conter costa, acessos e transições.</figcaption></figure>
+<section id="grade">
+<h2>Grade completa de setores</h2>
+<p>Norte no topo. A–J vai de oeste a leste. Cada célula indica o uso dominante de construção. A mesma área pode atravessar vários setores. O tamanho jogável de cada setor será calibrado numa volta de teste com os módulos de pista.</p>
+<div class="scroll"><table class="grade" id="setores">
+<thead><tr><th scope="col">N/S</th><th scope="col">A</th><th scope="col">B</th><th scope="col">C</th><th scope="col">D</th><th scope="col">E</th><th scope="col">F</th><th scope="col">G</th><th scope="col">H</th><th scope="col">I</th><th scope="col">J</th></tr></thead>
+<tbody>
+<tr><th scope="row">1</th><td>Mar</td><td>Mar</td><td>Mar</td><td>Mar</td><td>Serra</td><td>Serra</td><td>Serra</td><td>Serra</td><td>Costa</td><td>Costa</td></tr>
+<tr><th scope="row">2</th><td>Mar</td><td>Pantanal</td><td>Pantanal</td><td>Floresta</td><td>Serra</td><td>Serra</td><td>Serra</td><td>RJ</td><td>RJ</td><td>Costa</td></tr>
+<tr><th scope="row">3</th><td>Costa</td><td>Pantanal</td><td>Floresta</td><td>Floresta</td><td>Fazendas</td><td>Fazendas</td><td>SP</td><td>SP</td><td>Costa</td><td>Mar</td></tr>
+<tr><th scope="row">4</th><td>Costa</td><td>Floresta</td><td>Floresta</td><td>Floresta</td><td>Fazendas</td><td>Fazendas</td><td>SP</td><td>SP</td><td>Costa</td><td>Mar</td></tr>
+<tr><th scope="row">5</th><td>Costa</td><td>Serra</td><td>Caatinga</td><td>Cerrado</td><td>Fazendas</td><td>Curitiba</td><td>Curitiba</td><td>Costa</td><td>Mar</td><td>Mar</td></tr>
+<tr><th scope="row">6</th><td>Costa</td><td>Serra</td><td>Serra</td><td>Fazendas</td><td>Fazendas</td><td>Curitiba</td><td>Fazendas</td><td>Mar</td><td>Mar</td><td>Mar</td></tr>
+<tr><th scope="row">7</th><td>Costa</td><td>Serra</td><td>Floresta</td><td>Fazendas</td><td>Mandirituba</td><td>Mandirituba</td><td>Costa</td><td>Mar</td><td>Mar</td><td>Mar</td></tr>
+<tr><th scope="row">8</th><td>Mar</td><td>Costa</td><td>Costa</td><td>Fazendas</td><td>Mandirituba</td><td>Costa</td><td>Mar</td><td>Mar</td><td>Mar</td><td>Mar</td></tr>
+</tbody></table></div>
+</section>
+<section id="cidades">
+<h2>As quatro cidades</h2>
+<div class="scroll"><table>
+<thead><tr><th>Cidade</th><th>Traçado</th><th>Pontos de referência para modelar</th></tr></thead>
+<tbody>
+<tr><th scope="row">Mandirituba</th><td>Traçar o corredor BR-116, acessos ao Centro, núcleo de Lagoinha e entroncamento da PR-419 em Areia Branca dos Assis. Reservar os demais núcleos da referência, como Campo do Capão, Queimados e Jardim Santo Ângelo, para posicionamento pela cartografia. Entre eles, manter áreas rurais com mata, lavouras, córregos e ocupação dispersa.</td><td>Centro, praça, comércio ao longo dos acessos, núcleos rurais e entradas de propriedades. Priorizar contorno de quadras e cruzamentos importantes antes das fachadas.</td></tr>
+<tr><th scope="row">Curitiba</th><td>Reproduzir a hierarquia das avenidas, os corredores de ônibus e as ligações entre os pontos escolhidos. Usar terreno e quadras de referência no Centro, no eixo do Jardim Botânico e no acesso sul. Preencher miolos residenciais com lotes procedurais coerentes com cada zona.</td><td>Jardim Botânico, Centro e Largo da Ordem, estações-tubo e um corredor de ônibus. Reservar área para Parque Barigui numa segunda etapa.</td></tr>
+<tr><th scope="row">São Paulo</th><td>Reaproveitar bairros e construções do mapa atual como núcleos, conectando-os por avenidas curvas, vias expressas e quadras de geometrias variadas. Adensar o Centro e a Paulista e criar transição para bairros residenciais e industriais.</td><td>MASP, Edifício Copan, Catedral da Sé, Estação da Luz e Ponte Estaiada.</td></tr>
+<tr><th scope="row">Rio de Janeiro</th><td>Fazer a malha seguir a baía, a orla e o pé dos morros. Combinar avenidas litorâneas, túneis, acessos inclinados e quadras procedurais. Reaproveitar componentes das comunidades e do cenário atual.</td><td>Orla inspirada em Copacabana, morros reconhecíveis no horizonte e uma ligação entre centro, porto e praia.</td></tr>
+</tbody></table></div>
+<h3>Como conferir a fidelidade de Mandirituba</h3>
+<p>Antes do detalhamento, congelar uma lista de elementos de referência georreferenciados. Dar 50% do peso a vias e interseções, 25% à forma dos núcleos urbanos, 15% à hidrografia e 10% à cobertura rural. Contar como aprovado cada elemento que preserve posição relativa, conexões e forma geral após aplicar a escala do jogo. Meta proposta: 90% no total e todos os acessos principais conectados. Registrar as tolerâncias em metros depois de definir a escala. A planta conceitual ainda não foi medida com esse critério.</p>
+<p><a href="https://geoftp.ibge.gov.br/cartas_e_mapas/mapas_municipais/colecao_de_mapas_municipais/2022/PR/mandirituba/A0_4114302_MM.pdf">Mapa municipal de Mandirituba · IBGE</a></p>
+</section>
+<section id="territorio">
+<h2>Interior e rede de circulação</h2>
+<ul>
+<li><strong>BR-116:</strong> eixo asfaltado contínuo com trevos de acesso às quatro cidades. Proteger o espaço das alças desde o primeiro rascunho. Os acessos urbanos descarregam em avenidas coletoras.</li>
+<li><strong>Anel rodoviário:</strong> a BR-116 forma o lado leste. O arco oeste e norte parte do sul de Mandirituba, contorna a Serra Grande, segue pela borda seca do Pantanal e reencontra a BR no Rio. O traçado cria uma volta completa e deixa área para trevos, pontes e contornos de relevo.</li>
+<li><strong>Travessias do anel:</strong> a ligação da Serra Grande cruza de oeste a leste até Curitiba. A dos Campos liga o interior a São Paulo. A das Serras do Vale conecta o arco norte à Via Dutra. Juntas elas formam voltas menores e dão saídas diferentes para quem cruza a ilha.</li>
+<li><strong>Pantanal e rios:</strong> baixada inundável com canais, lagoas, mata ciliar e travessias pontuais. Desenhar a drenagem das serras até a costa antes de assentar o greide das estradas.</li>
+<li><strong>Serras e floresta:</strong> serra ao norte e maciço a sudoeste, com estradas de contorno, mirantes e trilhas. Floresta no oeste como conexão entre a serra e as áreas úmidas.</li>
+<li><strong>Cerrado e Caatinga:</strong> setores ficcionais mais secos no miolo oeste. Usar solo, densidade de vegetação e cor diferentes em cada um, com transição gradual para a floresta e as pastagens.</li>
+<li><strong>Campos e fazendas:</strong> talhões acompanhando declives, estradas de terra secundárias, entradas de porteira e pequenos povoados onde duas rotas se cruzam. Concentrar o comércio rural nas ligações asfaltadas.</li>
+<li><strong>Litoral:</strong> alternar praias, costões e baías. Encerrar vias locais com retorno ou acesso claro às travessias, aos bairros costeiros ou aos terminais.</li>
+</ul>
+</section>
+<section id="modulos">
+<h2>Encaixe com os módulos que você vai fazer</h2>
+<p>O plano reserva três classes principais de pista. Larguras, raios, número de faixas e materiais ficam com você. O traçado vai guardar o eixo da via, a classe, a superfície, os pontos de conexão e os cruzamentos, para aceitar seus modelos quando estiverem prontos.</p>
+<div class="scroll"><table><thead><tr><th>Família</th><th>Primeiras peças que o traçado precisa</th><th>Onde testar</th></tr></thead><tbody>
+<tr><th scope="row">BR asfaltada</th><td>Reta, curva suave, rampa, ponte, acesso e alça de trevo.</td><td>BR-116 entre Mandirituba e Curitiba.</td></tr>
+<tr><th scope="row">Rua asfaltada</th><td>Reta, curva, subida, cruzamentos T/X, transição de faixa e calçada.</td><td>Centro de Mandirituba e corredor de Curitiba.</td></tr>
+<tr><th scope="row">Estrada de chão</th><td>Reta, curva fechada, subida, entroncamento, bueiro e transição para asfalto.</td><td>Desvio rural e acesso à fazenda.</td></tr>
+<tr><th scope="row">Casas e comércio</th><td>Reservar lotes por frente, profundidade e acesso. Prever esquinas e lotes com declive. Usar volumes simples durante o teste de circulação.</td><td>Quadra do Centro, rua residencial e trecho de comércio em corredor.</td></tr>
+</tbody></table></div>
+<p>Para cada módulo, registrar ponto de encaixe nas pontas, direção, altura, superfície e faixa útil. Na primeira sequência, conferir passagem de carro, ônibus e caminhão, alinhamento visual e colisão nas emendas.</p>
+</section>
+<section id="entregas">
+<h2>Sequência de montagem e testes</h2>
+<ol>
+<li><strong>Ilha inteira em blocos simples.</strong> Marcar a costa, relevo, rios, áreas úmidas, perímetros das cidades e eixos rodoviários nos 80 setores. Conferir a leitura do mapa e reservar os cruzamentos do terreno.</li>
+<li><strong>Primeira rota jogável.</strong> Montar BR-116 de Mandirituba a Curitiba com um acesso ao Centro e um retorno por estrada de chão. Medir tempo de viagem, curvas, rampas, folgas e passagem por emendas. Usar essa volta para calibrar a escala do restante da ilha.</li>
+<li><strong>Mandirituba e Curitiba.</strong> Traçar Mandirituba sobre a referência, montar os corredores e marcos escolhidos de Curitiba e distribuir os lotes. Validar a lista de fidelidade antes de finalizar volumes e fachadas.</li>
+<li><strong>Fechar o anel e os pontos urbanos.</strong> Conectar o eixo até São Paulo e Rio e fechar a volta pelo oeste e norte. Montar as três travessias e testar a continuidade de trânsito e o acesso às quatro cidades.</li>
+<li><strong>Completar as rotas rurais.</strong> Fechar o circuito oeste, criar travessias e povoar os lotes rurais. Conferir que cada bioma tenha entrada e saída e que as vias terminem em destinos ou retornos.</li>
+<li><strong>Acabamento por setor.</strong> Montar casas, comércios, vegetação e sinalização. Fazer uma viagem nos dois sentidos, registrar emendas visíveis e testar carregamento de setores, colisão, trânsito e desempenho nas transições.</li>
+</ol>
+<p>A planta e este plano ficam em <code>design/</code>. O cenário ativo da Engine está no arquivo <code>projects/neon-coast/maps/world.json</code>.</p>
+</section>
+</main>
+<script>
+for (const cell of document.querySelectorAll('#setores td')) {
+  const type = cell.textContent;
+  cell.dataset[['Mar', 'Costa'].includes(type) ? 'agua' :
+    ['RJ', 'SP', 'Curitiba', 'Mandirituba'].includes(type) ? 'cidade' : 'terra'] = '';
+}
+</script>
+</body>
+</html>
+

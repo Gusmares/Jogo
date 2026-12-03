@@ -26,7 +26,9 @@ function openSelectionWheel(mode){
 }
 function wheelVariant(entry){return (selectionWheel.variants.get(entry.id)||0)%entry.items.length;}
 function renderWheel(){
- const w=selectionWheel,n=w.entries.length,svg=$('wheelSegments');svg.replaceChildren();$('wheelItems').replaceChildren();
+ const w=selectionWheel,n=w.entries.length,svg=$('wheelSegments'),items=$('wheelItems');
+ svg.replaceChildren();items.replaceChildren();
+ items.classList.toggle('compact-radio-wheel',w.mode==='radio'&&n>13);
  const point=(r,a)=>[300+Math.sin(a)*r,300-Math.cos(a)*r];
  w.entries.forEach((entry,i)=>{
   const angle=i*2*Math.PI/n,half=Math.PI/n-0.012,points=[point(280,angle-half),point(280,angle+half),point(151,angle+half),point(151,angle-half)];
@@ -37,7 +39,7 @@ function renderWheel(){
   if(w.mode==='radio'){const mark=document.createElement('b');mark.className='station-mark';mark.textContent=entry.mark;button.append(mark);}else button.innerHTML=weaponIcon(entry.id);
   const label=document.createElement('span');label.textContent=entry.name;button.append(label);button.setAttribute('aria-label',entry.name);
   button.addEventListener('pointerenter',()=>{if(!locked){w.selected=i;updateWheelSelection();}});
-  button.addEventListener('click',()=>{w.selected=i;updateWheelSelection();});$('wheelItems').append(button);
+  button.addEventListener('click',()=>{w.selected=i;updateWheelSelection();});items.append(button);
  });updateWheelSelection();
 }
 function updateWheelSelection(){

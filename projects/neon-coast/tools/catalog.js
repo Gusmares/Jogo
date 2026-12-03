@@ -6,8 +6,9 @@ const root = path.resolve(__dirname, '..');
 function writeCatalog() {
   const man = require('./assets.json'), auto = fs.existsSync(path.join(__dirname, 'auto-catalog.json')) ? require('./auto-catalog.json') : { vehicles: [], skins: [], weapons: [] };
   const has = id => fs.existsSync(path.join(root, 'assets/models', id, 'model.json')), hasSkin = id => fs.existsSync(path.join(root, 'assets/models/skins', id, 'skin.json'));
-  const vehicles = man.vehicles.map(v => ({ id: v.id, weight: v.trafficWeight, name: v.name, kind: v.kind || 'car' }))
-    .concat(auto.vehicles.filter(v => has(v.id)).map(v => ({ id: v.id, weight: v.trafficWeight, name: v.name, kind: v.kind, service: v.service || undefined, unit: v.unit || undefined })));
+  const retired = new Set(require('../data/vehicle-retired.json'));
+  const vehicles = man.vehicles.filter(v => !retired.has(v.id)).map(v => ({ id: v.id, weight: v.trafficWeight, name: v.name, kind: v.kind || 'car' }))
+    .concat(auto.vehicles.filter(v => !retired.has(v.id) && has(v.id)).map(v => ({ id: v.id, weight: v.trafficWeight, name: v.name, kind: v.kind, service: v.service || undefined, unit: v.unit || undefined })));
   const weapons = man.weapons.map(({ dff, txd, ...w }) => w).concat(auto.weapons.filter(w => has(w.id)).map(({ dff, txd, ...w }) => w));
   const skins = auto.skins.filter(s => hasSkin(s.id)).map(s => ({ id: s.id, name: s.name, role: s.role, unit: s.unit || undefined }));
   const out = { vehicles, weapons, skins, disabled: man.disabled };

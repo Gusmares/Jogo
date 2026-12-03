@@ -104,7 +104,7 @@ function restWeaponPose(a, A, k) {
   weapons.mesh.quaternion.slerp(local, k);
 }
 /* mirando: botão direito, ou logo depois de atirar (a pose de mira se mantém por um instante) */
-function weaponAim() { return weapons.selected >= 0 && !player.car && !player.dead && !paused && !(typeof selectionWheel !== 'undefined' && selectionWheel.open) && !player.trans && (!!keys.MouseRight || weapons.trigger || weapons.aimT > 0); }
+function weaponAim() { return weapons.selected >= 0 && !player.car && !player.dead && !paused && !window.vehicleAccess?.active && !(typeof selectionWheel !== 'undefined' && selectionWheel.open) && !player.trans && (!!keys.MouseRight || weapons.trigger || weapons.aimT > 0); }
 function reloadWeapon() { const w = weapons.items[weapons.selected]; if (w && !weapons.reloading && w.ammo < w.capacity && !player.car) { weapons.reloading = w.reload; weapons.aimT = Math.max(weapons.aimT, w.reload); } }
 
 /* ---------- raio analítico ---------- */
@@ -172,7 +172,7 @@ function muzzlePos(out) {
 const _wmz = new THREE.Vector3(), _wd = new THREE.Vector3();
 function fireWeapon() {
   const w = weapons.items[weapons.selected];
-  if (!w || !started || paused || (typeof selectionWheel !== 'undefined' && selectionWheel.open) || player.dead || player.car || player.trans || player.stun > 0 || weapons.cooldown > 0 || weapons.reloading || weapons.swap > 0) return false;
+  if (!w || !started || paused || window.vehicleAccess?.active || (typeof selectionWheel !== 'undefined' && selectionWheel.open) || player.dead || player.car || player.trans || player.stun > 0 || weapons.cooldown > 0 || weapons.reloading || weapons.swap > 0) return false;
   const A = wAnim(w);
   if (A.melee) return meleeAttack(w, A);
   if (w.ammo <= 0) { reloadWeapon(); return false; }
@@ -260,7 +260,7 @@ function updateWeapons(dt) {
   }
 }
 addEventListener('contextmenu', e => e.preventDefault());
-addEventListener('mousedown', e => { if (paused || !started) return; if (e.button === 2) keys.MouseRight = true; if (e.button === 0 && locked) { weapons.trigger = true; weapons.fired = false; } });
+addEventListener('mousedown', e => { if (paused || !started || window.vehicleAccess?.active) return; if (e.button === 2) keys.MouseRight = true; if (e.button === 0 && locked) { weapons.trigger = true; weapons.fired = false; } });
 addEventListener('mouseup', e => { if (e.button === 2) keys.MouseRight = false; if (e.button === 0) { weapons.trigger = false; weapons.fired = false; } });
 addEventListener('blur', () => { weapons.trigger = false; keys.MouseRight = false; });
 document.addEventListener('pointerlockchange', () => { if (!locked) { weapons.trigger = false; keys.MouseRight = false; } });

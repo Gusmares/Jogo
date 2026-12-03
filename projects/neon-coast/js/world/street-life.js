@@ -97,7 +97,7 @@ const slR = (a, b) => a + (b - a) * slRnd();
 function slSidewalk(b, side, u, d) { return side === 0 ? [b.cx + u, b.cz - d] : side === 1 ? [b.cx + d, b.cz + u] : side === 2 ? [b.cx - u, b.cz + d] : [b.cx - d, b.cz - u]; }
 const slYawOut = side => [Math.PI, Math.PI / 2, 0, -Math.PI / 2][side];
 const SL_LITTER = { paper: [], cup: [], can: [], pet: [], butt: [], leaf: [] };
-{
+if (SceneRuntime.city) {
   const roadName = (C, axis, idx) => { const L = SL_STREETS[C] || SL_STREETS.sp; return L[(idx * 7 + (axis === 'x' ? 3 : 0)) % L.length]; };
   for (const b of CITY_BLOCKS) {
     const busy = b.type === 'T' || b.type === 'M' || b.type === 'C' || b.type === 'L', res = b.type === 'R', park = b.type === 'P' || b.type === 'Z';
@@ -149,6 +149,7 @@ const SL_LITTER = { paper: [], cup: [], can: [], pet: [], butt: [], leaf: [] };
 /* ---------- pombos ---------- */
 const PIG = { max: 72, birds: [], flocks: [], t: 0, ready: false };
 (function buildPigeons() {
+  if (!SceneRuntime.city) return;
   // corpo (com cabeça e rabo) e asa (uma malha, espelhada na esquerda)
   const m = new Mesher(), g = [0.52, 0.53, 0.58], dark = [0.3, 0.31, 0.36], neck = [0.36, 0.45, 0.42];
   m.dome(0, 0.06, 0, 0.09, 0.11, g, 8); m.dome(0, 0.06, 0, 0.09, -0.05, g.map(v => v * 0.9), 8);

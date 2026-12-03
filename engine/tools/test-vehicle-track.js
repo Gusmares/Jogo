@@ -50,6 +50,19 @@ test('estações e geometria', () => {
     last = h;
   }
 });
+test('ficha de fábrica e relações de marcha são usadas pelo solver', () => {
+  const c = newCar('aceleracao');
+  c.modelId = 'br_stretch';
+  const cfg = CarPhysics.configFor(c);
+  assert.equal(cfg.mode, 'neon');
+  assert.equal(cfg.mass, 1505);
+  assert.equal(cfg.power, 283000);
+  assert.equal(cfg.gearN, 8);
+  assert.equal(cfg.factory.ratios.length, cfg.gearN);
+  assert.equal(cfg.drive, 'rear');
+  c.handlingOverrides = { maxSpeed: 60 };
+  assert.equal(CarPhysics.configFor(c).vmax, 60);
+});
 test('aceleração e frenagem', () => {
   const r = run('frenagem', 24, (t, c) => c.z < Track.BRAKE_LINE ? { throttle: 1 } : { brake: c.speed > .6 ? 1 : 0, park: c.speed <= .6 });
   const s = r.recording.summary;
@@ -58,6 +71,39 @@ test('aceleração e frenagem', () => {
   assert(s.maxBrakeG > .3 && s.maxAccelG > .2 && s.maxLoad > 1000);
   assert(Math.max(...r.column('driveForce')) > 500 && Math.max(...r.column('brakeForce')) > 500 && Math.min(...r.column('DE.forceLong')) < -200);
   assert(Math.max(...r.column('gear')) > 1 && Math.max(...r.column('rpm')) > 2000);
+});
+test('curva de rua sem efeitos e freio de mão com derrapagem', () => {
+  const c = newCar('aceleracao');
+  c.modelId = 'vw_gol';
+  CarPhysics.retune(c);
+  c.physics.vz = 11;
+  let normal = 0, locked = 0;
+  for (let i = 0; i < 180; i++) {
+    CarPhysics.step(c, { throttle: 0.12, steer: 0.35 }, CarPhysics.STEP, () => flat);
+    normal = Math.max(normal, ...c.physics.wheels.map(w => w.skidEffect || 0));
+  }
+  for (let i = 0; i < 50; i++) {
+    CarPhysics.step(c, { steer: 0.55, handbrake: true }, CarPhysics.STEP, () => flat);
+    locked = Math.max(locked, ...c.physics.wheels.map(w => w.skidEffect || 0));
+  }
+  assert(normal < 0.12 && locked > 0.4, JSON.stringify({ normal, locked }));
+});
+test('esterço de teclado com acelerador em curva comum', () => {
+  for (const id of ['vw_gol', 'br_vincent', 'br_admiral', 'br_elegy', 'br_supergt', 'br_journey']) {
+    for (const kmh of [30, 45, 60]) {
+      const c = newCar('aceleracao');
+      c.modelId = id;
+      CarPhysics.retune(c);
+      c.physics.vz = kmh / 3.6;
+      let skid = 0;
+      for (let i = 0; i < 155; i++) {
+        CarPhysics.step(c, { throttle: 1, steer: 1 }, CarPhysics.STEP, () => flat);
+        skid = Math.max(skid, ...c.physics.wheels.map(w => w.skidEffect || 0));
+      }
+      assert(skid < .15, id + ' a ' + kmh + ' km/h: efeito ' + skid);
+      assert(c.h > .45, id + ' ainda responde ao volante');
+    }
+  }
 });
 test('curva: aceleração lateral e forças', () => {
   const center = { x: O.x + 100, z: 120 };

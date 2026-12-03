@@ -201,7 +201,7 @@ function createBench(env) {
   function load(args) {
     const file = readJson(path.join(root, 'data', 'vehicle-tests.json'));
     if (!file || !Array.isArray(file.scenarios)) fail('not_found', 'Sem cenários: falta data/vehicle-tests.json no projeto.');
-    const mode = args.mode || file.mode || 'gta4';
+    const mode = args.mode || file.mode || 'neon';
     if (!['gta4', 'neon'].includes(mode)) fail('invalid', '"mode" precisa ser gta4 ou neon.');
     let scenarios = file.scenarios;
     if (args.scenarios !== undefined) {
@@ -229,7 +229,7 @@ function createBench(env) {
       });
       return {
         bench: BENCH_VERSION, scenariosVersion: plan.version, mode: plan.mode, step: CP.STEP,
-        gta4Table: iv ? hash(fs.readFileSync(table)) : null, physics: hash(fs.readFileSync(physics, 'utf8').replace(/\r\n/g, '\n')),
+        gta4Table: plan.mode === 'gta4' && iv ? hash(fs.readFileSync(table)) : null, physics: hash(fs.readFileSync(physics, 'utf8').replace(/\r\n/g, '\n')),
         vehicle: { ...vehicle.info, config }, notes: vehicle.notes, results
       };
     } finally { CP.setMode(before); CP.setGTA4(ivBefore); }

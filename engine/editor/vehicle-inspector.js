@@ -9,7 +9,7 @@ const vsSame = (a, b) => vsStable(a) === vsStable(b);                  // a orde
 const vsIsWheel = key => /^\d+$/.test(key);
 const vsDegrees = euler => [euler.x, euler.y, euler.z].map(value => vsRound(THREE.MathUtils.radToDeg(value)));
 
-function openVehicleInspector(initialId) { openVehicleStudio(initialId); }
+function openVehicleInspector(initialId, fromLibrary) { openVehicleStudio(initialId, fromLibrary); }
 
 /* configuração de tração/esterço que o jogo calcula para o modelo */
 function vsAxesConfig(modelId, man, settings) {

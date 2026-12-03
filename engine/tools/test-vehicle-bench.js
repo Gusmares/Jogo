@@ -14,7 +14,7 @@ const files = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e => e
 const snapshot = () => files(root).sort().map(f => f + ':' + fs.readFileSync(f, 'base64').length + ':' + fs.statSync(f).mtimeMs);
 
 try {
-  for (const rel of ['js/entities/car-physics-core.js', 'js/entities/vehicle-defs.js', 'js/entities/vehicle-models.js', 'data/vehicle-tests.json']) {
+  for (const rel of ['js/entities/car-physics-core.js', 'js/entities/car-factory-specs.js', 'js/entities/vehicle-defs.js', 'js/entities/vehicle-models.js', 'data/vehicle-tests.json']) {
     fs.mkdirSync(path.dirname(at(rel)), { recursive: true });
     fs.copyFileSync(path.join(game, rel), at(rel));
   }
@@ -46,7 +46,7 @@ try {
 
   /* o que o resultado registra */
   assert.deepStrictEqual(first.results.map(r => r.id), ['aceleracao', 'frenagem', 'skidpad', 'lombadas', 'subida', 'terra', 'areia', 'lama']);
-  assert(first.bench === 1 && first.scenariosVersion === 1 && first.mode === 'gta4' && first.step === 1 / 120);
+  assert(first.bench === 1 && first.scenariosVersion === 1 && first.mode === 'neon' && first.step === 1 / 120);
   assert(first.vehicle.model && first.vehicle.config && first.physics && first.results.every(r => r.version && r.initial && r.conditions && !r.error), 'versões e estado inicial');
   assert(first.results.every(r => r.metrics.every(m => m.value === null || Number.isFinite(m.value))));
   assert(metric(first, 'aceleracao', 'top') > 80 && metric(first, 'frenagem', 'distance') > 20 && metric(first, 'skidpad', 'g70') > .3);

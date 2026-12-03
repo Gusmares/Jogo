@@ -82,6 +82,7 @@ const X0=-900,Z0=-760,CS=6,NX=667,NZ=286,W1=NX+1,X1=X0+NX*CS,Z1=Z0+NZ*CS;
    planta das cidades (tipo de cada quarteirão), marcos, objetos colocados, geradores de carro e o ponto de partida.
    Lido de forma síncrona porque a cidade é montada enquanto os scripts carregam. Sem o arquivo, vale o mapa do código. */
 const MAPDATA=(()=>{
+  if(typeof SceneRuntime!=='undefined'&&!SceneRuntime.city)return{};
   const q=typeof location!=='undefined'?new URLSearchParams(location.search):null,file=(q&&q.get('map'))||'maps/world.json';
   if(!/^maps\/[\w\-\/]+\.json$/.test(file))return{};
   try{const x=new XMLHttpRequest();x.open('GET',file+'?t='+Date.now(),false);x.send();if(x.status===200){const d=JSON.parse(x.responseText);d.__file=file;return d;}}

@@ -113,7 +113,16 @@ function composeLod(type, flatLamps, bakeWheels, avg, srcKey, keepBig) {
       n.set(na[i * 3] * f, na[i * 3 + 1], na[i * 3 + 2] * f).applyEuler(rotation);
       P[o] = v.x + e.w.pos[0]; P[o + 1] = v.y + e.w.pos[1]; P[o + 2] = v.z + e.w.pos[2]; N[o] = n.x; N[o + 1] = n.y; N[o + 2] = n.z;
     }
-    const wi = e.wg.index.array; for (const g of e.wg.groups) { const t = new Uint32Array(g.count); for (let k = 0; k < g.count; k++) t[k] = wi[g.start + k] + e.base; rest.push({ mi: g.materialIndex, t }); }
+    U.set(e.wg.attributes.uv.array, e.base * 2);
+    const wi = e.wg.index.array;
+    for (const g of e.wg.groups) {
+      const mi = g.materialIndex, t = new Uint32Array(g.count);
+      for (let k = 0; k < g.count; k++) t[k] = wi[g.start + k] + e.base;
+      if (man.materials[mi].alpha) {
+        if (!keep.has(mi)) keep.set(mi, []);
+        keep.get(mi).push(t);
+      } else rest.push({ mi, t });
+    }
   }
   let total = 0; rest.forEach(r => total += r.t.length); keep.forEach(l => l.forEach(t => total += t.length));
   const nidx = new Uint32Array(total); let o = 0; const groups = [];

@@ -108,3 +108,9 @@ Edição de topologia, geração automática de peças a partir de faces soldada
 - Medir quadro de referência com carros intactos e com dano perto e longe, na mesma cena. Preservar o caminho dos modelos antigos e medir física, geometria e objetos descartados antes de liberar o recurso para o tráfego inteiro.
 
 Referências de formato e autoria: [especificação glTF 2.0](https://registry.khronos.org/glTF/specs/2.0/glTF-2.0.html) e [separação por material e por partes soltas no Blender](https://docs.blender.org/manual/en/5.2/modeling/meshes/editing/mesh/separate.html).
+## Classificação da biblioteca
+
+O catálogo separa a carroceria (`vehicleType`) da função (`serviceRole`). Por exemplo, uma Hilux da ROTA é uma picape policial e o veículo dos bombeiros é um caminhão. Os filtros podem ser combinados. O cadastro permite ajustar os dois campos por veículo. As classificações descrevem o catálogo e servem como base para futuros presets.
+
+No Studio, **Voltar à biblioteca** restaura a lista com a seleção e os filtros anteriores quando a navegação começou na biblioteca.
+

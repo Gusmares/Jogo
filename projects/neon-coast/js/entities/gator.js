@@ -175,7 +175,7 @@ function updateGator(g,dt){
   }
 }
 /* nascem: parte na água, parte tomando sol */
-{
+if (SceneRuntime.city) {
   const wpts=pick(40,90000,SWBOX,(x,z,h)=>gridAt(SWG,x,z)>0.7&&h<WL-0.1&&h>-2.6&&Math.abs(x)>14);
   wpts.slice(0,12).forEach(p=>gators.push(new Gator(p[0],p[1],'lurk')));
   for(const p of wpts.slice(12,40)){

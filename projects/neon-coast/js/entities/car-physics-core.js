@@ -11,8 +11,13 @@
    • Direção: esterço máximo cai com a velocidade só até o ponto de aderência máxima do pneu dianteiro (vira tudo o que o pneu deixa).
    • Assistências por carro: estabilidade (corta o giro excessivo e contra-esterça sozinho), controle de tração (tração traseira forte
      com pouco controle sai de traseira no acelerador), manobra em baixa velocidade (vira certinho no estacionamento).
+   CAPOTAMENTO: ângulo grande ou giro alto liga o "regime livre" (ROLL, mais abaixo): corpo rígido com contatos de carroceria, sem trava de ângulo.
+   Abaixo disso o código é o de sempre. Eventos de impacto em p.hits, estado em p.upDot/p.state/p.flags, impulso externo em kick().
    MOTO: modelo de bicicleta com inclinação (inalterado). */
 (function (scope) {
+  const FACTORY = typeof module === 'object' && module.exports ? require('./car-factory-specs.js') : CAR_FACTORY_SPECS;
+  const factorySpec = c => Object.hasOwn(FACTORY, c.modelId) ? FACTORY[c.modelId] :
+    Object.hasOwn(FACTORY, c.assetId) ? FACTORY[c.assetId] : null;
   'use strict';
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), G = 9.81, lerp = (a, b, t) => a + (b - a) * t;
   const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -38,8 +43,6 @@
     hilux_rota: { type: 'suv', mass: 2000, accel: 23, vmax: 180, service: 'policia' },
     trailblazer_pc: { type: 'suv', mass: 2050, accel: 23, vmax: 185, service: 'policia' },
     trailblazer_rota: { type: 'suv', mass: 2050, accel: 24, vmax: 190, service: 'policia' },
-    ambulancia: { type: 'van', accel: 15, vmax: 150, service: 'samu' },
-    bombeiros: { type: 'truck', accel: 10, vmax: 125, service: 'bombeiros' },
     bus_belem: { type: 'bus' }, bus_sinoscap: { type: 'bus' }, bus_sao_jose: { type: 'bus' },
     honda_biz: { cat: 'scooter', bikeType: 'scooter' }, moto_rocam: { cat: 'bike', bikeType: 'police' }
   };
@@ -123,7 +126,7 @@
      equivalente do GTA IV o "jeito": curva do pneu (pico em 12-20° de deriva e quanto segura deslizando), mola de tração
      (o pneu deforma antes de escorregar), suspensão mole e pouco amortecida (rolagem e mergulho grandes), divisão de freio,
      força do freio de mão, multiplicadores de dano — e sem as assistências de estabilidade do modo NEON. */
-  let IV = null, MODE = 'gta4';
+  let IV = null, MODE = 'neon';
   const IV_CLASS = {                                     // classe -> carros de referência do GTA IV (o primeiro que existir na tabela)
     super: ['infernus', 'turismo', 'supergt', 'coquette'], sport: ['banshee', 'comet', 'feltzer', 'sultanrs'], sport4: ['sultan', 'sultanrs', 'comet'],
     muscle: ['dukes', 'sabregt', 'vigero', 'stallion'], compactF: ['blista', 'dilett', 'chavos'], compactR: ['futo', 'blista'],
@@ -312,21 +315,52 @@
   }
   /* troca o modo de um carro que já existe (mantém posição e velocidade) */
   function reconfig(c) { const p = c.physics; if (!p || p.bike) return; const fresh = configFor(c); p.cfg = fresh; const n = p.wheels.filter(w => w.front).length || 1, r = Math.max(1, p.wheels.length - n), bF = fresh.susBias ? 2 * fresh.susBias : 1, bR = fresh.susBias ? 2 * (1 - fresh.susBias) : 1;
-    fresh.spring = [fresh.mass * G * fresh.fb / (n * fresh.sag) * bF, fresh.mass * G * (1 - fresh.fb) / (r * fresh.sag) * bR]; }
+    fresh.spring = [fresh.mass * G * fresh.fb / (n * fresh.sag) * bF, fresh.mass * G * (1 - fresh.fb) / (r * fresh.sag) * bR];
+    if (p.body) p.body = bodyShape(fresh, p.track, p.wheelbase, (p.a - p.b) / 2); }      // carroceria acompanha a altura do centro de massa do modo
   function configFor(c, options) {
     const pc = c.physicsCfg || {}, id = c.assetId || c.modelId || '', man = MODEL[id];      // variante herda o perfil do modelo
+    const factory = factorySpec(c);
     const bikeCat = (man && man.cat) || (pc.cat === 'bike' || pc.cat === 'scooter' ? pc.cat : null) || (c.kind === 'bike' ? 'bike' : null);
-    if (bikeCat) return Object.assign(deriveBike(id, pc, man), options || {});   // moto: perfil pelo tipo + handling
+    if (bikeCat) {
+      const cfg = deriveBike(id, pc, man);
+      if (factory) {
+        cfg.factory = factory;
+        cfg.mass = factory.mass ? factory.mass + 75 : factory.dryMass + 79; // inclui piloto e, para massa seca, fluidos
+        cfg.hp = factory.power / 745.7;
+        cfg.torque = factory.torque;
+        cfg.gears = factory.ratios;
+        cfg.final = factory.finalDrive;
+        if (factory.powerRpm) cfg.redline = Math.max(cfg.redline, Math.ceil(factory.powerRpm / .94));
+      }
+      return Object.assign(cfg, options || {});
+    }
     const d = c.dims || {}, type = (man && man.type) || (pc.sa ? null : (pc.cat && TYPES[pc.cat] && pc.cat !== 'compact' ? pc.cat : guessType(c, d)));
     const H = Object.assign({}, TYPES[type] || TYPES.sedan, pc.sa || {}, man || {});
     const driveCode = { front: 'F', rear: 'R', all: '4' };
     const axes = c.drivetrain;
+    if (factory?.mass) H.mass = factory.mass;
+    if (factory?.drive) H.drive = driveCode[factory.drive];
     if (axes && Object.prototype.hasOwnProperty.call(driveCode, axes.drive)) H.drive = driveCode[axes.drive];
     if (!pc.sa && !man && pc.mass && type !== 'bus' && type !== 'truck') H.mass = Math.max(pc.mass, TYPES[type].mass * 0.8);
     const cfg = Object.assign(deriveCar(H, { height: d.height || (c.len > 9 ? 3 : 1.5), service: (man && man.service) || pc.service || c.service, type }), options || {});
     cfg.category = type || 'sa'; cfg.cat = cfg.category;
     if (MODE === 'gta4') { const svc = (man && man.service) || pc.service || c.service; applyIV(cfg, { type, len: c.len, height: d.height, police: svc === 'policia' || svc === 'pf' || svc === 'caveirao' || svc === 'choque' }); }
     cfg.mode = MODE;
+    if (factory) {
+      cfg.factory = factory;
+      cfg.power = factory.power;
+      cfg.gearN = factory.gears || cfg.gearN;
+      cfg.redline = factory.redline || cfg.redline;
+      cfg.fb = factory.frontWeight || cfg.fb;
+      cfg.wheelRadius = d.wheelRadius || c.wr || .33;
+      if (factory.maxKmh) {
+        cfg.vmax = factory.maxKmh / 3.6;
+        // O arrasto do mod é estimado. Limite-o quando impedir a máxima publicada.
+        const rollingPower = cfg.crr * cfg.mass * G * cfg.vmax;
+        cfg.cdA = Math.min(cfg.cdA, Math.max(.2, (cfg.power * .70 - rollingPower) / (.6 * cfg.vmax ** 3)));
+      }
+      if (factory.launchForce) cfg.fmax = factory.launchForce;
+    }
     cfg.steerAxles = axes?.steer === 'rear' || axes?.steer === 'all' ? axes.steer : 'front';
     applyParts(cfg, c.partModifiers);                                   // peças instaladas
     applyOverrides(cfg, c.handlingOverrides);                           // definição do veículo: por último
@@ -359,7 +393,34 @@
     const bF = cfg.susBias ? 2 * cfg.susBias : 1, bR = cfg.susBias ? 2 * (1 - cfg.susBias) : 1;
     cfg.spring = [m * G * cfg.fb / (Math.max(1, front.length) * cfg.sag) * bF, m * G * (1 - cfg.fb) / (Math.max(1, rear.length) * cfg.sag) * bR];   // [dianteira, traseira] por roda
     return { centerZ, wheelbase: wb, track, a: fz - centerZ, b: centerZ - rz,
-      ix: m * (wb * wb + 1) / 12, iz: m * (track * track + 1) / 12, iy: bike ? m * (wb * wb + track * track) / 12 : cfg.iy };
+      ix: m * (wb * wb + 1) / 12, iz: m * (track * track + 1) / 12, iy: bike ? m * (wb * wb + track * track) / 12 : cfg.iy,
+      body: bike ? null : bodyShape(cfg, track, wb, (fz + rz) / 2 - centerZ) };
+  }
+
+  /* ---------- CAPOTAMENTO / IMPACTO DE CARROCERIA (regime livre) ----------
+     Baseado no "vehicle rollover lab": corpo rígido com contatos de carroceria (teto, quinas, laterais, assoalho), impulso normal
+     com restituição só acima de um limiar, atrito de Coulomb, sem ajuste de ângulo nem endireitar sozinho.
+     Só roda no REGIME LIVRE (ângulo de rolagem/arfagem grande ou giro alto, com trava); abaixo disso o carro usa o código normal
+     inalterado (baseline idêntico). Rodas continuam pela suspensão (sem contato fantasma quando o carro está de cabeça para baixo). */
+  const ROLL = {
+    free: 0.85, pitchFree: 0.9, spinFree: 2.5,       // entra no regime livre: |roll| > free, |pitch| > pitchFree ou giro > spinFree (rad/s)
+    maxSpin: 12, pitchMax: 1.45,                     // limites do regime livre (arfagem em Euler: evita gimbal)
+    restitution: 0.16, hardImpact: 1.3,              // restituição só com velocidade normal acima de hardImpact (m/s)
+    mu: 0.55, muSoft: 0.35, damp: 0.04,              // atrito de carroceria (asfalto / terra), amortecimento angular livre (1/s)
+    slop: 0.002, iter: 24, lift: 0.001,               // tolerância de contato (m), iterações do solver, folga da correção de penetração (m)
+    restSpeed: 0.25, restSpin: 0.25, restTime: 0.6,  // repouso: m/s, rad/s e tempo (s) para congelar
+    hitJ: 0.35                                       // impacto conta quando impulso normal > hitJ·massa (N·s)
+  };
+  /* pontos de contato da carroceria (relativos ao centro de massa; x direita, y cima, z frente), em 2 estações (frente/trás) */
+  function bodyShape(cfg, track, wb, zc) {
+    const cg = cfg.cg, halfW = track / 2 + 0.12, top = cg * 1.9 + 0.45, zs = (wb + 1) * 0.45;
+    const prof = [[0.44, 1, 'roof'], [0.59, 0.73, 'roof'], [0.93, 0.61, 'side'], [1, 0.27, 'side'], [0.8, 0, 'body']];   // [fração da meia-largura, altura relativa ao teto, tipo]
+    const pts = [];
+    for (const sz of [1, -1]) for (const sx of [1, -1]) for (const [fx, fy, kind] of prof) {
+      const yg = fy ? fy * top : 0.16;                                   // altura sobre o chão (assoalho com vão de 16 cm)
+      pts.push({ l: { x: sx * fx * halfW, y: yg - cg, z: zc + sz * zs }, kind, region: (sz > 0 ? 'front' : 'rear') + (sx > 0 ? 'Right' : 'Left') });
+    }
+    return { pts, halfW, top };
   }
   function create(c, wheels, options, sample) {
     const cfg = configFor(c, options), bike = !!cfg.bike, geometry = derive(cfg, wheels, bike);
@@ -369,7 +430,8 @@
       wheels: wheels.map(w => ({ ...w, contact: false, compression: 0, offset: 0, spin: 0, load: 0, slipSpin: 0 })),
       y: sample(c.x, c.z).height + cfg.cg, vy: 0, vx: Math.sin(c.h) * c.speed, vz: Math.cos(c.h) * c.speed,
       pitch: 0, roll: 0, pitchV: 0, rollV: 0, yawV: 0, grounded: 0, gear: 1, rpm: cfg.idle || 800, surface: 'asfalto', slip: 0, impact: 0, beta: 0,
-      lastX: c.x, lastZ: c.z, lastSpeed: c.speed, airTime: 0, shiftT: 0, cutT: 0, accel: 0, throttle: 0, lean: 0, hbT: 0, wheelspin: 0
+      lastX: c.x, lastZ: c.z, lastSpeed: c.speed, airTime: 0, shiftT: 0, cutT: 0, accel: 0, throttle: 0, lean: 0, hbT: 0, wheelspin: 0,
+      rolling: false, flipRest: false, flipT: 0, hitActive: false, hitEv: null, hits: [], upDot: 1, state: 'grounded', scrape: 0, bodyContact: false
     };
     const ground = wheels.map(w => { const r = rotate({ x: w.x, y: 0, z: w.z - centerZ }, c.h, 0, 0); return { ...w, g: sample(c.x + r.x, c.z + r.z).height }; });
     p.pitch = -Math.atan2(mean(ground.filter(w => w.front), 'g') - mean(ground.filter(w => !w.front), 'g'), wb);
@@ -385,7 +447,9 @@
     const thr = clamp(input.throttle || 0, -1, 1), v = Math.abs(forward), N = k.gearN;
     if (thr < 0 && forward < 1.0) p.gear = -1; else if (p.gear < 0 && (thr > 0 || (thr === 0 && v < 0.5))) p.gear = 1;
     p.shiftT = Math.max(0, p.shiftT - dt); p.cutT = Math.max(0, p.cutT - dt);
-    const vTop = i => k.vmax * 1.04 * Math.pow(i / N, 0.78);                     // velocidade no corte de cada marcha
+    const factory = k.factory, ratios = factory?.ratios?.length === N ? factory.ratios : null;
+    const vTop = i => ratios ? (k.redline / 60) * 2 * Math.PI * k.wheelRadius / (ratios[i - 1] * factory.finalDrive)
+      : k.vmax * 1.04 * Math.pow(i / N, 0.78);
     if (p.gear > 0 && p.shiftT <= 0) {
       const up = Math.abs(thr) > 0.5 ? 0.97 : 0.72;
       if (p.gear < N && v > vTop(p.gear) * up) { p.gear++; p.shiftT = 0.3; p.cutT = 0.12; }
@@ -395,8 +459,10 @@
     p.rpm += (Math.min(rpmT, k.redline * 1.02) - p.rpm) * (1 - Math.exp(-dt * 12));
     let F = 0;
     if (thr > 0 && p.gear > 0) {
-      F = thr * Math.min(k.fmax, k.power / Math.max(v, 0.5));
-      if (v > k.vmax) F *= Math.max(0, 1 - (v - k.vmax) / 2);
+      const wheelPower = k.power * (factory ? .9 : 1);
+      const gearForce = ratios ? factory.torque * ratios[p.gear - 1] * factory.finalDrive * .9 / k.wheelRadius : Infinity;
+      F = thr * Math.min(k.fmax, gearForce, wheelPower / Math.max(v, 0.5));
+      if (v > k.vmax) F *= Math.max(0, 1 - (v - k.vmax) / (factory?.maxKmh ? .35 : 2));
       if (input.maxSpeed && v > input.maxSpeed) F *= Math.max(0, 1 - (v - input.maxSpeed) / 2);
       if (p.cutT > 0) F *= 0.25;
     } else if (thr < 0 && p.gear < 0) {
@@ -429,6 +495,7 @@
     let F = 0;
     if (active && !(p.cutT > 0)) {
       F = sgn * Math.abs(thr) * k.torque * Tn * ratio * k.eff / wheelR;
+      if (k.factory) F = Math.min(F, Math.abs(thr) * k.factory.power * k.eff / Math.max(v, 0.5));
       const maxV = Math.min(input.maxSpeed || 99, k.vmax || 99);
       if (v > maxV) F *= Math.max(0, 1 - (v - maxV) / 2.5);
     }
@@ -459,8 +526,106 @@
     c.y = p.y - cfg.cg; p.lastX = c.x; p.lastZ = c.z;
     return changed.some(d => d.apply !== 'hot') ? 'rebuild' : 'hot';
   }
+  /* álgebra 3D mínima (vetores [x,y,z]) para o solver de contatos */
+  const dot3 = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const cross3 = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  /* referencial do corpo rígido: I⁻¹ no mundo, velocidade angular no mundo a partir das taxas de Euler (yawV, pitchV, rollV) e o caminho de volta */
+  function rigidFrame(c, p) {
+    const ch = Math.cos(c.h), sh = Math.sin(c.h), cp = Math.cos(p.pitch), sp = Math.sin(p.pitch);
+    const ex = rotate({ x: 1, y: 0, z: 0 }, c.h, p.pitch, p.roll), ey = rotate({ x: 0, y: 1, z: 0 }, c.h, p.pitch, p.roll), ez = rotate({ x: 0, y: 0, z: 1 }, c.h, p.pitch, p.roll);
+    const ea = [0, 1, 0], eb = [ch, 0, -sh], ec = [sh * cp, -sp, ch * cp], D = dot3(ea, cross3(eb, ec));          // D = -cos(pitch): arfagem limitada a ±pitchMax mantém longe da singularidade
+    const det = (u, v, t) => dot3(u, cross3(v, t));
+    return {
+      iw: u => { const a = (u[0] * ex.x + u[1] * ex.y + u[2] * ex.z) / p.ix, b = (u[0] * ey.x + u[1] * ey.y + u[2] * ey.z) / p.iy, d = (u[0] * ez.x + u[1] * ez.y + u[2] * ez.z) / p.iz;
+        return [ex.x * a + ey.x * b + ez.x * d, ex.y * a + ey.y * b + ez.y * d, ex.z * a + ey.z * b + ez.z * d]; },
+      omega: () => [p.yawV * ea[0] + p.pitchV * eb[0] + p.rollV * ec[0], p.yawV * ea[1] + p.pitchV * eb[1] + p.rollV * ec[1], p.yawV * ea[2] + p.pitchV * eb[2] + p.rollV * ec[2]],
+      setRates: w => { p.yawV = det(w, eb, ec) / D; p.pitchV = det(ea, w, ec) / D; p.rollV = det(ea, eb, w) / D; }
+    };
+  }
+  /* impulso J (N·s, mundo) aplicado num ponto a r (m, mundo, relativo ao centro de massa): mexe em velocidade linear e nas três taxas de giro.
+     Para batidas/tropeços de carroceria vindos de fora do solver (meio-fio, outro carro). Carro dormindo (capotado em repouso) acorda. */
+  function kick(c, jx, jy, jz, rx, ry, rz) {
+    const p = c.physics, F = rigidFrame(c, p), m = p.cfg.mass, w = F.omega(), iv = F.iw(cross3([rx, ry, rz], [jx, jy, jz]));
+    p.vx += jx / m; p.vy += jy / m; p.vz += jz / m; F.setRates([w[0] + iv[0], w[1] + iv[1], w[2] + iv[2]]);
+    p.flipRest = false; p.flipT = 0; syncSpeed(c);
+  }
+  /* Contatos de carroceria contra o terreno (só no regime livre). Chamado depois da integração, com a pose já atualizada:
+     resolve impulsos normais (restituição só com velocidade normal alta) e atrito de Coulomb em 3D com o tensor de inércia
+     do carro (ix, iy, iz), converte de volta para as taxas de Euler (yawV, pitchV, rollV) e corrige a penetração subindo p.y.
+     Impulsos acumulados são limitados em >= 0 (só empurra), então o solver não injeta energia. Devolve true se algum ponto tocou. */
+  function bodyContacts(c, p, k, sample) {
+    const m = k.mass, F = rigidFrame(c, p), iw = F.iw, w = F.omega(), v = [p.vx, p.vy, p.vz], act = [];
+    for (const pt of p.body.pts) {
+      const rr = rotate(pt.l, c.h, p.pitch, p.roll), r = [rr.x, rr.y, rr.z], qx = c.x + rr.x, qy = p.y + rr.y, qz = c.z + rr.z, g = sample(qx, qz), depth = g.height - qy;
+      if (depth < -ROLL.slop) continue;
+      const gx = g.gx || 0, gz = g.gz || 0, inv = 1 / Math.sqrt(1 + gx * gx + gz * gz), nn = [-gx * inv, inv, -gz * inv], rn = cross3(r, nn);
+      const grip = g.grip === undefined ? 1 : g.grip, mu = lerp(ROLL.muSoft, ROLL.mu, clamp((grip - 0.5) / 0.5, 0, 1));
+      act.push({ pt, r, n: nn, rn, depth, mu, kn: 1 / m + dot3(cross3(iw(rn), r), nn), accN: 0, acc: [0, 0, 0], target: null, vn0: 0, vt0: 0, x: qx, y: qy, z: qz });
+    }
+    if (!act.length) return false;
+    for (const e of act) {                                                                                          // velocidade pré-impacto de TODOS os pontos antes de resolver (senão o 1º impulso contamina o alvo do 2º)
+      const wr = cross3(w, e.r), vp = [v[0] + wr[0], v[1] + wr[1], v[2] + wr[2]], vn = dot3(vp, e.n);
+      e.vn0 = vn; e.target = vn < -ROLL.hardImpact ? -ROLL.restitution * vn : 0; e.vt0 = Math.hypot(vp[0] - e.n[0] * vn, vp[1] - e.n[1] * vn, vp[2] - e.n[2] * vn);
+    }
+    for (let it = 0; it < ROLL.iter; it++) for (let q = 0; q < act.length; q++) {                       // varre ida e volta (Gauss-Seidel simétrico: sem viés de ordem entre os cantos)
+      const e = act[it & 1 ? act.length - 1 - q : q];
+      const r = e.r, n = e.n, wr = cross3(w, r);
+      let vp = [v[0] + wr[0], v[1] + wr[1], v[2] + wr[2]], vn = dot3(vp, n);
+      const jn = Math.max(e.accN + (e.target - vn) / e.kn, 0) - e.accN;
+      if (jn) {
+        e.accN += jn; const iv = iw(e.rn);
+        v[0] += n[0] * jn / m; v[1] += n[1] * jn / m; v[2] += n[2] * jn / m; w[0] += iv[0] * jn; w[1] += iv[1] * jn; w[2] += iv[2] * jn;
+        const wr2 = cross3(w, r); vp = [v[0] + wr2[0], v[1] + wr2[1], v[2] + wr2[2]]; vn = dot3(vp, n);
+      }
+      // atrito de Coulomb: impulso tangencial acumulado dentro do cone mu·N
+      const vt = [vp[0] - n[0] * vn, vp[1] - n[1] * vn, vp[2] - n[2] * vn], s = Math.hypot(vt[0], vt[1], vt[2]);
+      if (s < 1e-9 || e.accN <= 0) continue;
+      const t = [vt[0] / s, vt[1] / s, vt[2] / s], kt = 1 / m + dot3(cross3(iw(cross3(r, t)), r), t), jt = -s / kt;
+      let nx = e.acc[0] + t[0] * jt, ny = e.acc[1] + t[1] * jt, nz = e.acc[2] + t[2] * jt;
+      const lim = e.mu * e.accN, mag = Math.hypot(nx, ny, nz);
+      if (mag > lim) { const f = lim / mag; nx *= f; ny *= f; nz *= f; }
+      const d = [nx - e.acc[0], ny - e.acc[1], nz - e.acc[2]], iv = iw(cross3(r, d));
+      e.acc = [nx, ny, nz];
+      v[0] += d[0] / m; v[1] += d[1] / m; v[2] += d[2] / m; w[0] += iv[0]; w[1] += iv[1]; w[2] += iv[2];
+    }
+    p.vx = v[0]; p.vy = v[1]; p.vz = v[2];
+    F.setRates(w);
+    let deep = 0, jMax = 0, best = null, slide = 0, touch = false;
+    for (const e of act) {
+      deep = Math.max(deep, e.depth);
+      if (e.accN > 0) { touch = true; if (e.accN > jMax) { jMax = e.accN; best = e; } if (e.vn0 > -1) slide = Math.max(slide, e.vt0); }
+    }
+    if (deep > ROLL.lift) p.y += Math.min(deep - ROLL.lift, 0.4);
+    p.scrape = slide > 2 ? slide : 0;
+    if (jMax > ROLL.hitJ * m) {                                                                                     // impacto de verdade: um evento por quique (histerese até soltar o contato)
+      const dv = jMax / m;
+      if (!p.hitActive) {
+        p.hitActive = true;
+        if (p.hits.length >= 16) p.hits.shift();
+        p.hitEv = { kind: best.pt.kind, region: best.pt.region, j: jMax, dv, vn: best.vn0, x: best.x, y: best.y, z: best.z, scrape: false };
+        p.hits.push(p.hitEv); p.impact = Math.max(p.impact, dv);
+      } else if (p.hitEv && dv > p.hitEv.dv && p.hits.indexOf(p.hitEv) >= 0) {                                   // o pico pode vir 1-2 passos depois (outro canto)
+        Object.assign(p.hitEv, { kind: best.pt.kind, region: best.pt.region, j: jMax, dv, vn: best.vn0, x: best.x, y: best.y, z: best.z }); p.impact = Math.max(p.impact, dv);
+      }
+    }
+    if (!touch) p.hitActive = false;
+    return touch;
+  }
+
   function stepCar(c, input, dt, sample) {
     const p = c.physics, k = p.cfg, m = k.mass, n = p.wheels.length, dmg = c.dmg;
+    /* capotamento: regime livre (entra com ângulo grande ou giro alto, sai só assentado sobre as rodas) */
+    const rollOn = !!p.body && k.rollover !== false, upY = Math.cos(p.pitch) * Math.cos(p.roll);
+    if (rollOn && p.flipRest) {                                                         // capotado e parado: congela; qualquer empurrão acorda
+      if (Math.hypot(p.vx, p.vy, p.vz) < 2 * ROLL.restSpeed && Math.hypot(p.yawV, p.pitchV, p.rollV) < 2 * ROLL.restSpin) {
+        p.vx = p.vy = p.vz = p.yawV = p.pitchV = p.rollV = 0; p.accel = 0; p.scrape = 0; p.hitActive = false;
+        syncSpeed(c); c.y = p.y - k.cg; p.lastX = c.x; p.lastZ = c.z; return;
+      }
+      p.flipRest = false; p.flipT = 0;
+    }
+    const rollFree = k.rollFree || ROLL.free, pitchFree = k.pitchFree || ROLL.pitchFree;
+    const free = rollOn && (p.rolling || Math.abs(p.roll) > rollFree || Math.abs(p.pitch) > pitchFree || Math.abs(p.rollV) > ROLL.spinFree || Math.abs(p.pitchV) > ROLL.spinFree);
+    const tireK = free ? smooth(0.1, 0.5, upY) : 1;                                     // de cabeça para baixo/de lado, pneu não segura nada
     const sh = Math.sin(c.h), ch = Math.cos(c.h), forward = p.vx * sh + p.vz * ch, side = p.vx * ch - p.vz * sh, v = Math.abs(forward), speed = Math.hypot(p.vx, p.vz);
     const hand = !!input.handbrake; p.hbT = hand ? 0.7 : Math.max(0, p.hbT - dt);
     const beta = speed > 2 ? Math.atan2(side, Math.max(Math.abs(forward), 2)) * Math.sign(forward || 1) : 0; p.beta = beta;
@@ -468,14 +633,23 @@
 
     /* direção: esterço máximo = o que leva o pneu dianteiro ao pico de aderência nesta velocidade (vira tudo o que dá, sem arrastar) */
     const aMax = Math.min(k.muF, k.muR) * G * 0.95, L = p.wheelbase;
-    let steerMax = Math.min(k.steerLock, L * aMax / Math.max(v * v, 1) + k.peak * 1.35);
+    const roadSpeed = smooth(3.5, 11, v);
+    const slipAllowance = p.hbT > 0 ? 1.35 : lerp(1.35, .36, roadSpeed);
+    const cornerBudget = p.hbT > 0 ? 1 : lerp(1, .79, roadSpeed);
+    let steerMax = Math.min(k.steerLock, L * aMax * cornerBudget / Math.max(v * v, 1) + k.peak * slipAllowance);
     if (dmg) steerMax *= 1 - 0.3 * dmg.total;
     const pull = dmg ? clamp((dmg.right - dmg.left) * 0.05, -0.06, 0.06) * smooth(2, 10, v) : 0;
     // contra-esterço automático (estabilidade): as rodas apontam para onde o carro está indo quando ele escorrega
     const counter = p.hbT > 0 ? 0 : clamp(beta * k.stab * 0.85 * (k.counter === undefined ? 1 : k.counter * 3), -0.35, 0.35) * smooth(3, 8, v) * (forward >= 0 ? 1 : 0);
     const target = clamp((input.steer || 0) * steerMax + counter + pull, -k.steerLock, k.steerLock);
-    const rate = (Math.abs(target) > Math.abs(c.steer) && Math.sign(target) === Math.sign(c.steer || target) ? k.steerRate : k.steerRate * 1.7) * (1 - 0.35 * smooth(10, 40, v));
+    const addingSteer = Math.abs(target) > Math.abs(c.steer) && Math.sign(target) === Math.sign(c.steer || target);
+    const rate = k.steerRate * (addingSteer ? (p.hbT > 0 ? 1 : lerp(1, .48, roadSpeed)) : 1.7) * (1 - 0.35 * smooth(10, 40, v));
     c.steer += clamp(target - c.steer, -rate * dt, rate * dt);
+    // Conforme o pneu pede força para virar, reserve parte da aderência
+    // antes de mandar torque às rodas. Em reta, preserve o arranque calibrado.
+    const lateralDemand = v * v * Math.abs(Math.tan(c.steer)) / (L * Math.max(1, aMax));
+    const turnDemand = Math.max(lateralDemand, .76 * Math.abs(input.steer || 0));
+    const driveReserve = p.hbT > 0 ? 1 : 1 - .5 * smooth(3, 9, v) * smooth(.2, .85, turnDemand);
 
     const drivenSet = w => drivenWheel(k, w.front);
     const frontN = p.wheels.filter(w => w.front).length || 1, rearN = Math.max(1, n - frontN);
@@ -492,12 +666,13 @@
       const wr = w.lost ? 0.14 : w.r, length = mount.y - ground.height - wr, compression = k.travel + k.sag - length;
       const rate2 = w.lastLength === undefined ? 0 : (length - w.lastLength) / dt; w.lastLength = length;
       const kSpring = k.spring[w.front ? 0 : 1], mCorner = m * (w.front ? k.fb / frontN : (1 - k.fb) / rearN), damper = 2 * Math.sqrt(kSpring * mCorner) * (k.zetaC ? (rate2 < 0 ? k.zetaC : k.zetaR) : k.zeta);
-      w.contact = compression > 0 && length > -1.2; w.load = 0; w.mCorner = mCorner;
+      w.contact = compression > 0 && length > -1.2 && !(free && upY < 0.1); w.load = 0;   // invertido: sem contato fantasma
+      w.mCorner = mCorner;
       w.compression = clamp(compression / (2 * k.travel + k.sag), 0, 1);
       w.offset = w.contact ? clamp(compression - k.sag, -k.sag, k.travel) : -k.sag;
       if (!w.contact) continue;
       contacts++; p.surface = ground.name || 'terra';
-      const load = clamp(kSpring * compression - damper * clamp(rate2, -8, 8), 0, m * G * 1.5);
+      const load = tireK < 1 ? clamp(kSpring * compression - damper * clamp(rate2, -8, 8), 0, m * G * 1.5) * tireK : clamp(kSpring * compression - damper * clamp(rate2, -8, 8), 0, m * G * 1.5);
       w.load = load; totalLoad += load; fy += load; maxImpact = Math.max(maxImpact, -rate2);
       const local = rotate({ x: w.x, y: w.y - k.cg, z: w.z - p.centerZ }, 0, p.pitch, p.roll);
       torqueP -= local.z * load; torqueR += local.x * load;
@@ -510,6 +685,7 @@
 
     /* 2) pneus */
     let wheelspin = 0;
+    const xfer = free ? 1 : (k.transfer || 0.8);                                      // no regime livre a força do pneu age com o braço inteiro do centro de massa
     for (const w of p.wheels) {
       if (!w.contact) { w.fLon = w.fLat = w.fBrake = w.slipLat = 0; w.skidEffect = 0; w.slipSpin *= Math.exp(-dt * 3); w.spin += (forward / w.r + w.slipSpin) * dt; continue; }
       const load = w.load, ground = w.g;
@@ -521,11 +697,15 @@
 
       /* longitudinal: motor, freio (ABS), freio de mão, rolamento */
       let lonF = 0, spinning = false;
+      const driveLimit = limit * (1 + ((k.factory?.launchGrip || 1) - 1) * (1 - smooth(21, 39, speed)));
       if (drivenSet(w) && !w.lost && dLoad > 0) {
         const share = (k.drive === 'all' ? (w.front ? k.awdF : 1 - k.awdF) : 1) * load / dLoad;
         let want = Fdrive * share;
-        if (Fdrive > 0 && want > limit) {                                              // patinou
-          const allow = limit * (1 + (1 - k.tc) * 0.5);                               // controle de tração corta o excesso
+        if (Fdrive > 0 && driveReserve < 1) {
+          want = Math.min(want, driveLimit * driveReserve);
+        }
+        if (Fdrive > 0 && want > driveLimit) {                                         // patinou
+          const allow = driveLimit * (1 + (1 - k.tc) * 0.5);                          // controle de tração corta o excesso
           spinning = want > allow * 0.98 || k.tc < 0.5; want = Math.min(want, allow);
         }
         if (!rearLocked) lonF += want;
@@ -539,7 +719,7 @@
       lonF -= Math.sign(lon) * Math.min((k.crr + (ground.rolling || 0) * 0.04) * load, stopF);
       if (w.lost) lonF -= Math.sign(lon) * Math.min(0.5 * load, stopF);
       if (rearLocked) lonF = -Math.sign(lon) * Math.min(limit * 0.75 * k.slide * (k.hbForce === undefined ? 1 : 0.55 + 0.45 * k.hbForce), stopF + 1);
-      lonF = clamp(lonF, -limit * 1.02, limit * 1.02);
+      lonF = clamp(lonF, -limit * 1.02, driveLimit * 1.02);
 
       /* lateral: deriva -> curva do pneu; círculo de atrito com o longitudinal; em baixa velocidade amortece o escorregão */
       const u = Math.min(1, Math.abs(lonF) / limit);
@@ -556,23 +736,28 @@
       w.fLon = lonF; w.fLat = latF; w.fBrake = Math.min(brakeF, stopF); w.slipLat = lat;
       const wx = s * lonF + co * latF, wz = co * lonF - s * latF;
       fx += wx; fz += wz; ty += rz * wx - rx * wz;
-      torqueP += lonF * k.cg * (k.transfer || 0.8); torqueR -= latF * k.cg * (k.transfer || 0.8);                       // mergulho/rolagem (transferência de carga)
+      torqueP += lonF * k.cg * xfer; torqueR -= latF * k.cg * xfer;                       // mergulho/rolagem (transferência de carga)
       slipMax = Math.max(slipMax, Math.abs(lat)); if (spinning) wheelspin = 1;
       const spinV = spinning ? Math.min(14, 3 + Fdrive / m) : rearLocked ? -alon : 0;
-      // Intensidade visual por roda. Não interfere nas forças do pneu.
+      // A deriva normal do pneu gera força lateral. Os efeitos entram após
+      // o pico de aderência ou quando a roda efetivamente começa a patinar.
+      const lateralSkid = smooth(1.32, 2.05, x) * smooth(2.7, 6.4, Math.abs(lat)) * smooth(3.5, 7, speed);
       w.skidEffect = w.lost ? 0 : Math.max(
-        smooth(1.2, 5.5, Math.abs(lat)) * smooth(.85, 1.65, x),
-        smooth(1.5, 8, Math.abs(spinV))
+        lateralSkid,
+        smooth(1.8, 8, Math.abs(w.slipSpin * w.r))
       ) * smooth(0, w.mCorner * G * .45, load);
       w.slipSpin += (spinV / w.r - w.slipSpin) * (1 - Math.exp(-dt * 10)); spinMax = Math.max(spinMax, Math.abs(spinV));
       w.spin += (lon / w.r + w.slipSpin) * dt;
     }
     p.wheelspin = wheelspin;
     const drag = 0.6 * k.cdA * speed; fx -= p.vx * drag; fz -= p.vz * drag;
-    if (contacts >= 2 && speed < 0.12 && Math.abs(input.throttle || 0) < 0.01 && (input.park || hand || brakeIn > 0.5) && Math.hypot(fx, fz) < totalLoad * k.muR) {
+    if (!free && contacts >= 2 && speed < 0.12 && Math.abs(input.throttle || 0) < 0.01 && (input.park || hand || brakeIn > 0.5) && Math.hypot(fx, fz) < totalLoad * k.muR) {
       fx = fz = 0; p.vx = p.vz = 0; p.yawV *= Math.exp(-dt * 15);                      // parado no freio: segura a ladeira
     }
-    if (contacts) {
+    if (free) {                                                                         // corpo livre: sem assistência, sem batente e sem amortecimento artificial de rolagem/arfagem (só os amortecedores das rodas)
+      torqueP -= p.pitchV * p.ix * ROLL.damp; torqueR -= p.rollV * p.iz * ROLL.damp; ty -= p.yawV * p.iy * lerp(ROLL.damp, 0.12, contacts ? tireK : 0);
+      if (!contacts) p.airTime += dt;
+    } else if (contacts) {
       /* manobra em baixa velocidade: o giro segue o volante (geometria), sem depender de escorregar o pneu */
       const curvature = (Math.tan(wheelSteer(k, true, c.steer)) - Math.tan(wheelSteer(k, false, c.steer))) / L;
       const yawKin = forward * curvature, low = 1 - smooth(2.5, 6.5, speed);
@@ -589,19 +774,51 @@
     const ax = fx / m, az = fz / m; p.accel = ax * sh + az * ch;
     p.vx += ax * dt; p.vz += az * dt; p.vy += fy / m * dt;
     p.pitchV += torqueP / p.ix * dt; p.rollV += torqueR / p.iz * dt; p.yawV += ty / p.iy * dt;
-    p.pitchV = clamp(p.pitchV, -3, 3); p.rollV = clamp(p.rollV, -3, 3); p.yawV = clamp(p.yawV, -4, 4);
-    p.pitch = clamp(p.pitch + p.pitchV * dt, -1.25, 1.25); p.roll = clamp(p.roll + p.rollV * dt, -1.25, 1.25);
+    if (free) {                                                                         // sem trava de ângulo: rolagem completa (normalizada em ±π); arfagem limitada só pelo gimbal do Euler
+      const ms = ROLL.maxSpin;
+      p.pitchV = clamp(p.pitchV, -ms, ms); p.rollV = clamp(p.rollV, -ms, ms); p.yawV = clamp(p.yawV, -ms, ms);
+      p.pitch += p.pitchV * dt; p.roll += p.rollV * dt;
+      if (p.roll > Math.PI) p.roll -= 2 * Math.PI; else if (p.roll < -Math.PI) p.roll += 2 * Math.PI;
+      if (Math.abs(p.pitch) > ROLL.pitchMax) { p.pitch = Math.sign(p.pitch) * ROLL.pitchMax; if (p.pitch * p.pitchV > 0) p.pitchV = 0; }
+    } else {
+      p.pitchV = clamp(p.pitchV, -3, 3); p.rollV = clamp(p.rollV, -3, 3); p.yawV = clamp(p.yawV, -4, 4);
+      p.pitch = clamp(p.pitch + p.pitchV * dt, -1.25, 1.25); p.roll = clamp(p.roll + p.rollV * dt, -1.25, 1.25);
+    }
     c.h += p.yawV * dt; c.x += p.vx * dt; c.z += p.vz * dt; p.y += p.vy * dt;
+    const bodyHit = free ? bodyContacts(c, p, k, sample) : false;                       // teto, quinas, laterais e assoalho contra o terreno
+    const groundCenter = sample(c.x, c.z).height, groundCenter0 = groundCenter + (free ? 0 : 0.15);
     let correction = 0;                                                                 // batentes: só corrigem penetração dos pneus
-    for (const w of p.wheels) { const q = point(c, w), g = sample(q.x, q.z); correction = Math.max(correction, g.height + w.r - k.travel - q.y); }
+    if (tireK >= 1) for (const w of p.wheels) { const q = point(c, w), g = sample(q.x, q.z); correction = Math.max(correction, g.height + w.r - k.travel - q.y); }   // (tombado: o contato é da carroceria, com atrito)
     if (correction > 0) { p.y += correction; if (p.vy < 0) { p.impact = Math.max(p.impact, -p.vy); p.vy = 0; } }
-    const groundCenter = sample(c.x, c.z).height;
-    if (p.y < groundCenter + 0.15) { p.y = groundCenter + 0.15; p.vy = Math.max(0, p.vy); }
+    const held = correction > 0 || p.y <= groundCenter0 + 1e-9;                         // apoiado por pneu rígido (batente) ou pelo piso de segurança
+    const floorY = groundCenter0;                                                       // livre: o chão é dado pelos contatos de carroceria
+    if (p.y < floorY) { p.y = floorY; p.vy = Math.max(0, p.vy); }
     if (contacts && p.grounded === 0 && p.airTime > 0.1) p.impact = Math.max(p.impact, maxImpact);
     if (contacts) p.airTime = 0;
     p.grounded = contacts; p.slip = Math.max(slipMax, spinMax); p.totalLoad = totalLoad;
+    if (rollOn) rolloverMonitor(c, p, free, bodyHit, contacts, held, dt);
     syncSpeed(c); c.y = p.y - k.cg;
     p.lastX = c.x; p.lastZ = c.z;
+  }
+
+  /* Monitor do capotamento (só observa, mais a trava de repouso): upDot = up do carro · up do mundo (+1 em pé, 0 de lado, -1 invertido);
+     flags físicas independentes e o estado de apresentação derivado delas. Sai do regime livre só assentado sobre as rodas. */
+  function rolloverMonitor(c, p, free, bodyHit, contacts, held, dt) {
+    const k = p.cfg, n = p.wheels.length, upDot = Math.cos(p.pitch) * Math.cos(p.roll), spin = Math.hypot(p.yawV, p.pitchV, p.rollV);
+    p.upDot = upDot; p.bodyContact = bodyHit;
+    const f = p.flags || (p.flags = {});
+    f.airborne = contacts === 0 && !bodyHit && !held; f.wheelLift = contacts > 0 && contacts < n; f.bodyContact = bodyHit; f.rolling = Math.abs(p.rollV) > 0.6 || Math.abs(p.pitchV) > 0.6; f.sliding = p.scrape > 0 || p.slip > 4;
+    if (free) {
+      const still = (bodyHit || contacts > 0 || held) && Math.hypot(p.vx, p.vy, p.vz) < ROLL.restSpeed && spin < ROLL.restSpin;
+      p.flipT = still ? p.flipT + dt : 0;
+      if (p.flipT >= ROLL.restTime && (upDot < -0.65 || Math.abs(upDot) < 0.65)) {
+        p.flipRest = true; p.vx = p.vy = p.vz = p.yawV = p.pitchV = p.rollV = 0; p.hitActive = false; p.scrape = 0; syncSpeed(c);
+        for (const w of p.wheels) { w.contact = false; w.load = 0; w.fLon = w.fLat = w.fBrake = 0; }
+      }
+      // volta ao regime normal só em pé, assentado sobre as rodas
+      p.rolling = !(Math.abs(p.roll) < (k.rollFree || ROLL.free) * 0.6 && Math.abs(p.pitch) < (k.pitchFree || ROLL.pitchFree) * 0.6 && contacts >= Math.min(3, n) && Math.abs(p.rollV) < 1.5 && Math.abs(p.pitchV) < 1.5);
+    } else p.rolling = Math.abs(p.roll) > (k.rollFree || ROLL.free) || Math.abs(p.pitch) > (k.pitchFree || ROLL.pitchFree);
+    p.state = p.flipRest ? (upDot < -0.65 ? 'inverted' : 'side') : free && spin > 0.6 && (bodyHit || contacts === 0) ? 'tumbling' : f.airborne ? 'airborne' : bodyHit && upDot < 0.3 ? 'body' : 'grounded';
   }
 
   /* ---------- moto: bicicleta com inclinação ---------- */
@@ -650,6 +867,17 @@
 
   function step(c, input, dt, sample) { return c.physics.bike ? stepBike(c, input, dt, sample) : stepCar(c, input, dt, sample); }
 
+  /* batida lateral que pode capotar: depois de collide(), os pneus seguram a base enquanto a carroceria é empurrada, então o impulso lateral
+     (só a parte do impacto na direção lateral do carro; dv em m/s já ponderado pela massa do outro) gira em torno do cg com braço = cg - altura de contato (hc, padrão 0 = pneus).
+     Cg baixo (braço ~0) e batida leve (<3 m/s) não capotam. O impulso ao nível dos pneus também freia o corpo (como o tropeço no meio-fio), somado ao de collide(). */
+  function crashKick(c, nx, nz, dv, hc) {
+    const p = c.physics; if (!p || p.bike || !p.body || p.cfg.rollover === false) return false;
+    const sh = Math.sin(c.h), ch = Math.cos(c.h), lat = nx * ch - nz * sh, dvl = dv * Math.abs(lat), cg = p.cfg.cg, ry = Math.min(0, (hc === undefined ? 0 : hc) - cg);
+    if (dvl < 3 || ry > -0.05) return false;
+    const m = p.cfg.mass, J = m * (dvl - 1) * 0.75 / (1 + m * ry * ry / p.iz) * Math.sign(lat);   // 1 m/s de folga: absorvido pela suspensão
+    kick(c, ch * J, 0, -sh * J, 0, ry, 0);
+    return true;
+  }
   function impulse(c, ix, iz, rx, rz) { const p = c.physics; p.vx += ix / p.cfg.mass; p.vz += iz / p.cfg.mass; p.yawV += (rz * ix - rx * iz) / p.iy; syncSpeed(c); }
   function collide(a, b, nx, nz, penetration, px, pz) {
     const pa = a.physics, pb = b && b.physics, ma = pa.cfg.mass, mb = pb ? pb.cfg.mass : Infinity;
@@ -667,6 +895,6 @@
     impulse(a, tx * jt, tz * jt, ax, az); if (pb) impulse(b, -tx * jt, -tz * jt, bx, bz);
     return -approach;
   }
-  const api = { create, step, point, rotate, collide, impulse, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
+  const api = { create, step, point, rotate, collide, impulse, kick, crashKick, ROLLOVER: ROLL, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, factorySpec, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
   if (typeof module === 'object' && module.exports) module.exports = api; else scope.CarPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -200,6 +200,7 @@ class Inst{
 const col=(r,g,b)=>new THREE.Color(r,g,b);
 /* amostragem de pontos */
 function pick(n,tries,box,pred){
+  if(!SceneRuntime.city)return [];
   const out=[];
   for(let t=0;t<tries&&out.length<n;t++){const x=rr(box[0],box[1]),z=rr(box[2],box[3]),h=Hq(x,z);if(favelaMask(x,z)<0.02&&pred(x,z,h))out.push([x,z,h]);}
   return out;

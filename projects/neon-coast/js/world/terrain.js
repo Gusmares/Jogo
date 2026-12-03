@@ -155,7 +155,7 @@ function rawH(x,z){
   }
   return spWestH(x,z,h);
 }
-for(let iz=0;iz<=NZ;iz++)for(let ix=0;ix<=NX;ix++){
+if(SceneRuntime.city)for(let iz=0;iz<=NZ;iz++)for(let ix=0;ix<=NX;ix++){
   const i=iz*W1+ix;HG[i]=rawH(X0+ix*CS,Z0+iz*CS);LDG[i]=_ld;SWG[i]=_sw;WCG[i]=_wc;HFG[i]=_hf;
 }
 /* relevo esculpido no NEON ENGINE (maps/world.json -> terrain), somado antes de água, vegetação e estradas */
@@ -173,6 +173,7 @@ const slopeAt=(x,z)=>{const e=1.5;return Math.hypot(Hq(x+e,z)-Hq(x-e,z),Hq(x,z+e
 const inCity=(x,z,m=0)=>!!cityAt(x,z,m);
 /* distância até a água (chanfro) */
 const WD=new Float32Array(HG.length);
+if(SceneRuntime.city) {
 for(let i=0;i<WD.length;i++)WD[i]=HG[i]<WL?0:1e5;
 for(let iz=0;iz<=NZ;iz++)for(let ix=0;ix<=NX;ix++){const i=iz*W1+ix;let v=WD[i];
   if(ix>0)v=Math.min(v,WD[i-1]+1);
@@ -182,6 +183,7 @@ for(let iz=NZ;iz>=0;iz--)for(let ix=NX;ix>=0;ix--){const i=iz*W1+ix;let v=WD[i];
   if(ix<NX)v=Math.min(v,WD[i+1]+1);
   if(iz<NZ){v=Math.min(v,WD[i+W1]+1);if(ix<NX)v=Math.min(v,WD[i+W1+1]+1.414);if(ix>0)v=Math.min(v,WD[i+W1-1]+1.414);}
   WD[i]=v;}
+}
 const gridWD=(x,z)=>WD[gridIdx(x,z)]*CS;
 function nearestWater(x,z){
   let ix=clamp(Math.round((x-X0)/CS),1,NX-1),iz=clamp(Math.round((z-Z0)/CS),1,NZ-1);
@@ -200,7 +202,7 @@ const toTex=(c,rep)=>{const t=new THREE.CanvasTexture(c);t.anisotropy=8;if(rep)t
 function texDetail(){const cv=mkCanvas(256,256),g=cv.getContext('2d'),r=mulberry32(3);g.fillStyle='#ececec';g.fillRect(0,0,256,256);
   for(let i=0;i<2600;i++){const l=170+r()*85|0;g.fillStyle=`rgba(${l},${l},${l},.5)`;g.beginPath();g.arc(r()*256,r()*256,1+r()*5,0,7);g.fill();}
   return toTex(cv,true);}
-{
+if(SceneRuntime.city) {
   const NV=W1*(NZ+1),pos=new Float32Array(NV*3),uv=new Float32Array(NV*2),col=new Float32Array(NV*3);
   for(let iz=0;iz<=NZ;iz++)for(let ix=0;ix<=NX;ix++){
     const i=iz*W1+ix,x=X0+ix*CS,z=Z0+iz*CS;

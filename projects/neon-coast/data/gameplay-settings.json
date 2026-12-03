@@ -14,10 +14,14 @@
     "travelSpeed": 11
   },
   "police": {
-    "unitCountScale": 1,
+    "unitCountScale": 2,
     "patrolInterval": 4,
     "responseInterval": 2,
     "pursuitSpeedScale": 1,
     "searchRadiusScale": 1
+  },
+  "npcs": {
+    "walkerSpeedScale": 1,
+    "sceneSpeedScale": 1
   }
 }

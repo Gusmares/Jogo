@@ -6,7 +6,5 @@
   { "id": "hilux_tor",      "name": "Hilux TOR",             "kind": "car",  "dff": "mods/pmesp/Viaturas/Hilux TOR/copcarru.dff",                    "txd": "mods/pmesp/Viaturas/Hilux TOR/copcarru.txd" },
   { "id": "trailblazer_pc", "name": "TrailBlazer Civil",     "kind": "car",  "dff": "mods/pmesp/Viaturas/TrailBlazer Policia Civil/rancher.dff",     "txd": "mods/pmesp/Viaturas/TrailBlazer Policia Civil/rancher.txd" },
   { "id": "trailblazer_rota","name": "TrailBlazer ROTA",     "kind": "car",  "dff": "mods/pmesp/Viaturas/TrailBlazer ROTA/fbiranch.dff",             "txd": "mods/pmesp/Viaturas/TrailBlazer ROTA/fbiranch.txd" },
-  { "id": "moto_rocam",     "name": "Moto ROCAM",            "kind": "bike", "dff": "mods/pmesp/Viaturas/Moto ROCAM/copbike.dff",                    "txd": "mods/pmesp/Viaturas/Moto ROCAM/copbike.txd", "siren": "blue", "lodTris": 6000 },
-  { "id": "ambulancia",     "name": "Ambulância SAMU",       "kind": "car",  "dff": "mods/pmesp/Viaturas/Ambulancia.Bombeiros/ambulan.dff",          "txd": "mods/pmesp/Viaturas/Ambulancia.Bombeiros/ambulan.txd", "siren": "white", "lodTris": 3000 },
-  { "id": "bombeiros",      "name": "Caminhão dos Bombeiros","kind": "car",  "dff": "mods/pmesp/Viaturas/Ambulancia.Bombeiros/firetruk.dff",         "txd": "mods/pmesp/Viaturas/Ambulancia.Bombeiros/firetruk.txd", "siren": "white", "lodTris": 4000 }
+  { "id": "moto_rocam",     "name": "Moto ROCAM",            "kind": "bike", "dff": "mods/pmesp/Viaturas/Moto ROCAM/copbike.dff",                    "txd": "mods/pmesp/Viaturas/Moto ROCAM/copbike.txd", "siren": "blue", "lodTris": 6000 }
 ]

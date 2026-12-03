@@ -123,6 +123,7 @@ async function main() {
   /* handling: com a lista de parâmetros da física do projeto, nome e faixa são conferidos antes de gravar */
   fs.mkdirSync(at('js/entities'), { recursive: true });
   fs.copyFileSync(path.join(project, 'js/entities/car-physics-core.js'), at('js/entities/car-physics-core.js'));
+  fs.copyFileSync(path.join(project, 'js/entities/car-factory-specs.js'), at('js/entities/car-factory-specs.js'));
   const checked = createVehicleCore({ root, careerFiles: [] }), set = handling => checked.run('vehicle.update', { id: 'viatura', patch: { handling } });
   const list = checked.run('vehicle.handling-params').params;
   assert(list.length > 30 && list.every(d => d.key && d.label && d.apply) && list.find(d => d.key === 'mass').unit === 'kg');

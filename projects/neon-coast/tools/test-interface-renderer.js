@@ -10,6 +10,7 @@
  const carA=new Car(0x305070,player.x+2,player.z,0,false),carB=new Car(0x705030,player.x-2,player.z,0,false);
  check(carA.mesh.position.x===carA.x&&carA.mesh.position.z===carA.z,'Carro nasce na posição certa');
  carA.radio={station:2,enabled:true};carB.radio={station:4,enabled:false};
+ radio.stations[2].start=radio.clock;
  player.car=carA;updateRadio(.1);await until(()=>radio.audio.readyState>=2&&!radio.audio.paused,'Decodificação de áudio real');
  const first=radioBroadcast(radio.stations[2]);check(radio.station===2&&radioTrack()===first.track,'Carro herda estação e música do NPC');
  check(Math.abs(radio.audio.currentTime-first.offset)<2,'Entra no meio da transmissão');
@@ -20,6 +21,18 @@
  const clock=radio.clock;paused=true;updateRadio(5);check(radio.clock===clock&&radio.audio.paused,'Pausa congela transmissão');paused=false;
  const all=Array.from({length:120},()=>ensureCarRadio({}));check(all.some(s=>s.enabled)&&all.some(s=>!s.enabled)&&new Set(all.map(s=>s.station)).size>6,'Veículos sorteiam ligado/desligado e estações variadas');
  check(radio.stations.every(s=>s.tracks.every(t=>t.duration>0)),'Duração real de todas as músicas');
+ for(const id of ['USPOP','USROCK','USHIP']){
+  const index=radio.stations.findIndex(station=>station.id===id);
+  check(index>=0,'Estação americana disponível: '+id);
+  const station=radio.stations[index];
+  check(station.tracks.length>1&&station.program.every(track=>station.tracks.includes(track)),'Programação musical: '+id);
+  selectRadioStation(index);updateRadio(.1);
+  await until(()=>radio.audio.readyState>=2&&!radio.audio.paused,'Reproduzir '+id);
+  check($('radioStation').textContent===station.name,'HUD identifica a estação '+id);
+ }
+ selectRadioStation(2);updateRadio(.1);
+ const navigation=$('mmWrap').getBoundingClientRect(), radioPanel=$('radioHud').getBoundingClientRect();
+ check(navigation.right<radioPanel.left&&radioPanel.right<=innerWidth,'Minimapa e rádio em lados opostos do HUD');
  const s=radio.stations[0];check(new Set(s.program.filter(t=>s.tracks.includes(t))).size===s.tracks.length,'Programação embaralhada inclui todas as músicas');
  const ad=s.program.findIndex(t=>radio.ads.includes(t));check(ad===4,'Intervalo após quatro músicas');
  s.cursor=3;s.start=radio.clock-(s.program[3].duration+.01);check(radio.ads.includes(radioBroadcast(s).track),'Avança para intervalo');

@@ -6,35 +6,58 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="css/style.css">
 <link rel="stylesheet" href="css/interface.css">
+<link rel="stylesheet" href="css/hud.css">
+<link rel="stylesheet" href="css/vehicle-cabin.css">
 </head>
 <body class="in-menu">
 <canvas id="c"></canvas>
+<div id="sceneLoading" role="status" aria-live="polite"><div><strong>NEON COAST</strong><span>Carregando cenário…</span><i aria-hidden="true"></i></div></div>
 <div id="vignette"></div>
 
 <div id="hud">
-  <div id="topRight">
-    <div id="money">$0</div>
-    <div id="clock">17:30</div>
-    <div id="zone">Cidade</div>
-    <div id="wanted"></div>
-    <div id="units"></div>
+  <div class="hud-context">
+    <div class="hud-location"><div id="zone">Cidade</div><time id="clock">17:30</time></div>
+    <div id="objective"><div id="objTitle">Entrega</div><div id="objInfo">-</div></div>
   </div>
-  <div id="objective"><div id="objTitle">ENTREGA</div><div id="objInfo">-</div></div>
+  <div class="hud-status">
+    <div id="topRight">
+      <div class="hud-wallet"><div id="money">$0</div><button id="phoneShortcut" aria-label="Abrir celular"><kbd>P</kbd> Celular</button></div>
+      <div id="wanted"></div>
+      <div id="units"></div>
+    </div>
+    <div id="weaponHud" hidden><span id="weaponType"></span><b id="weaponName"></b><div id="weaponAmmo"></div><div class="ammo-meter"><i id="weaponAmmoBar"></i></div><small id="weaponHint"></small></div>
+  </div>
   <div id="help">
     <b>WASD</b> mover &nbsp; <b>Shift</b> correr (gasta estamina) &nbsp; <b>Espaço</b> pular / freio de mão<br>
     <b>Mouse</b> ou <b>setas</b> câmera &nbsp; <b>F</b> entrar / sair do carro &nbsp; <b>L</b> sirene (viatura) &nbsp; <b>G</b> gestos &nbsp; <b>O / Shift+O</b> roupas possuídas<br>
     <b>P</b> celular · loja de roupas, concessionária, garagem e entregas<br>
-    Segure <b>Alt</b> roda de estações &nbsp; <b>M</b> ligar/desligar &nbsp; <b>[ ]</b> volume<br>
+    <b>E</b> porta-malas / capô (a pé) &nbsp; Segure <b>C</b> controles do carro &nbsp; <b>[ ]</b> piscas<br>
+    Segure <b>Alt</b> estações &nbsp; <b>M</b> ligar/desligar rádio &nbsp; <b>Shift + [ ]</b> volume<br>
     Segure <b>Tab</b> roda de armas &nbsp; <b>Botão direito</b> mirar &nbsp; <b>Clique</b> atirar &nbsp; <b>T</b> recarregar &nbsp; <b>H</b> ajuda
   </div>
-  <div id="mmWrap"><canvas id="mm" width="200" height="200"></canvas></div>
-  <div id="vitals"><div class="bar"><i id="hpBar"></i><span id="hpTxt">100</span></div><div class="bar st"><i id="stBar"></i></div></div>
-  <div id="speedo"><span id="spd">0</span><small>km/h</small></div>
-  <div id="radioHud" hidden><div class="radio-label"><span id="radioGenre"></span><span class="equalizer"><i></i><i></i><i></i><i></i></span></div><b id="radioStation"></b><span id="radioTrack"></span><small><kbd>ALT</kbd> Estações <span class="volume-label">VOL <i id="radioVolume"></i></span></small></div>
-  <div id="weaponHud" hidden><span id="weaponType"></span><b id="weaponName"></b><div id="weaponAmmo"></div><div class="ammo-meter"><i id="weaponAmmoBar"></i></div><small id="weaponHint"></small></div><div id="crosshair" hidden><i></i><i></i><i></i><i></i><b></b></div><div id="hitmark"></div>
+  <div class="hud-navigation">
+    <div id="mmWrap"><canvas id="mm" width="200" height="200"></canvas></div>
+    <div id="vitals">
+      <div class="hud-vital-label"><span>Vida</span><b id="hpTxt">100</b></div>
+      <div class="bar" aria-hidden="true"><i id="hpBar"></i></div>
+      <div class="hud-vital-label hud-stamina-label">Estamina</div>
+      <div class="bar st" aria-hidden="true"><i id="stBar"></i></div>
+    </div>
+  </div>
+  <div class="hud-driving">
+    <div id="radioHud" hidden>
+      <div class="radio-label"><span id="radioGenre"></span><span class="volume-label" aria-label="Volume"><i id="radioVolume"></i></span></div>
+      <div class="radio-tuning"><b id="radioStation"></b><small><kbd>Alt</kbd> Estações</small></div>
+      <span id="radioTrack"></span>
+    </div>
+    <div id="speedo">
+      <div class="hud-speed"><span id="spd">0</span><small>km/h</small><span id="hudGear" aria-label="Marcha" hidden></span></div>
+      <div class="hud-speed-track" aria-hidden="true"></div>
+    </div>
+  </div>
+  <div id="crosshair" hidden><i></i><i></i><i></i><i></i><b></b></div><div id="hitmark"></div>
   <div id="prompt"></div>
   <div id="toast"></div>
-  <button id="phoneShortcut" aria-label="Abrir celular"><kbd>P</kbd> Celular <span>LOJAS · GARAGEM</span></button>
 </div>
 
 <div id="dead"><h2>VOCÊ MORREU</h2><p id="deadMsg"></p><p>Renascendo no hospital...</p></div>
@@ -91,6 +114,7 @@
 <script src="vendor/three.min.js"></script>
 
 <!-- Núcleo -->
+<script src="js/core/scene-runtime.js"></script>
 <script src="js/core/util.js"></script>
 <script src="js/core/engine.js"></script>
 <script src="js/core/post.js"></script>
@@ -122,6 +146,7 @@
 <script src="js/gameplay/config.js"></script>
 <script src="js/gameplay/logic.js"></script>
 <script src="js/gameplay/mission.js"></script>
+<script src="js/entities/car-factory-specs.js"></script>
 <script src="js/entities/car-physics-core.js"></script>
 <script src="js/entities/car-physics.js"></script>
 <script src="js/entities/damage.js"></script>
@@ -154,6 +179,7 @@
 <script src="js/entities/police.js"></script>
 <script src="js/entities/emergency.js"></script>
 <script src="js/world/test-track.js"></script>
+<script src="js/world/interior-scene.js"></script>
 <script src="js/world/placements.js"></script>
 <script src="js/world/street-life.js"></script>
 <script src="js/ui/selection-wheel.js"></script>
@@ -163,6 +189,11 @@
 <script src="js/ui/menu.js"></script>
 <script src="js/ui/phone.js"></script>
 <script src="js/ui/menu-atmosphere.js"></script>
+<script src="js/ui/vehicle-access-panel.js"></script>
+<script src="js/gameplay/vehicle-access.js"></script>
+<script src="js/gameplay/vehicle-cabin.js"></script>
+<script src="js/ui/vehicle-cabin-panel.js"></script>
+<script src="js/ui/vehicle-test-yard.js"></script>
 
 <script src="js/main.js"></script>
 </body>

@@ -1,5 +1,11 @@
 [
   {
+    "id": "br_glenshit",
+    "base": "br_glenshit",
+    "replaceOriginal": true,
+    "alphaTextures": ["BFGoodrich"]
+  },
+  {
     "id": "br_dft30",
     "base": "br_dft30",
     "replaceOriginal": true,

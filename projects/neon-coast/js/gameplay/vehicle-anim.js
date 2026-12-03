@@ -103,7 +103,7 @@ function startEnterCar(c) {
     c.triedLock = true; player.trans = { kind: 'locked', c, phase: 'walk', t: 0, u: 0, cl, clip: 'CAR_doorlocked_LHS' }; player.vx = player.vz = 0; return;
   }
   const before = enterSnapshot(c);
-  const wasAI = c.ai; c.engineRunning = !!wasAI; c.ai = false; c.chase = false; c.police = false; c.ems = null; c.torPatrol = false; c.fleeT = 0; c.surrenderT = undefined; c.angryT = undefined;
+  const wasAI = c.ai; c.engineRunning = c.cabin?.engineOn ?? !!wasAI; c.ai = false; c.chase = false; c.police = false; c.ems = null; c.torPatrol = false; c.fleeT = 0; c.surrenderT = undefined; c.angryT = undefined;
   if (c.rider) c.rider.group.visible = false;
   if (!victim) { if (c.driver) c.driver.group.visible = false; c.driverGone = true; }
   if (c.cop) crime(3, 'roubo de viatura'); else if (wasAI) crime(1, 'roubo de carro', true);

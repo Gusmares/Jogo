@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Traçado da Ilha do Vale do Sul</title>
+<style>
+:root{color-scheme:dark;background:#0c1b24;color:#eef0e5;font:15px/1.45 system-ui}
+body{max-width:1500px;margin:auto;padding:clamp(14px,3vw,32px)}
+h1{margin:0;font-size:clamp(1.7rem,4vw,3rem)}
+p{margin:.5em 0 1em} a{color:#a7e3d8}
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(245px,300px);gap:16px}
+#mapa{width:100%;display:block;background:#082737;border:1px solid #526972;touch-action:manipulation}
+aside{padding:14px;background:#152b37;border:1px solid #526972;border-radius:8px}
+label{display:grid;gap:4px;margin:10px 0}
+select,input,button{font:inherit;color:inherit;background:#233c48;border:1px solid #658088;border-radius:5px;padding:6px 8px}
+button{cursor:pointer} button:disabled{opacity:.5;cursor:default} .actions{display:flex;gap:6px;flex-wrap:wrap}
+#status{min-height:2.8em;font-size:.92em;color:#b8d9d8} #status[data-error]{color:#ffba9b}
+path{stroke-linecap:round;stroke-linejoin:round;pointer-events:none} circle{cursor:grab;touch-action:none}
+@media(max-width:820px){main{grid-template-columns:1fr}}
+</style>
+<header>
+<h1>Traçado da Ilha do Vale do Sul</h1>
+<p><a href="plano-ilha-do-vale-do-sul.html">Voltar ao plano de produção</a></p>
+</header>
+<main>
+<section aria-label="Mapa de traçado">
+<svg id="mapa" viewBox="34 109 946 835" aria-label="Ilha do Vale do Sul" role="group">
+<image href="ilha-do-vale-do-sul-conceito.png" width="1536" height="1024" pointer-events="none"/>
+<rect x="34" y="109" width="946" height="835" fill="#061722" opacity=".2" pointer-events="none"/>
+<g id="tracado"></g>
+</svg>
+</section>
+<aside>
+<label>Via selecionada <select id="vias"></select></label>
+<label>Nome <input id="nome" maxlength="100"></label>
+<label>Tipo de pista <select id="tipo">
+<option value="br">Rodovia · asfalto</option><option value="rua">Rua · asfalto</option><option value="terra">Estrada de chão</option>
+</select></label>
+<p id="ajuda">Clique no mapa para acrescentar um ponto. Arraste para mover ou clique com o botão direito sobre o ponto para apagar.</p>
+<div class="actions"><button id="nova">Nova via</button><button id="desfazer">Desfazer</button><button id="remover">Apagar via</button></div>
+<hr>
+<div class="actions"><button id="exportar">Exportar JSON</button><button id="importar">Abrir JSON</button><input id="arquivo" type="file" accept=".json,application/json" hidden></div>
+<p id="status" role="status"></p>
+</aside>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const types = {br:'#ffc857',rua:'#c5eeff',terra:'#ffac81'};
+const bounds = {left:34, top:109, right:980, bottom:944};
+const storageKey = 'neon-vale-do-sul-tracado-v1';
+const originalSeed = [
+  {nome:'BR-116 · ligação das quatro cidades',tipo:'br',pontos:[[405,911],[458,850],[493,784],[523,751],[529,690],[552,645],[565,592],[579,554],[622,528],[649,501],[671,475],[694,429],[720,395],[725,350],[729,313],[752,272],[793,245],[831,230],[888,231]]},
+  {nome:'Retorno rural · Curitiba–Mandirituba',tipo:'terra',pontos:[[565,592],[512,616],[465,642],[456,675],[431,710],[407,748],[420,779],[450,801],[493,784]]},
+  {nome:'Acesso · Centro de Mandirituba',tipo:'rua',pontos:[[493,784],[514,778],[527,787],[548,783]]}
+];
+const seed = [
+  ...originalSeed,
+  {nome:'Anel rodoviário · arco oeste e norte',tipo:'br',pontos:[[405,911],[353,888],[291,870],[237,843],[183,812],[141,768],[110,716],[103,656],[104,593],[105,542],[115,490],[124,440],[140,394],[148,351],[165,307],[174,265],[217,262],[263,285],[306,303],[353,317],[402,318],[450,287],[482,241],[510,198],[553,173],[603,164],[650,169],[698,176],[744,169],[794,177],[838,171],[863,190],[888,231]]},
+  {nome:'Travessia da Serra Grande · oeste–Curitiba',tipo:'br',pontos:[[103,656],[163,635],[214,619],[266,615],[310,629],[355,642],[400,636],[442,618],[477,597],[521,588],[565,592]]},
+  {nome:'Travessia dos Campos · oeste–São Paulo',tipo:'br',pontos:[[124,440],[172,428],[215,419],[259,414],[308,422],[360,434],[409,439],[452,431],[498,414],[547,421],[591,446],[629,467],[671,475]]},
+  {nome:'Ligação das Serras do Vale · norte–Via Dutra',tipo:'br',pontos:[[650,169],[653,205],[642,241],[627,278],[640,309],[668,333],[695,348],[725,350]]}
+];
+function validRoute(route){
+  return route && typeof route.nome === 'string' && route.nome.trim() && route.nome.length <= 100 &&
+    Object.hasOwn(types,route.tipo) && Array.isArray(route.pontos) && route.pontos.length <= 2000 &&
+    route.pontos.every(point => Array.isArray(point) && point.length === 2 && point.every(Number.isFinite) &&
+      point[0] >= bounds.left && point[0] <= bounds.right && point[1] >= bounds.top && point[1] <= bounds.bottom);
+}
+function readPlan(value){
+  const plan = JSON.parse(value);
+  if(plan?.versao !== 1 || !Array.isArray(plan.vias) || plan.vias.length > 150 || !plan.vias.every(validRoute))
+    throw new Error('Formato inválido. Abra um JSON exportado por este editor.');
+  return plan.vias.map(({nome,tipo,pontos}) => ({nome,tipo,pontos}));
+}
+const packagePlan = vias => JSON.stringify({versao:1,referencia:'ilha-do-vale-do-sul-conceito.png',unidade:'pixel-da-planta',vias},null,2);
+let routes = structuredClone(seed);
+let initialError = '';
+try {
+  const saved = localStorage.getItem(storageKey);
+  if(saved){
+    const draft = readPlan(saved);
+    if(JSON.stringify(draft)!==JSON.stringify(originalSeed)) routes = draft;
+  }
+} catch {
+  initialError = 'O rascunho local não pôde ser lido. Você pode abrir uma cópia em JSON.';
+}
+let selected = 0, drag = null;
+const history = [];
+function notify(message,error=false){
+  $('status').textContent = message;
+  $('status').toggleAttribute('data-error',error);
+}
+function remember(){
+  history.push({routes:structuredClone(routes),selected});
+  if(history.length > 40) history.shift();
+}
+function save(){
+  try {
+    localStorage.setItem(storageKey,packagePlan(routes));
+    notify('Rascunho salvo neste navegador.');
+  } catch {
+    notify('Salvamento local indisponível. Exporte o JSON para guardar o traçado.',true);
+  }
+}
+function svg(tag, attributes){
+  const node = document.createElementNS('http://www.w3.org/2000/svg',tag);
+  for(const [key,value] of Object.entries(attributes)) node.setAttribute(key,value);
+  return node;
+}
+function draw(){
+  $('tracado').replaceChildren();
+  routes.forEach((route,index)=>{
+    const active = index === selected;
+    const color = types[route.tipo];
+    if(route.pontos.length){
+      const d = 'M' + route.pontos.map(point=>point.join(',')).join(' L');
+      $('tracado').append(svg('path',{d,fill:'none',stroke:'#071520','stroke-width':active?8:6}));
+      $('tracado').append(svg('path',{d,fill:'none',stroke:color,'stroke-width':active?4:2.5,
+        'stroke-dasharray':route.tipo==='terra'?'7 5':''}));
+    }
+    if(active) route.pontos.forEach(([cx,cy],index)=>{
+      const point = svg('circle',{cx,cy,r:5,fill:color,stroke:'#0c1b24','stroke-width':2,'data-point':index});
+      $('tracado').append(point);
+    });
+  });
+}
+function render(){
+  $('vias').replaceChildren(...routes.map((route,index)=>new Option(route.nome,index)));
+  const route = routes[selected];
+  if(route) $('vias').value = selected;
+  $('nome').value = route?.nome || '';
+  $('tipo').value = route?.tipo || 'rua';
+  for(const id of ['vias','nome','tipo','remover']) $(id).disabled = !route;
+  $('nova').disabled = routes.length >= 150;
+  $('desfazer').disabled = history.length === 0;
+  draw();
+}
+function mapPoint(event){
+  const transform = $('mapa').getScreenCTM();
+  if(!transform) return null;
+  const {x,y} = new DOMPoint(event.clientX,event.clientY).matrixTransform(transform.inverse());
+  if(x < bounds.left || x > bounds.right || y < bounds.top || y > bounds.bottom) return null;
+  return [Math.round(x),Math.round(y)];
+}
+function commit(){render();save();}
+$('vias').onchange=()=>{selected=Number($('vias').value);render();};
+$('nome').onchange=()=>{
+  const name=$('nome').value.trim();
+  if(name && name!==routes[selected].nome){remember();routes[selected].nome=name;commit();}
+  else render();
+};
+$('tipo').onchange=()=>{remember();routes[selected].tipo=$('tipo').value;commit();};
+$('nova').onclick=()=>{
+  remember();routes.push({nome:'Via '+(routes.length+1),tipo:'rua',pontos:[]});selected=routes.length-1;commit();$('nome').focus();$('nome').select();
+};
+$('desfazer').onclick=()=>{
+  const previous=history.pop();
+  if(previous){({routes,selected}=previous);commit();}
+};
+$('remover').onclick=()=>{
+  remember();routes.splice(selected,1);selected=Math.max(0,selected-1);commit();
+};
+$('mapa').onpointerdown=event=>{
+  const route=routes[selected];
+  if(!route || event.button!==0 || drag) return;
+  const point=mapPoint(event);
+  if(!point) return;
+  const index=event.target.getAttribute('data-point');
+  if(index!==null){
+    remember();drag={index:Number(index),pointer:event.pointerId};$('mapa').setPointerCapture(event.pointerId);
+  } else if(route.pontos.length<2000){
+    remember();route.pontos.push(point);commit();
+  }
+};
+$('mapa').onpointermove=event=>{
+  if(drag?.pointer!==event.pointerId) return;
+  const point=mapPoint(event);
+  if(point){routes[selected].pontos[drag.index]=point;draw();}
+};
+$('mapa').oncontextmenu=event=>{
+  const index=event.target.getAttribute('data-point');
+  if(index===null || drag) return;
+  event.preventDefault();
+  remember();routes[selected].pontos.splice(Number(index),1);commit();
+};
+$('mapa').onpointerup=$('mapa').onpointercancel=event=>{
+  if(drag?.pointer!==event.pointerId) return;
+  drag=null;commit();
+};
+$('exportar').onclick=()=>{
+  const url=URL.createObjectURL(new Blob([packagePlan(routes)],{type:'application/json'}));
+  const link=document.createElement('a');link.href=url;link.download='vale-do-sul-tracado.json';link.click();
+  setTimeout(()=>URL.revokeObjectURL(url),1000);
+};
+$('importar').onclick=()=>$('arquivo').click();
+$('arquivo').onchange=async()=>{
+  const file=$('arquivo').files[0];
+  try {
+    if(!file) return;
+    if(file.size>4*1024*1024) throw new Error('O arquivo ultrapassa 4 MB.');
+    const next=readPlan(await file.text());
+    remember();routes=next;selected=0;commit();
+  } catch(error) {notify(error.message,true);}
+  finally {$('arquivo').value='';}
+};
+render();
+notify(initialError || 'O arco oeste e norte fecha a volta pela ilha com a BR-116.',!!initialError);
+</script>
+</html>

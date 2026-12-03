@@ -12,7 +12,7 @@ function phoneNode(tag,cls,text){const el=document.createElement(tag);if(cls)el.
 function phoneButton(label,cls,action){const el=phoneNode('button',cls,label);el.type='button';el.addEventListener('click',action);return el;}
 function phoneMessage(message,error){$('phoneFeedback').textContent=message;$('phoneFeedback').classList.toggle('error',!!error);}
 function openPhone(app='home'){
-  if(!started||player.dead||player.trans||player.grabbedBy||player.stun>0)return;
+  if(!started||player.dead||player.trans||player.grabbedBy||player.stun>0||window.vehicleAccess?.active)return;
   if(!coastPhone.open)coastPhone.returnToMenu=paused;
   closeSelectionWheel(false);paused=true;coastPhone.open=true;
   Object.keys(keys).forEach(k=>keys[k]=false);dragging=false;weapons.trigger=false;weapons.fired=false;

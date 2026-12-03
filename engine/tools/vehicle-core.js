@@ -11,7 +11,7 @@
 // id            [a-z0-9_-], 1..64, único entre definições e modelos
 // base          id de outro veículo do qual herda (variante)
 // displayName, manufacturer, description
-// vehicleType   automobile | motorcycle | bus | truck | van | other
+// vehicleType classifica a carroceria. serviceRole classifica a função, independentemente da carroceria.
 // status        draft | ready          enabled, favorite  (não são herdados)
 // model         { asset: pasta em assets/models, hash: sha256 do model.json }
 // wheels        { "<índice>": { pos:[x,y,z] m, radius m, width m, rot:[x,y,z] graus } }
@@ -39,10 +39,16 @@ const registry = require('./vehicle-parts-registry');
 const SCHEMA_VERSION = 1;
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const RESERVED = /^(index|constructor|prototype|con|prn|aux|nul|com\d|lpt\d)$/;
-const FIELDS = ['schemaVersion', 'id', 'base', 'displayName', 'manufacturer', 'description', 'vehicleType', 'status', 'enabled', 'favorite',
+const FIELDS = ['schemaVersion', 'id', 'base', 'displayName', 'manufacturer', 'description', 'vehicleType', 'serviceRole', 'status', 'enabled', 'favorite',
   'model', 'wheels', 'anchors', 'colliders', 'handling', 'audio', 'parts', 'slots', 'appearance', 'gameplay'];
 const OWN_ONLY = ['schemaVersion', 'id', 'base', 'status', 'enabled', 'favorite'];       // não passam da base para a variante
-const TYPES = ['automobile', 'motorcycle', 'bus', 'truck', 'van', 'other'];
+const TYPES = ['automobile', 'pickup', 'suv', 'motorcycle', 'bus', 'truck', 'van', 'equipment', 'other'];
+const SERVICE_ROLES = ['civilian', 'police', 'fire', 'medical', 'military', 'taxi', 'media', 'security', 'utility', 'funeral', 'construction', 'agriculture', 'freight', 'commercial'];
+const LEGACY_SERVICE_ROLES = {
+  policia: 'police', choque: 'police', pf: 'police', caveirao: 'police', bombeiros: 'fire', samu: 'medical',
+  exercito: 'military', imprensa: 'media', forte: 'security', funeraria: 'funeral', rural: 'agriculture',
+  obra: 'construction', carga: 'freight'
+};
 const KIND_TYPE = { car: 'automobile', bike: 'motorcycle', bus: 'bus' };
 const TRAFFIC_REGIONS = ['sp', 'rj', 'rodovia'];
 const LEGACY_FILES = ['vehicle-repairs.json', 'vehicle-drivetrains.json', 'vehicle-appearance-families.json', 'vehicle-import-variants.json'];
@@ -129,6 +135,7 @@ function checkSchema(def) {
     if (def[k] !== undefined && (typeof def[k] !== 'string' || def[k].length > max || (k === 'displayName' && !def[k].trim()))) err(k, 'Texto inválido (até ' + max + ' caracteres).');
   }
   if (def.vehicleType !== undefined && !TYPES.includes(def.vehicleType)) err('vehicleType', 'Use ' + TYPES.join(', ') + '.');
+  if (def.serviceRole !== undefined && !SERVICE_ROLES.includes(def.serviceRole)) err('serviceRole', 'Função de serviço desconhecida.');
   if (def.status !== undefined && !['draft', 'ready'].includes(def.status)) err('status', 'Use draft ou ready.');
   for (const k of ['enabled', 'favorite']) if (def[k] !== undefined && typeof def[k] !== 'boolean') err(k, 'Precisa ser verdadeiro ou falso.');
   if (def.model !== undefined && obj(def.model, 'model')) {
@@ -230,6 +237,14 @@ function createVehicleCore(opts) {
   const legacyVehicle = id => { const m = manifest(id); return m && has(KIND_TYPE, m.kind || 'car') ? m : null; };   // armas e props ficam de fora
   const modelHash = id => { try { return crypto.createHash('sha256').update(fs.readFileSync(manifestFile(id))).digest('hex'); } catch (e) { return undefined; } };
   const catalogEntry = id => ((quiet(path.join(root, 'assets', 'catalog.json')) || {}).vehicles || []).find(v => v.id === id);
+  const catalogLabels = () => quiet(path.join(dataDir, 'vehicle-catalog-labels.json')) || {};
+  const groupFor = (groups, id) => Object.keys(groups || {}).find(key => Array.isArray(groups[key]) && groups[key].includes(id));
+  function catalogClass(asset, type, role) {
+    if (role !== 'civilian' && role !== 'freight' && !(type === 'truck' && role === 'construction')) return 'service';
+    if (groupFor(catalogLabels().classes, asset) === 'sport' && ['automobile', 'pickup', 'suv'].includes(type)) return 'sport';
+    if (type === 'truck' || type === 'bus' || type === 'motorcycle') return type;
+    return ['automobile', 'pickup', 'suv', 'van'].includes(type) ? 'standard' : 'other';
+  }
   /* modelo trazido pela importação (assets/models/<id>/import.json): sai junto com o veículo */
   const importFile = id => path.join(modelDir, id, 'import.json');
   const imported = id => validId(id) && fs.existsSync(importFile(id));
@@ -277,7 +292,13 @@ function createVehicleCore(opts) {
     const own = lookup(id, pending), merged = defs.reverse().reduce((acc, d) => merge(acc, inheritable(d)), {});
     const asset = (merged.model && merged.model.asset) || (legacyVehicle(chain[chain.length - 1]) ? chain[chain.length - 1] : undefined);
     const man = asset && legacyVehicle(asset), listed = catalogEntry(id);
-    const resolved = merge(man ? { displayName: man.name || id, vehicleType: KIND_TYPE[man.kind || 'car'], model: { asset } } : { displayName: id }, merged);
+    const labels = catalogLabels(), displayName = labels.names?.[asset];
+    const service = asset && (catalogEntry(asset)?.service || man?.service || man?.physics?.service);
+    const serviceRole = groupFor(labels.roles, asset) || (has(LEGACY_SERVICE_ROLES, service) ? LEGACY_SERVICE_ROLES[service] : 'civilian');
+    const resolved = merge(man ? {
+      displayName: typeof displayName === 'string' && displayName ? displayName : man.name || id,
+      vehicleType: groupFor(labels.types, asset) || KIND_TYPE[man.kind || 'car'], serviceRole, model: { asset }
+    } : { displayName: id, serviceRole: 'civilian' }, merged);
     if (asset) resolved.model = { ...resolved.model, asset };
     Object.assign(resolved, { schemaVersion: SCHEMA_VERSION, id });
     if (own && own.base) resolved.base = own.base;
@@ -691,7 +712,8 @@ function createVehicleCore(opts) {
     try {
       own = readDef(id);
       const { resolved: r } = resolve(id);
-      return { id, source: source(), imported: imported(id), displayName: r.displayName, manufacturer: r.manufacturer || '', vehicleType: r.vehicleType || null, base: r.base || null, asset: (r.model && r.model.asset) || null,
+      const asset = r.model?.asset || null;
+      return { id, source: source(), imported: imported(id), displayName: r.displayName, manufacturer: r.manufacturer || '', vehicleType: r.vehicleType || null, serviceRole: r.serviceRole, catalogClass: catalogClass(asset, r.vehicleType, r.serviceRole), base: r.base || null, asset,
         status: r.status, enabled: r.enabled, favorite: r.favorite, trafficEnabled: r.gameplay.trafficEnabled, revision: revisionOf(own) };
     } catch (e) {
       if (!(e instanceof VehicleError)) throw e;
@@ -705,7 +727,8 @@ function createVehicleCore(opts) {
     memo = new Map();
     try { all = [...new Set([...legacy, ...definitionIds()])].sort().map(summary); } finally { memo = null; }
     const vehicles = all.filter(v => (!q || (v.id + ' ' + v.displayName + ' ' + (v.manufacturer || '')).toLowerCase().includes(q))
-        && (!args.vehicleType || v.vehicleType === args.vehicleType) && (!args.source || v.source === args.source));
+        && (!args.vehicleType || v.vehicleType === args.vehicleType) && (!args.serviceRole || v.serviceRole === args.serviceRole)
+        && (!args.catalogClass || v.catalogClass === args.catalogClass) && (!args.source || v.source === args.source));
     return { vehicles };
   }
   function inspect({ id } = {}) {

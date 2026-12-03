@@ -31,6 +31,7 @@ function convertVehicle(cfg) {
   }
   const presetsFile = path.join(root, 'data', 'vehicle-import-variants.json');
   const preset = fs.existsSync(presetsFile) ? require(presetsFile).find(entry => entry.replaceOriginal && entry.id === cfg.id) : null;
+  const alphaTextures = new Set((cfg.alphaTextures || preset?.alphaTextures || []).map(name => name.toLowerCase()));
   const wheelDummy = /^wheel_([lr][fbm])_dummy$/i;        // m = eixo do meio (6x2/6x4/bitruck)
   /** dummy de roda acima do quadro, em qualquer profundidade (-1 se não houver): há mods com a malha neta do dummy */
   const mountOf = frame => { for (let i = dff.frames[frame].parent; i >= 0; i = dff.frames[i].parent) if (wheelDummy.test(dff.frames[i].name)) return i; return -1; };
@@ -91,6 +92,7 @@ function convertVehicle(cfg) {
     const key = [tex || (m.tex ? '?' + m.tex.toLowerCase() : null), glass ? 'g' : m.color.slice(0, 3).join('.'), alpha.toFixed(2)].join('|');
     if (!matKey.has(key)) {
       const o = { tex, color: glass || paint ? [255, 255, 255] : m.color.slice(0, 3), opacity: glass ? Math.min(0.24, alpha) : +alpha.toFixed(2), glass, paint };
+      if (tex && alphaTextures.has(tex.toLowerCase())) o.alpha = true;
       if (tex && LAMP_TEX.test(tex)) o.lamp = true;
       const gn = m.tex && !tex ? m.tex.toLowerCase() : null;
       if (gn === 'carplate') { o.plate = 'front'; o.color = [255, 255, 255]; o.paint = false; }      // placa: o jogo desenha uma placa Mercosul

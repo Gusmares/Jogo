@@ -175,7 +175,7 @@ IN.trunk.build(true);IN.palmTrunk.build(true);IN.branch.build(true);IN.log.build
 const lhMat=new THREE.MeshStandardMaterial({color:0xfff2b0,emissive:0xffe08a,emissiveIntensity:0}),lhBeam=new THREE.Mesh(
   new THREE.ConeGeometry(14,160,18,1,true).rotateX(-Math.PI/2).translate(0,0,80),
   new THREE.MeshBasicMaterial({color:0xfff0b0,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:false}));
-{
+if(SceneRuntime.city) {
   let best=null,bd=0;
   for(let x=-X1+100;x<-300;x+=20)for(let z=Z0+60;z<-300;z+=20){const h=Hq(x,z);if(h>1&&h<8&&slopeAt(x,z)<0.2){const d=Math.hypot(x,z);if(d>bd){bd=d;best=[x,z,h];}}}
   if(best){

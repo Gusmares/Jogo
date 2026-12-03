@@ -9,6 +9,7 @@ const write = (rel, data) => { fs.mkdirSync(path.dirname(at(rel)), { recursive: 
 write('neon.project.json', { name: 'teste' });
 write('assets/models/gol/model.json', { name: 'Gol', kind: 'car', wheels: [] });
 write('js/entities/car-physics-core.js', fs.readFileSync(path.resolve(__dirname, '../../projects/neon-coast/js/entities/car-physics-core.js'), 'utf8'));
+write('js/entities/car-factory-specs.js', fs.readFileSync(path.resolve(__dirname, '../../projects/neon-coast/js/entities/car-factory-specs.js'), 'utf8'));
 const snapshot = () => fs.readdirSync(root, { recursive: true }).sort()
   .map(f => fs.statSync(at(f)).isFile() ? f + ':' + fs.readFileSync(at(f), 'utf8') : f).join('|');
 

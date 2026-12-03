@@ -42,7 +42,7 @@ async function rotateTraffic() {
   if (trafficModels.length > TRAFFIC_POOL) trafficModels.splice(Math.floor(Math.random() * (trafficModels.length - 1)), 1);
 }
 const trafficReady = assetCatalogReady.then(async catalog => {
-  if (window.NEON_EDITOR) return trafficModels;
+  if (window.NEON_EDITOR || !SceneRuntime.city) return trafficModels;
   await Promise.all([vehicleDefsReady, loadTrafficProfiles()]);
   trafficCatalog = VehicleDefs.traffic(catalog.vehicles);          // respeita desativados e o que foi marcado nas definições
   const first = []; for (let k = 0; k < 10; k++) { const v = drawCatalogModel(); if (!v) break; first.push(v); trafficModels.push({ id: v.id, man: { trafficWeight: 0 }, placeholder: true }); }

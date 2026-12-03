@@ -35,8 +35,11 @@ async function pickProjectFolder() {
 function useProject(root) {
   current = path.resolve(root); remember(current);
   const statics = require(path.join(ENGINE, 'tools', 'static-server.js'))(current, { '/__ed/': path.join(ENGINE, 'editor') });
-  delete require.cache[require.resolve('./engine-api')];
-  const api = require('./engine-api')({
+  // O executável já lê a interface e as ferramentas do workspace. A API deve
+  // vir da mesma instalação para que a interface e as rotas evoluam juntas.
+  const apiPath = require.resolve(path.join(ENGINE, 'app', 'engine-api.js'));
+  delete require.cache[apiPath];
+  const api = require(apiPath)({
     root: current, engine: ENGINE, desktop: true, recent,
     pick: async b => { const r = await dialog.showOpenDialog(editorWin, { title: b.title || 'Escolher arquivo', properties: [b.dir ? 'openDirectory' : 'openFile'].concat(b.multi ? ['multiSelections'] : []), filters: b.filters || [] }); return r.canceled ? [] : r.filePaths; },
     play: async b => openGame(b),

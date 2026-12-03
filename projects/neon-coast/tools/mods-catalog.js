@@ -92,5 +92,7 @@ if (ARMAS) {
     out.weapons.push({ id: uid('w_' + file), name, style, dff: rel(f), txd: rel(t), capacity: cap, interval, reload });
   }
 }
+const retired = new Set(require('../data/vehicle-retired.json'));
+out.vehicles = out.vehicles.filter(vehicle => !retired.has(vehicle.id));
 fs.writeFileSync(path.join(__dirname, 'auto-catalog.json'), JSON.stringify(out, null, 1));
 console.log('veículos', out.vehicles.length, '(serviço', out.vehicles.filter(v => v.service).length + ')', '| skins', out.skins.length, '(polícia', out.skins.filter(s => s.role === 'policia').length + ', facção', out.skins.filter(s => s.role === 'faccao').length + ')', '| armas', out.weapons.length);

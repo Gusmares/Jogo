@@ -290,7 +290,7 @@ function buildFavela(F) {
   console.info('Favela', F.name + ':', placed.length, 'casas,', FAVELA.alleys.length, 'vielas,', tanks.length, "caixas d'agua,", npcSpots.filter(s => s.area === 'fav').length, 'cenas');
   return FAVELA;
 }
-for (const F of FAVS) buildFavela(F);
+if (SceneRuntime.city) for (const F of FAVS) buildFavela(F);
 const FAVELA = FAVELAS[0];
 /* favela mais próxima de um ponto (para polícia e NPCs) */
 const favelaAt = (x, z) => { const F = favAt(x, z); return FAVELAS.find(v => v.F === F) || FAVELA; };

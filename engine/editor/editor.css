@@ -743,9 +743,11 @@ body.ed-ae #edApp { grid-template: "top top top" 82px "left view right" minmax(2
 .vi-dialog { width: min(1480px, 98vw); height: min(880px, 94vh); max-width: none; max-height: none; padding: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line2); border-radius: 10px; }
 .vi-dialog[open] { display: flex; flex-direction: column; gap: 8px; }
 .vi-dialog::backdrop { background: #0c111bba; }
-.vi-dialog header, .vs-bar, .vs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.vi-dialog header { justify-content: space-between; }
-.vi-dialog header > select { flex: 1; min-width: 200px; max-width: 460px; }
+.vs-bar, .vs-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.vi-dialog > header { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
+.vi-dialog > header h2 { text-align: center; font-size: clamp(14px, 2vw, 20px); }
+.vs-back::before { content: '←' / ''; margin-inline-end: 6px; }
+.vs-bar > select { flex: 1 1 200px; min-width: 0; max-width: 460px; }
 .vi-dialog h2, .vi-dialog h3, .vi-status, .vs-panel p { margin: 0; }
 .vs-modes { display: inline-flex; }
 .vs-live { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
@@ -836,6 +838,8 @@ body.ed-ae #edApp { grid-template: "top top top" 82px "left view right" minmax(2
 .vr-status.bad { color: #ff9b9b; }
 .vr-content { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 12px; }
 .vr-grid { overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); grid-auto-rows: max-content; gap: 8px; align-content: start; }
+.vr-category { grid-column: 1 / -1; margin: 8px 0 2px; }
+.vr-service-group { color: var(--dim); margin-top: 3px; }
 .vr-card { position: relative; display: grid; }
 .vr-card .vr-open { display: flex; flex-direction: column; align-items: stretch; gap: 2px; padding: 6px; text-align: left; min-width: 0; }
 .vr-card.on .vr-open { border-color: var(--sel); background: var(--acc-soft); }
