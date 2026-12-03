@@ -58,7 +58,7 @@ function settleCarRest(c,p,input,dt){
   const still=p.grounded>=2&&Math.hypot(p.vx,p.vz)<.02&&Math.abs(p.vy)<.02&&Math.abs(p.yawV)<.005&&Math.abs(p.pitchV)<.01&&Math.abs(p.rollV)<.01;
   p.restT=still?(p.restT||0)+dt:0;
   if(p.restT<SIM_LOD.REST_AFTER)return;
-  p.vx=p.vy=p.vz=p.yawV=p.pitchV=p.rollV=0;c.speed=p.lastSpeed=p.accel=p.slip=p.wheelspin=0;
+  p.vx=p.vy=p.vz=p.yawV=p.pitchV=p.rollV=0;if(p.W)p.W=[0,0,0];c.speed=p.lastSpeed=p.accel=p.slip=p.wheelspin=0;
   for(const w of p.wheels){w.slipSpin=0;w.skidEffect=0;}
   p.rest={x:c.x,z:c.z,h:c.h,y:p.y,cfg:p.cfg,steer:input.steer||0,lost:lostWheels(p)};
 }
@@ -93,7 +93,7 @@ function moveCarFar(c,target,diff,dt){
   driveCar(c,dt);
   const sh=Math.sin(c.h),ch=Math.cos(c.h),front=carGroundHeight(c.x+sh*p.a,c.z+ch*p.a),rear=carGroundHeight(c.x-sh*p.b,c.z-ch*p.b);
   p.pitch=-Math.atan2(front-rear,p.wheelbase);p.roll=0;p.y=(front+rear)/2+k.cg*Math.cos(p.pitch);c.y=p.y-k.cg;
-  p.vx=sh*c.speed;p.vz=ch*c.speed;p.vy=p.yawV=p.pitchV=p.rollV=0;p.lastX=c.x;p.lastZ=c.z;p.lastSpeed=c.speed;
+  p.vx=sh*c.speed;p.vz=ch*c.speed;p.vy=p.yawV=p.pitchV=p.rollV=0;p.rolling=p.freeActive=false;p.dig=0;p.lastX=c.x;p.lastZ=c.z;p.lastSpeed=c.speed;
   p.accel=p.slip=p.beta=p.impact=p.airTime=p.wheelspin=0;p.grounded=p.wheels.length;p.rest=null;p.restT=0;
   for(const w of p.wheels){w.contact=true;w.offset=0;w.slipSpin=0;w.skidEffect=0;w.lastLength=undefined;w.alpha=undefined;w.spin+=c.speed/w.r*dt;}
 }
@@ -102,7 +102,8 @@ function advanceCarPhysics(c,dt,input){
   c.crashCd=Math.max(0,c.crashCd-dt);
   const idle=SIM_LOD.enabled&&c!==player.car&&!c.control&&!input.handbrake&&Math.abs(input.throttle||0)<.01&&(input.park||input.brake>.1);
   if(p.rest){if(idle&&carStillResting(c,p,input))return;p.rest=null;p.restT=0;}
-  CarPhysics.step(c,c===player.car?input:{...input,maxSpeed:(c.handling||{}).maxSpeed||46},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
+  const drive=typeof damageDriveInput==='function'?damageDriveInput(c,input):input;      // motor machucado entrega menos (damage.js); sem dano é a mesma entrada
+  CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
   if(carGroundHeight(c.x,c.z)<-1.6){c.x=ox;c.z=oz;p.vx*=.5;p.vz*=.5;CarPhysics.syncSpeed(c);}
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
     const q={x:cx,z:cz},hit=pushOut(q,c.cr,nearby(cx,cz));
@@ -114,7 +115,7 @@ function advanceCarPhysics(c,dt,input){
     if(typeof applyVehicleDamage==='function'){const bx=hit.box,thin=bx&&Math.max(bx.x1-bx.x0,bx.z1-bx.z0)<1.3;applyVehicleDamage(c,impact,null,cx-hit.nx*c.cr,cz-hit.nz*c.cr,hit.nx,hit.nz,{kind:thin?'pole':'wall'});}
   }
   /* capotamento: p.hits = um evento por quique de carroceria (teto/lateral/assoalho; dv em m/s); a raspagem não gera evento. Mesmo caminho de dano da queda ('land' já amassa o teto de carro capotado) */
-  if(p.hits&&p.hits.length){let hi=p.impact;for(const h of p.hits)hi=Math.max(hi,h.dv);p.hits.length=0;if(hi>0){physicsCrash(c,hi);if(typeof applyVehicleDamage==='function'&&hi>4)applyVehicleDamage(c,hi,null,c.x,c.z,undefined,undefined,{kind:'land'});}p.impact=0;}
+  if(p.hits&&p.hits.length){let hi=p.impact,peak=null;for(const h of p.hits)if(h.dv>=hi){hi=h.dv;peak=h;}p.hits.length=0;if(hi>0){physicsCrash(c,hi);if(typeof applyVehicleDamage==='function'&&hi>4)applyVehicleDamage(c,hi,null,c.x,c.z,undefined,undefined,{kind:'land',ev:peak});}p.impact=0;}
   else if(p.impact){physicsCrash(c,p.impact);if(typeof applyVehicleDamage==='function'&&p.impact>9)applyVehicleDamage(c,p.impact,null,c.x,c.z,undefined,undefined,{kind:'land'});p.impact=0;}
   p.lastX=c.x;p.lastZ=c.z;
   if(idle)settleCarRest(c,p,input,dt);else p.restT=0;

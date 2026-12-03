@@ -391,6 +391,43 @@ function sfxImpact(c, impact, scrape, x, z, kind) {
   else if (impact < 14) sfxPlay('batida.media', { pos, ref, vol });
   else { sfxPlay('batida.forte', { pos, ref, vol }); sfxPlay('batida.metal', { pos, ref, vol: vol * 0.8 }); }
 }
+/* ---------- destruição: sons sintetizados (não há gravação de vidro, fogo nem explosão) + peças que se soltam ---------- */
+function sfxNoiseBuffer() {
+  if (sfx.noiseBuf) return sfx.noiseBuf;
+  const ac = sfx.ac, b = ac.createBuffer(1, ac.sampleRate, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  return sfx.noiseBuf = b;
+}
+/* ruído filtrado com varredura de frequência + (opcional) tom grave; pos = [x,y,z] */
+function sfxSynth(o) {
+  if (!sfx.master || !sfxInit() || (o.pos && sfxDistance(o.pos[0], o.pos[2]) > (o.range || 160))) return;
+  sfx.synthT = sfx.synthT || {}; if (o.key) { if (sfx.time - (sfx.synthT[o.key] || -9) < (o.gap || 0.1)) return; sfx.synthT[o.key] = sfx.time; }
+  const ac = sfx.ac, t = ac.currentTime, dur = o.dur || 0.4, g = ac.createGain(), src = ac.createBufferSource(), f = ac.createBiquadFilter();
+  src.buffer = sfxNoiseBuffer(); src.loop = true; f.type = o.type || 'lowpass'; f.frequency.setValueAtTime(o.f0 || 1200, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, o.f1 || o.f0 || 400), t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(o.vol === undefined ? 0.6 : o.vol, t + (o.attack || 0.005)); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  src.connect(f); f.connect(g);
+  const out = o.pos ? (() => { const p = sfxPanner(o.pos[0], o.pos[1], o.pos[2], o.ref || 10); p.connect(sfx.bus.batidas || sfx.master); return p; })() : (sfx.bus.batidas || sfx.master);
+  g.connect(out); src.start(t); src.stop(t + dur + 0.05);
+  if (o.tone) { const osc = ac.createOscillator(), og = ac.createGain(); osc.frequency.setValueAtTime(o.tone[0], t); osc.frequency.exponentialRampToValueAtTime(o.tone[1], t + dur); og.gain.setValueAtTime(o.tone[2], t); og.gain.exponentialRampToValueAtTime(0.0001, t + dur); osc.connect(og); og.connect(out); osc.start(t); osc.stop(t + dur + 0.05); }
+  src.onended = () => { g.disconnect(); f.disconnect(); };
+}
+/* zone: bumperF/bumperR/hood/trunk/door (peça solta), 'glass', 'lamp', 'stall', 'engine' (motor morreu), 'crackle' (fogo), 'explosion' */
+function sfxPartBreak(c, zone) {
+  if (!sfx.master || !c || !c.mesh) return;
+  const pos = [c.x, sfxCarY(c), c.z], mine = c === player.car, ref = mine ? 12 : 7;
+  if (zone === 'glass') sfxSynth({ pos, ref, type: 'highpass', f0: 5200, f1: 2400, dur: 0.35, vol: 0.5, key: 'glass:' + sfxCarId(c), gap: 0.2 });
+  else if (zone === 'lamp') sfxSynth({ pos, ref, type: 'bandpass', f0: 4200, f1: 1800, dur: 0.16, vol: 0.4, key: 'lamp:' + sfxCarId(c), gap: 0.2 });
+  else if (zone === 'stall') { sfxPlay('motor.estouro', { pos, ref, vol: 0.8 }); }
+  else if (zone === 'engine') { sfxPlay('motor.estouro', { pos, ref, vol: 1, rate: 0.7 }); sfxSynth({ pos, ref, type: 'lowpass', f0: 900, f1: 120, dur: 0.7, vol: 0.5, tone: [90, 35, 0.4] }); }
+  else if (zone === 'crackle') sfxSynth({ pos, ref: 8, type: 'bandpass', f0: 2600 + Math.random() * 2400, f1: 900, dur: 0.07, vol: 0.28, key: 'fire:' + sfxCarId(c), gap: 0.12 });
+  else if (zone === 'explosion') {
+    sfxSynth({ pos: [c.x, sfxCarY(c), c.z], ref: 40, range: 420, type: 'lowpass', f0: 2600, f1: 70, dur: 2.4, vol: 1, attack: 0.01, tone: [75, 24, 0.9] });
+    sfxSynth({ pos: [c.x, sfxCarY(c), c.z], ref: 40, range: 420, type: 'bandpass', f0: 5000, f1: 600, dur: 0.6, vol: 0.55, attack: 0.002 });
+  } else {                                                                                       // peça de lataria que solta/arranca
+    sfxPlay('batida.metal', { pos, ref, vol: 0.8, rate: 0.75 + Math.random() * 0.5 });
+    sfxSynth({ pos, ref, type: 'bandpass', f0: 1800, f1: 500, dur: 0.25, vol: 0.35, key: 'part:' + sfxCarId(c), gap: 0.15 });
+  }
+}
 function sfxEngineOn() { return sfx.engineOn && !!sfx.master && !!player.car; }
 function sfxMute() { if (sfx.master) sfx.master.gain.setTargetAtTime(0, sfx.ac.currentTime, 0.03); }
 
