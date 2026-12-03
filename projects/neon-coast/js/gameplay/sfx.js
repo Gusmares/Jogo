@@ -1,0 +1,399 @@
+/* NEON COAST — efeitos sonoros gravados (assets/audio/manifest.json, gerado por engine/tools/audio-import.js).
+   Motor em camadas por giro/carga, pneus, batidas, portas, buzina (tecla E), motores dos carros próximos em 3D e ambiente.
+   Observa o estado do jogo a cada quadro; os poucos avisos diretos são sfxImpact (damage.js), sfxDoor (vehicle-anim.js),
+   sfxPlay (weapons.js), sfxEngineOn (input.js) e sfxMute (pausa). Sem a pasta de áudio tudo fica desligado e o jogo
+   usa o som sintetizado de antes. O rádio não passa por aqui. */
+'use strict';
+const SFX_PRELOAD = /^(carro.porta|batida.|pneu.(chiado|estoura)|motor.(partida|marcha|estouro)|arma.|passos|carro.buzina)/;
+const SFX_MAX_LOOPS = 48, SFX_MAX_SHOTS = 16, SFX_MAX_OTHERS = 3;
+const sfx = {
+  m: null, ac: null, master: null, bus: {}, buffers: new Map(), loops: new Map(), engines: new Map(), shots: [], last: {},
+  frame: 0, time: 0, dt: 0, car: null, state: null, engineOn: false, others: [], othersT: 0, ambientT: 0, amb: {}, timers: {}, impacts: [], scrapes: new Map(),
+  stats: { decoded: 0, failed: 0, played: {}, loopsStarted: {} }
+};
+const sfxReady = window.NEON_EDITOR ? Promise.resolve(false) : fetch('assets/audio/manifest.json', { cache: 'no-store' })
+  .then(r => r.ok ? r.json() : null)
+  .then(m => { if (!m || !m.sons || !m.motor) return false; sfx.m = m; return true; })
+  .catch(() => false);
+
+const sfxClamp = (v, a, b) => v < a ? a : v > b ? b : v;
+const sfxSmooth = (a, b, v) => { const t = sfxClamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+
+function sfxInit() {
+  if (sfx.master) return true;
+  if (!sfx.m || typeof audio === 'undefined' || !audio) return false;
+  const ac = sfx.ac = audio.ac, comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -10; comp.knee.value = 8; comp.ratio.value = 6; comp.attack.value = 0.004; comp.release.value = 0.2;
+  sfx.master = ac.createGain(); sfx.master.gain.value = 0; sfx.master.connect(comp); comp.connect(ac.destination);
+  const g = sfx.m.geral || {};
+  for (const name of ['motor', 'pneus', 'batidas', 'carro', 'armas', 'passos', 'ambiente']) {
+    const node = ac.createGain(); node.gain.value = g[name] === undefined ? 0.7 : g[name]; node.connect(sfx.master); sfx.bus[name] = node;
+  }
+  for (const [id, ev] of Object.entries(sfx.m.sons)) if (SFX_PRELOAD.test(id)) (ev.arquivos || []).forEach(sfxBuffer);   // avulsos curtos: prontos já na primeira vez
+  return true;
+}
+
+/* ---------- arquivos: carregados só quando pedidos ---------- */
+function sfxBuffer(file) {
+  const cached = sfx.buffers.get(file);
+  if (cached !== undefined) return cached || null;
+  sfx.buffers.set(file, null);                                  // carregando
+  fetch('assets/audio/' + file.split('/').map(encodeURIComponent).join('/'))
+    .then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); })
+    .then(data => sfx.ac.decodeAudioData(data))
+    .then(buf => { sfx.buffers.set(file, buf); sfx.stats.decoded++; })
+    .catch(e => { sfx.buffers.set(file, false); sfx.stats.failed++; console.warn('Som não carregado: ' + file, e && e.message); });
+  return null;
+}
+/* cópia do som com o fim fundido no começo: o loop não estala */
+function sfxLoopBuffer(file, motor) {
+  const key = 'loop:' + file, done = sfx.buffers.get(key);
+  if (done) return done;
+  const src = sfxBuffer(file); if (!src) return null;
+  const fade = Math.min(Math.floor(src.sampleRate * (motor ? 0.03 : 0.12)), Math.floor(src.length / 8)), len = src.length - fade;
+  const out = sfx.ac.createBuffer(src.numberOfChannels, len, src.sampleRate);
+  for (let ch = 0; ch < src.numberOfChannels; ch++) {
+    const a = src.getChannelData(ch), b = out.getChannelData(ch);
+    b.set(a.subarray(0, len));
+    for (let i = 0; i < fade; i++) {
+      const t = i / fade;                                        // motor: fusão linear (sinais em fase); ruído: potência constante
+      b[i] = a[i] * (motor ? t : Math.sin(t * Math.PI / 2)) + a[len + i] * (motor ? 1 - t : Math.cos(t * Math.PI / 2));
+    }
+  }
+  sfx.buffers.set(key, out); return out;
+}
+const sfxEvent = id => sfx.m && sfx.m.sons[id];
+const sfxFileGain = file => { const a = sfx.m.arquivos && sfx.m.arquivos[file]; return a && a.ganho !== undefined ? a.ganho : 1; };
+
+function sfxPanner(x, y, z, ref) {
+  const p = sfx.ac.createPanner();
+  p.panningModel = 'equalpower'; p.distanceModel = 'inverse'; p.refDistance = ref || 6; p.rolloffFactor = 1.15; p.maxDistance = 300;
+  sfxMove(p, x, y, z, true); return p;
+}
+function sfxMove(p, x, y, z, now) {
+  if (p.positionX) {
+    if (now) { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; }
+    else { const t = sfx.ac.currentTime; p.positionX.setTargetAtTime(x, t, 0.03); p.positionY.setTargetAtTime(y, t, 0.03); p.positionZ.setTargetAtTime(z, t, 0.03); }
+  } else p.setPosition(x, y, z);
+}
+const sfxDistance = (x, z) => Math.hypot(x - camera.position.x, z - camera.position.z);
+
+/* ---------- som avulso ---------- */
+/* devolve false quando não há arquivo pronto para o evento (quem chamou pode usar o som antigo) */
+function sfxPlay(id, opts) {
+  if (!sfxInit()) return false;
+  const ev = sfxEvent(id); if (!ev || !ev.arquivos || !ev.arquivos.length) return false;
+  const o = opts || {};
+  if (o.pos && sfxDistance(o.pos[0], o.pos[2]) > (o.range || 130)) return true;
+  let i = Math.floor(Math.random() * ev.arquivos.length);
+  if (ev.arquivos.length > 1 && i === sfx.last[id]) i = (i + 1) % ev.arquivos.length;
+  sfx.last[id] = i;
+  const file = ev.arquivos[i], buf = sfxBuffer(file);
+  ev.arquivos.forEach(sfxBuffer);
+  if (!buf) return false;
+  while (sfx.shots.length >= SFX_MAX_SHOTS) { const old = sfx.shots.shift(); try { old.stop(); } catch (e) { /* já parou */ } }
+  const ac = sfx.ac, src = ac.createBufferSource(), g = ac.createGain();
+  src.buffer = buf; src.playbackRate.value = (o.rate || 1) * (1 + (Math.random() - 0.5) * (o.jitter === undefined ? 0.07 : o.jitter));
+  g.gain.value = sfxFileGain(file) * (ev.volume === undefined ? 1 : ev.volume) * (o.vol === undefined ? 1 : o.vol);
+  src.connect(g);
+  const bus = sfx.bus[ev.grupo] || sfx.master;
+  if (o.pos) { const p = sfxPanner(o.pos[0], o.pos[1], o.pos[2], o.ref); g.connect(p); p.connect(bus); } else g.connect(bus);
+  sfx.shots.push(src);
+  src.onended = () => { const k = sfx.shots.indexOf(src); if (k >= 0) sfx.shots.splice(k, 1); g.disconnect(); };
+  src.start();
+  sfx.stats.played[id] = (sfx.stats.played[id] || 0) + 1;
+  return true;
+}
+
+/* ---------- loops: quem não for atualizado num quadro some sozinho ---------- */
+function sfxStopLoop(key, v) {
+  const t = sfx.ac.currentTime;
+  v.g.gain.setTargetAtTime(0, t, 0.05);
+  v.src.onended = () => { v.g.disconnect(); if (v.pan) v.pan.disconnect(); };
+  v.src.stop(t + 0.3);
+  sfx.loops.delete(key);
+}
+function sfxLoopFile(key, file, vol, rate, o) {
+  const t = sfx.ac.currentTime;
+  let v = sfx.loops.get(key);
+  if (v && (v.file !== file || v.out !== o.out)) { sfxStopLoop(key, v); v = null; }
+  if (!v) {
+    if (vol < 0.004 || sfx.loops.size >= SFX_MAX_LOOPS) return null;
+    const buf = sfxLoopBuffer(file, o.motor); if (!buf) return null;
+    const src = sfx.ac.createBufferSource(), g = sfx.ac.createGain();
+    src.buffer = buf; src.loop = true; src.playbackRate.value = rate; g.gain.value = 0; src.connect(g);
+    v = { src, g, file, out: o.out, quiet: 0, pan: null };
+    if (o.pos) { v.pan = sfxPanner(o.pos[0], o.pos[1], o.pos[2], o.ref); g.connect(v.pan); v.pan.connect(o.out); } else g.connect(o.out);
+    src.start(0, Math.random() * buf.duration);
+    sfx.loops.set(key, v);
+    const name = o.id || file; sfx.stats.loopsStarted[name] = (sfx.stats.loopsStarted[name] || 0) + 1;
+  }
+  v.seen = sfx.frame; v.level = vol;
+  v.g.gain.setTargetAtTime(vol, t, o.slow || 0.05);
+  v.src.playbackRate.setTargetAtTime(rate, t, 0.04);
+  if (v.pan && o.pos) sfxMove(v.pan, o.pos[0], o.pos[1], o.pos[2]);
+  v.quiet = vol < 0.004 ? v.quiet + sfx.dt : 0;
+  if (v.quiet > 1.5) sfxStopLoop(key, v);
+  return v;
+}
+/* loop de um evento do manifesto (primeiro arquivo da lista) */
+function sfxLoop(key, id, vol, rate, opts) {
+  const ev = sfxEvent(id); if (!ev || !ev.arquivos || !ev.arquivos.length) return null;
+  const o = opts || {}, file = ev.arquivos[0];
+  return sfxLoopFile(key, file, vol * sfxFileGain(file) * (ev.volume === undefined ? 1 : ev.volume), rate || 1, { id, pos: o.pos, ref: o.ref, slow: o.slow, out: sfx.bus[ev.grupo] || sfx.master });
+}
+
+/* ---------- motor ---------- */
+const sfxCarId = c => c._sfxId || (c._sfxId = (sfx.nextId = (sfx.nextId || 0) + 1));
+const sfxCarY = c => c.mesh.position.y + 0.7;
+function sfxProfile(c) {
+  if (c._sfxProf) return c._sfxProf;
+  const type = c.mesh.userData.typeId, id = String(type || c.modelId || '').toLowerCase(), perfis = sfx.m.perfis || {};
+  let name = null;
+  for (const rule of sfx.m.veiculos || []) { if (id && new RegExp(rule.modelos, 'i').test(id)) { name = rule.perfil; break; } }
+  if (!name) name = c.kind === 'bike' ? 'moto' : c.kind === 'bus' ? 'pesado' : 'popular';
+  const prof = { nome: name, pitch: 1, volume: 1, filtro: 0, rpmMax: 6600, estouros: 0, buzina: 1, ...(perfis[name] || {}) };
+  if (type) c._sfxProf = prof;                                   // sem id ainda (modelo não montado): reavalia depois
+  return prof;
+}
+/* giro 0..1, acelerador, marcha e estado dos pneus, com ou sem a física completa */
+function sfxDrive(c) {
+  const p = c.physics, speed = Math.abs(c.speed || 0);
+  if (p && p.cfg && Number.isFinite(p.rpm)) {
+    const idle = p.cfg.idle || 800, red = p.cfg.redline || 6600;
+    return { n: sfxClamp((p.rpm - idle) / (red - idle), 0, 1.03), throttle: p.cutT > 0 ? 0 : sfxClamp(p.throttle || 0, 0, 1), gear: p.gear, speed, p };
+  }
+  const gear = 1 + Math.min(4, Math.floor(speed / 10));
+  return { n: sfxClamp(speed < 0.5 ? 0 : 0.22 + (speed - (gear - 1) * 10) / 10 * 0.6, 0, 1), throttle: c === player.car && keys.KeyW ? 1 : 0.3, gear: c.speed < -0.5 ? -1 : gear, speed, p: null };
+}
+function sfxEngineNode(key, prof, pos) {
+  let e = sfx.engines.get(key);
+  if (!e) {
+    const ac = sfx.ac, input = ac.createGain();
+    e = { input, filter: null, pan: null };
+    let node = input;
+    if (prof.filtro > 0) { e.filter = ac.createBiquadFilter(); e.filter.type = 'lowpass'; e.filter.frequency.value = prof.filtro; node.connect(e.filter); node = e.filter; }
+    if (pos) { e.pan = sfxPanner(pos[0], pos[1], pos[2], 7); node.connect(e.pan); node = e.pan; }
+    node.connect(sfx.bus.motor);
+    sfx.engines.set(key, e);
+  }
+  e.seen = sfx.frame;
+  if (e.pan && pos) sfxMove(e.pan, pos[0], pos[1], pos[2]);
+  return e;
+}
+/* mistura as duas camadas vizinhas do giro atual; cada uma é afinada para o giro pedido */
+function sfxLayers(key, layers, rpm, level, prof, out) {
+  if (!layers.length) return 0;
+  let i = 0; while (i < layers.length - 1 && rpm > layers[i + 1].rpm) i++;
+  const lo = layers[i], hi = layers[i + 1];
+  const t = hi ? sfxClamp(Math.log(rpm / lo.rpm) / Math.log(hi.rpm / lo.rpm), 0, 1) : 0;
+  let started = 0;
+  layers.forEach((l, k) => {
+    const w = k === i ? Math.cos(t * Math.PI / 2) : k === i + 1 ? Math.sin(t * Math.PI / 2) : 0;
+    const rate = sfxClamp(rpm / l.rpm * prof.pitch, 0.3, 3);
+    if (sfxLoopFile(key + ':' + l.rpm, l.arquivo, w * level * sfxFileGain(l.arquivo), rate, { id: 'motor', motor: true, out, slow: 0.03 })) started++;
+  });
+  return started;
+}
+function sfxPlayerEngine(c, dt) {
+  const prof = sfxProfile(c), motor = sfx.m.motor, d = sfxDrive(c);
+  let s = sfx.state;
+  if (!s || sfx.car !== c) {
+    sfx.car = c;
+    s = sfx.state = { age: c._sfxRunning ? 9 : 0, rpm: 900, load: 0, gear: d.gear, peak: 0, popCd: 0, popN: 0, lost: sfxLostWheels(c), skidding: false, chirpCd: 0 };
+    c._sfxRunning = true;
+    motor.acelerando.concat(motor.solto || []).forEach(l => sfxBuffer(l.arquivo));
+    if (s.age === 0 && sfxPlay('motor.partida')) s.starter = true;
+  }
+  s.age += dt;
+  const starting = s.age < 0.9 && !s.starter;                    // sem gravação de partida: o motor "pega" subindo e caindo o giro
+  const target = 1000 + d.n * (prof.rpmMax - 1000) + (starting ? Math.sin(s.age / 0.9 * Math.PI) * 1500 : 0);
+  s.rpm += (target - s.rpm) * (1 - Math.exp(-dt * 14));
+  s.load += (d.throttle - s.load) * (1 - Math.exp(-dt * 11));
+  const offMix = (motor.solto || []).length ? (1 - s.load) * sfxSmooth(1300, 2600, s.rpm) : 0;
+  const level = prof.volume * (0.62 + 0.38 * s.load) * sfxClamp(s.age / (s.starter ? 1.4 : 0.5), 0, 1) * (1 + (Math.random() - 0.5) * 0.04);
+  const node = sfxEngineNode('player:' + sfxCarId(c) + ':' + prof.nome, prof, null);
+  let n = sfxLayers('on:' + sfxCarId(c), motor.acelerando, s.rpm, level * Math.sqrt(1 - offMix), prof, node.input);
+  n += sfxLayers('off:' + sfxCarId(c), motor.solto || [], s.rpm, level * Math.sqrt(offMix) * 0.85, prof, node.input);
+  sfx.engineOn = n > 0;
+  /* marchas */
+  if (d.gear > 0 && s.gear > 0 && d.gear !== s.gear && s.age > 0.8) sfxPlay(d.gear > s.gear ? 'motor.marcha_sobe' : 'motor.marcha_desce', { rate: prof.pitch > 1.3 ? 1.25 : 1 });
+  s.gear = d.gear;
+  if (d.gear < 0) sfxLoop('re', 'motor.cambio_re', sfxSmooth(0.3, 5, d.speed), 0.6 + d.speed / 14);
+  /* estouros ao tirar o pé em giro alto */
+  s.popCd -= dt;
+  s.peak = d.throttle > 0.7 && d.n > 0.55 ? 0.35 : Math.max(0, s.peak - dt);
+  if (prof.estouros > 0 && s.peak > 0 && d.throttle < 0.15 && s.popCd <= 0) {
+    s.popCd = 1.4; s.peak = 0;
+    if (Math.random() < prof.estouros) { s.popN = 1 + Math.floor(Math.random() * 3); s.popT = 0.05; }
+  }
+  if (s.popN > 0) { s.popT -= dt; if (s.popT <= 0) { sfxPlay('motor.estouro', { vol: 0.7 + Math.random() * 0.3, jitter: 0.2 }); s.popN--; s.popT = 0.09 + Math.random() * 0.13; } }
+}
+
+/* ---------- pneus ---------- */
+const sfxLostWheels = c => c.physics ? c.physics.wheels.reduce((n, w) => n + (w.lost ? 1 : 0), 0) : 0;
+function sfxTires(c) {
+  const p = c.physics, d = { burn: 0, brake: 0, speed: Math.abs(c.speed || 0), surface: 'asfalto', ground: 1 };
+  if (!p) { if (c === player.car && keys.Space && d.speed > 6) d.brake = 0.8; return d; }
+  d.speed = Math.hypot(p.vx, p.vz); d.surface = p.surface || 'terra'; d.ground = p.grounded ? 1 : 0;
+  if (!d.ground) return d;
+  let skid = 0;
+  if (p.bike) skid = Math.max(sfxSmooth(1.5, 5, p.slip || 0), c === player.car && keys.Space ? sfxSmooth(3, 10, d.speed) : 0);
+  else for (const w of p.wheels) if (w.contact && !w.lost) skid = Math.max(skid, w.skidEffect || 0);
+  const amount = sfxSmooth(0.12, 0.75, skid);
+  if (amount > 0) { const spinning = p.wheelspin && p.throttle > 0.3, drift = Math.abs(p.beta || 0) > 0.22 && d.speed > 6; if (spinning || drift) d.burn = amount; else d.brake = amount; }
+  return d;
+}
+function sfxPlayerTires(c, dt) {
+  const t = sfxTires(c), s = sfx.state, paved = t.surface === 'asfalto', v = t.speed;
+  sfxLoop('burn', 'pneu.fritando', paved ? t.burn : t.burn * 0.25, 0.88 + Math.min(v, 40) / 130);
+  sfxLoop('brake', 'pneu.derrapagem', paved ? t.brake : t.brake * 0.25, 0.82 + Math.min(v, 45) / 110);
+  sfxLoop('roll', 'pneu.rolando', paved ? sfxSmooth(2, 32, v) * t.ground : 0, 0.65 + v / 55);
+  for (const [name, id] of [['terra', 'pneu.terra'], ['areia', 'pneu.areia'], ['lama', 'pneu.lama']])
+    sfxLoop('ground:' + name, id, t.surface === name ? sfxSmooth(0.5, 16, v) * t.ground : 0, 0.75 + v / 60);
+  sfxLoop('rattle', 'carro.lataria', paved ? 0 : sfxSmooth(5, 22, v) * t.ground, 0.9 + v / 120);
+  sfxLoop('wind', 'carro.vento', Math.pow(sfxSmooth(12, 50, v), 1.5), 0.8 + v / 110);
+  const sliding = t.burn + t.brake;
+  s.chirpCd -= dt;
+  if (paved && !s.skidding && sliding > 0.4 && v > 3 && s.chirpCd <= 0) { sfxPlay('pneu.chiado', { vol: Math.min(1, sliding) }); s.chirpCd = 1.6; }
+  s.skidding = s.skidding ? sliding > 0.08 : sliding > 0.4;
+  const lost = sfxLostWheels(c);
+  if (lost > s.lost) sfxPlay('pneu.estoura');
+  s.lost = lost;
+  sfxLoop('noWheel', 'pneu.sem_roda', lost ? sfxSmooth(1, 14, v) : 0, 0.7 + v / 40);
+}
+
+/* ---------- carros por perto (3D) ---------- */
+const sfxRunning = c => c !== player.car && !c.parked && !c.driverGone && !c.sleep && !c.personal && (c.ai || c.chase) && c.mesh.visible !== false;
+function sfxOtherCars(dt) {
+  sfx.othersT -= dt;
+  if (sfx.othersT <= 0) {
+    sfx.othersT = 0.3;
+    sfx.others = cars.filter(c => sfxRunning(c) && sfxDistance(c.x, c.z) < 55).sort((a, b) => sfxDistance(a.x, a.z) - sfxDistance(b.x, b.z)).slice(0, SFX_MAX_OTHERS);
+  }
+  const layers = sfx.m.motor.acelerando, low = layers.filter((l, i) => i === 0 || i === 2 || i === 4);
+  for (const c of sfx.others) {
+    if (c === player.car || cars.indexOf(c) < 0 || c.driverGone) continue;
+    c._sfxRunning = true;
+    const prof = sfxProfile(c), d = sfxDrive(c), pos = [c.x, sfxCarY(c), c.z], id = sfxCarId(c);
+    const target = 1000 + d.n * 0.8 * (prof.rpmMax - 1000);
+    c._sfxRpm = c._sfxRpm ? c._sfxRpm + (target - c._sfxRpm) * (1 - Math.exp(-dt * 8)) : target;
+    const node = sfxEngineNode('car:' + id + ':' + prof.nome, prof, pos);
+    sfxLayers('car:' + id, low, c._sfxRpm, prof.volume * (0.7 + 0.3 * d.throttle), prof, node.input);
+    const t = sfxTires(c);
+    sfxLoop('skid:' + id, 'pneu.derrapagem', t.surface === 'asfalto' ? Math.max(t.burn, t.brake) * 0.8 : 0, 0.9 + t.speed / 120, { pos });
+  }
+}
+/* motorista da IA buzina quando fica parado com o jogador na frente */
+function sfxAIHorns(dt) {
+  const px = player.car ? player.car.x : player.x, pz = player.car ? player.car.z : player.z;
+  for (const c of sfx.others) {
+    if (cars.indexOf(c) < 0 || c.cop || c.ems || !c.ai) continue;
+    const dx = px - c.x, dz = pz - c.z, along = dx * Math.sin(c.h) + dz * Math.cos(c.h), lat = Math.abs(-dx * Math.cos(c.h) + dz * Math.sin(c.h));
+    c._sfxWait = Math.abs(c.speed) < 0.6 && along > 0 && along < 9 && lat < 2.2 ? (c._sfxWait || 0) + dt : 0;
+    c._sfxHornCd = (c._sfxHornCd || 0) - dt;
+    if (c._sfxWait > 1.6 && c._sfxHornCd <= 0) { c._sfxHorn = 0.35 + Math.random() * 0.7; c._sfxHornCd = 6 + Math.random() * 6; }
+    if (c._sfxHorn > 0) { c._sfxHorn -= dt; sfxLoop('horn:' + sfxCarId(c), 'carro.buzina', 0.8, sfxProfile(c).buzina, { pos: [c.x, sfxCarY(c), c.z], slow: 0.01 }); }
+  }
+}
+
+/* ---------- avisos do jogo ---------- */
+function sfxDoor(c, open) {
+  if (!sfx.master || !c || !c.mesh) return;
+  sfxPlay(open ? 'carro.porta_abre' : 'carro.porta_fecha', { pos: [c.x, sfxCarY(c), c.z], ref: 4, range: 45 });
+}
+function sfxImpact(c, impact, scrape, x, z, kind) {
+  if (!sfx.master || !started || paused || !Number.isFinite(x) || !Number.isFinite(z)) return;
+  if (scrape) { sfx.scrapes.set(sfxCarId(c), { until: sfx.time + 0.28, x, y: sfxCarY(c), z, v: Math.abs(c.speed || 0) }); return; }
+  sfx.impacts = sfx.impacts.filter(i => sfx.time - i.t < 0.18);                      // os dois carros avisam a mesma batida
+  if (sfx.impacts.some(i => Math.hypot(i.x - x, i.z - z) < 4 && i.f >= impact * 0.8)) return;
+  sfx.impacts.push({ t: sfx.time, x, z, f: impact });
+  const pos = [x, sfxCarY(c), z], mine = c === player.car, ref = mine ? 14 : 7;
+  const vol = sfxClamp(0.4 + impact / 20, 0, 1);
+  if (kind === 'land') { sfxPlay('batida.media', { pos, ref, vol: vol * 0.7, rate: 0.8 }); return; }
+  if (impact < 6) sfxPlay('batida.leve', { pos, ref, vol });
+  else if (impact < 14) sfxPlay('batida.media', { pos, ref, vol });
+  else { sfxPlay('batida.forte', { pos, ref, vol }); sfxPlay('batida.metal', { pos, ref, vol: vol * 0.8 }); }
+}
+function sfxEngineOn() { return sfx.engineOn && !!sfx.master && !!player.car; }
+function sfxMute() { if (sfx.master) sfx.master.gain.setTargetAtTime(0, sfx.ac.currentTime, 0.03); }
+
+/* ---------- passos (só se o manifesto tiver arquivos) ---------- */
+function sfxFootsteps(dt) {
+  if (player.car || player.trans || player.dead) return;
+  const v = Math.hypot(player.vx, player.vz);
+  if (v < 1 || player.y > Hq(player.x, player.z) + 0.8) return;
+  sfx.stepDist = (sfx.stepDist || 0) + v * dt;
+  if (sfx.stepDist > (v > 6 ? 2.1 : 1.5)) { sfx.stepDist = 0; sfxPlay('passos', { vol: v > 6 ? 1 : 0.65, jitter: 0.15 }); }
+}
+
+/* ---------- ambiente ---------- */
+function sfxSurroundings(px, pz) {
+  const zone = typeof zoneName === 'function' ? zoneName(px, pz) : '', swamp = zone === 'Pântano';
+  let water = 0;
+  for (const [r, w] of [[25, 1.6], [70, 1]]) for (let k = 0; k < 8; k++) if (Hq(px + Math.cos(k * Math.PI / 4) * r, pz + Math.sin(k * Math.PI / 4) * r) < WL) water += w;
+  const city = inCity(px, pz, 40) ? 1 : 0, sea = swamp ? 0 : sfxSmooth(0.4, 7, water), day = 1 - nightF;
+  return {
+    'ambiente.transito_medio': city * day, 'ambiente.transito_leve': city ? nightF * 0.9 : 0.2,
+    'ambiente.multidao': day * Math.max(city * 0.8, sea), 'ambiente.ondas': sea,
+    'ambiente.vento': city ? 0.15 : 0.75, 'ambiente.arvores': swamp ? 0.8 : city ? 0.1 : 0.6,
+    'ambiente.grilos': nightF * (swamp ? 1 : city ? 0.18 : 0.8), city, sea, day, swamp
+  };
+}
+function sfxAmbient(dt) {
+  const px = player.car ? player.car.x : player.x, pz = player.car ? player.car.z : player.z;
+  sfx.ambientT -= dt;
+  if (sfx.ambientT <= 0) { sfx.ambientT = 0.5; sfx.amb = sfxSurroundings(px, pz); }
+  const a = sfx.amb, cabin = player.car ? 0.45 : 1;
+  for (const id of ['transito_medio', 'transito_leve', 'multidao', 'ondas', 'vento', 'arvores', 'grilos']) {
+    const key = 'ambiente.' + id;
+    sfxLoop(key, key, (a[key] || 0) * cabin, 1, { slow: 0.8 });
+  }
+  const chirp = (id, active, min, max) => {
+    sfx.timers[id] = (sfx.timers[id] === undefined ? Math.random() * max : sfx.timers[id]) - dt;
+    if (sfx.timers[id] > 0) return;
+    sfx.timers[id] = min + Math.random() * (max - min);
+    if (!active) return;
+    const angle = Math.random() * Math.PI * 2, r = 8 + Math.random() * 22;
+    sfxPlay(id, { pos: [px + Math.cos(angle) * r, camera.position.y + 3 + Math.random() * 5, pz + Math.sin(angle) * r], ref: 12, vol: cabin, jitter: 0.1 });
+  };
+  chirp('ambiente.passaros', a.day > 0.5 && !a.sea, a.city ? 4 : 1.5, a.city ? 11 : 5);
+  chirp('ambiente.gaivotas', a.day > 0.4 && a.sea > 0.25, 5, 16);
+  chirp('ambiente.corujas', a.day < 0.3 && (!a.city || a.swamp), 14, 40);
+}
+
+/* ---------- quadro ---------- */
+function sfxListener() {
+  const l = sfx.ac.listener, p = camera.position, f = sfx.forward || (sfx.forward = new THREE.Vector3());
+  camera.getWorldDirection(f);
+  if (l.positionX) {
+    const t = sfx.ac.currentTime;
+    for (const [param, v] of [[l.positionX, p.x], [l.positionY, p.y], [l.positionZ, p.z], [l.forwardX, f.x], [l.forwardY, f.y], [l.forwardZ, f.z]]) param.setTargetAtTime(v, t, 0.02);
+    l.upX.value = 0; l.upY.value = 1; l.upZ.value = 0;
+  } else { l.setPosition(p.x, p.y, p.z); l.setOrientation(f.x, f.y, f.z, 0, 1, 0); }
+}
+function updateSfx(elapsed) {
+  if (!sfxInit()) return;
+  const active = started && !paused, dt = Math.min(0.1, Math.max(0, elapsed || 0));
+  sfx.frame++; sfx.dt = dt; sfx.time += dt;
+  const volume = sfx.m.geral && sfx.m.geral.volume !== undefined ? sfx.m.geral.volume : 0.9;
+  sfx.master.gain.setTargetAtTime(active ? volume : 0, sfx.ac.currentTime, active ? 0.15 : 0.03);
+  if (!active) return;                                           // pausado: os loops ficam, em silêncio
+  sfxListener();
+  const c = player.car;
+  if (c && !player.dead) {
+    sfxPlayerEngine(c, dt);
+    sfxPlayerTires(c, dt);
+    sfxLoop('horn:player', 'carro.buzina', keys.KeyE ? 1 : 0, sfxProfile(c).buzina, { slow: 0.01 });
+  } else { sfx.car = null; sfx.state = null; sfx.engineOn = false; }
+  sfxOtherCars(dt);
+  sfxAIHorns(dt);
+  for (const [id, s] of sfx.scrapes) {
+    if (sfx.time > s.until) { sfx.scrapes.delete(id); continue; }
+    sfxLoop('scrape:' + id, 'batida.raspando', sfxSmooth(4, 25, s.v), 0.8 + s.v / 80, { pos: [s.x, s.y, s.z], ref: 9, slow: 0.02 });
+  }
+  sfxFootsteps(dt);
+  sfxAmbient(dt);
+  for (const [key, v] of sfx.loops) if (v.seen !== sfx.frame) sfxStopLoop(key, v);
+  for (const [key, e] of sfx.engines) if (sfx.frame - e.seen > 120) { e.input.disconnect(); if (e.filter) e.filter.disconnect(); if (e.pan) e.pan.disconnect(); sfx.engines.delete(key); }
+}

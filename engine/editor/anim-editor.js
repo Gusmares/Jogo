@@ -85,7 +85,8 @@ function aeDelKeyAt(bid, t, rotToo, posToo) {
   const b = AE.doc.bones[String(bid)]; if (!b) return;
   if (rotToo) { const i = aeKeyIdx(b.rot, t); if (i >= 0) b.rot.splice(i, 1); }
   if (posToo && b.pos) { const i = aeKeyIdx(b.pos, t); if (i >= 0) b.pos.splice(i, 1); if (!b.pos.length) delete b.pos; }
-  if (!b.rot.length) delete AE.doc.bones[String(bid)];
+  if (rotToo && b.scale) { const i = aeKeyIdx(b.scale, t); if (i >= 0) b.scale.splice(i, 1); if (!b.scale.length) delete b.scale; }
+  if (!b.rot.length) { if (b.scale || b.pos) b.rot.push([0, ...aeA().ap.restQ[aeIdx(bid)].toArray()]); else delete AE.doc.bones[String(bid)]; }
 }
 function aeBoneQ(i, t, out) {                                // valor guardado do osso em t (o clipe); osso fora do clipe: o que está na tela agora
   const a = aeA(), bid = aeBid(i), b = AE.doc && AE.doc.bones[String(bid)];
@@ -116,7 +117,7 @@ function aeTrimHist() {
   while (tot > AE_HIST_BYTES && AE.redo.length > AE_HIST_MIN) tot -= AE.redo.shift().length;
 }
 function aeEnd() {
-  if (AE.pend === null) return; const now = JSON.stringify(AE.doc);
+  if (AE.pend === null) return; if (typeof atGuard === 'function') atGuard(AE.pend); const now = JSON.stringify(AE.doc);
   if (now !== AE.pend) { AE.undo.push(AE.pend); AE.redo.length = 0; aeTrimHist(); AE.syncDirty = true; }
   AE.pend = null; aeChanged(); aeRefreshAll();
 }
@@ -136,6 +137,7 @@ const AE_TOP_IDS = () => (typeof UPPER_BONE_IDS !== 'undefined' ? UPPER_BONE_IDS
 const aeW = () => (typeof weapons !== 'undefined' && AE.wi >= 0 ? weapons.items[AE.wi] : null);
 const aeWA = () => { const w = aeW(); return w && typeof wAnim === 'function' ? wAnim(w) : {}; };
 function aePoseAt(t, noGame) {                               // pose completa do ator no tempo t (clipe + composição + IK do clipe + (opcional) o que o jogo faz por cima do braço)
+  if (typeof SE !== 'undefined' && SE.on && sePose()) return;
   const a = aeA(); if (!a || !a.ap) return; const ap = a.ap, name = AE.doc ? AE.doc.id : (AE.preview ? AE.preview.name : '');
   if (!name || !findClip(name)) return;
   const A = aeWA(), key = [name, AE.compose, AE.baseName, AE.topName, AE.doc ? 1 : 0].join('|');
@@ -147,6 +149,7 @@ function aePoseAt(t, noGame) {                               // pose completa do
   else if (comp === 'over' && AE.topName && findClip(AE.topName)) { ap.time = tt; ap.setOverlay(AE.topName, AE_TOP_IDS()); ap.overlay.time = Math.min((A && A.pose) || 0, findClip(AE.topName).duration); }
   else { ap.time = tt; ap.setOverlay(null); }
   a.group.updateMatrixWorld(true); ap.update(0); a.group.updateMatrixWorld(true);
+  if (typeof cgApplyOverlay === 'function' && comp === 'under') cgApplyOverlay(a, AE.doc, tt);
   const dc = AE.doc ? findClip(name) : null;
   if (dc && comp === 'under' && dc.ik && dc.ik.length && typeof animIkApply === 'function') { animIkApply(a, dc, tt); a._ikLast = { clip: dc, t: tt }; }       // sobre uma base o gancho do AnimPlayer olha o clipe da base: aplica o IK do clipe editado à mão
   if (typeof weapons !== 'undefined' && weapons.mesh && aeW() && typeof weaponGripApply === 'function') { try { weaponGripApply(aeW(), typeof socketClipKey === 'function' ? socketClipKey(ap) : ''); } catch (e) { /* ignora */ } }
@@ -183,11 +186,12 @@ function aeSetOn(v, force) {                                 // devolve true se 
     AE.on = true; AE.ready = false; AE.loading = true; AE.tok++; document.body.classList.add('ed-ae'); const b = document.getElementById('edAnim'); if (b) b.classList.add('on');
     AE.saved = { fly: Object.assign({}, fly), near: camera.near, sel: typeof weapons !== 'undefined' ? weapons.selected : -1, h: player.h, aim: typeof weapons !== 'undefined' ? weapons.aim : 0, gripPos: weapons.gripPos, gripQ: weapons.gripQ,
       help: document.getElementById('edStHelp').textContent, orig: player.actor, origVis: player.actor ? player.actor.group.visible : false };
-    aeMountLeft(); aeRender(); aeStart(); aeResizeTl(); return true;
+    aeMountLeft(); aeRender(); aeViewportControls(); avEnter(); aeStart(); aeResizeTl(); return true;
   }
+  if (typeof SE !== 'undefined' && SE.on && !seClose()) return false;
   if (!force && !aeConfirmDiscard('O clipe "' + (AE.doc ? AE.doc.id : '') + '" tem alterações não salvas.\nSair do editor de animação e descartá-las?')) return false;
   AE.on = false; AE.loading = false; AE.ready = false; AE.tok++; AE.drag = false; AE.pend = null; AE.playing = false; document.body.classList.remove('ed-ae'); const b = document.getElementById('edAnim'); if (b) { b.classList.remove('on'); b.classList.remove('dirty'); }
-  AE.tc.detach(); AE.tc.visible = false; AE.bar.hidden = true; aeDropHelpers();
+  atAudioStop(); avExit(); AE.tc.detach(); AE.tc.visible = false; AE.bar.hidden = true; aeDropHelpers();
   const S = AE.saved; if (S) {
     Object.assign(fly, S.fly); camera.near = S.near; camera.updateProjectionMatrix(); edCamApply(); player.h = S.h; weapons.aim = S.aim;
     try { equipWeapon(-1); } catch (e) { /* sem arma */ }
@@ -211,7 +215,7 @@ async function aeBuildActor(skin) {                          // ator só do edit
   let type; try { type = await loadSkin(skin); } catch (e) { type = await loadSkin(PLAYER_SKINS[0]); }
   const a = makeActor(type); a.clips = {};
   if (typeof rigExtendActor === 'function' && !a.rig) { try { await rigExtendActor(a); } catch (e) { /* sem rig de dedos: segue com 32 ossos */ } }       // dedos (rig-extend.js): 62 ossos, listados dinamicamente
-  return a;
+  return typeof seLoadActor === 'function' ? await seLoadActor(a, skin) : a;
 }
 async function aeStart() {
   const tok = AE.tok, live = () => AE.on && tok === AE.tok;
@@ -346,7 +350,7 @@ function aeSkelUpdate() {
   const keyed = i => !!(AE.doc && AE_HAS(AE.doc.bones, String(aeBid(i))));
   for (let i = 0; i < a.bones.length; i++) {
     const j = S.joints[i], p = _aeV.setFromMatrixPosition(a.bones[i].matrixWorld); j.position.copy(p);
-    const sel = i === AE.sel; j.material.color.setHex(sel ? 0xffc400 : keyed(i) ? 0xff5fa8 : 0x8ab4ff); j.scale.setScalar(sel ? 1.8 : 1);
+    const sel = i === AE.sel || AVP.selected.has(i); j.material.color.setHex(sel ? 0xc5b58c : keyed(i) ? 0xa7b7c8 : 0x8b9cac); j.scale.setScalar(sel ? 1.8 : 1);
     const par = a.info[i].parent, o = i * 6; if (par >= 0) { _aeV2.setFromMatrixPosition(a.bones[par].matrixWorld); S.pos[o] = _aeV2.x; S.pos[o + 1] = _aeV2.y; S.pos[o + 2] = _aeV2.z; } else { S.pos[o] = p.x; S.pos[o + 1] = p.y; S.pos[o + 2] = p.z; }
     S.pos[o + 3] = p.x; S.pos[o + 4] = p.y; S.pos[o + 5] = p.z;
   }
@@ -356,14 +360,16 @@ function aePick(e) {                                         // clique no corpo:
   const a = aeA(), S = AE.skel; if (!a || !S || !AE.ready) return; const r = renderer.domElement.getBoundingClientRect(), mx = e.clientX - r.left, my = e.clientY - r.top;
   let best = -1, bd = 16 * 16, bz = 1e9;
   for (let i = 0; i < a.bones.length; i++) {
-    _aeV.copy(S.joints[i].position).project(camera); if (_aeV.z > 1) continue; const x = (_aeV.x * 0.5 + 0.5) * r.width, y = (-_aeV.y * 0.5 + 0.5) * r.height, d = (x - mx) * (x - mx) + (y - my) * (y - my);
+    if (!S.joints[i].visible) continue;
+    _aeV.copy(S.joints[i].position).project(avCamera()); if (_aeV.z > 1 || _aeV.z < -1) continue; const x = (_aeV.x * 0.5 + 0.5) * r.width, y = (-_aeV.y * 0.5 + 0.5) * r.height, d = (x - mx) * (x - mx) + (y - my) * (y - my);
     if (d < bd - 4 || (d < bd + 4 && _aeV.z < bz)) { bd = Math.min(bd, d); best = i; bz = _aeV.z; }
   }
-  if (best >= 0) aeSelectBone(best);
+  if (best >= 0) aeSelectBone(best, e.shiftKey || e.ctrlKey);
 }
-function aeSelectBone(i) { AE.sel = i; AE.target = 'bone'; aeAttachGizmo(); aeRefreshAll(); AE.tl.dirty = true; }
-function aeCanTranslate(i) { const b = AE.doc && AE.doc.bones[String(aeBid(i))]; return i > 0 && !!b && (!!b.pos || aeA().info[i].name === 'pelvis'); }
+function aeSelectBone(i, additive) { avSelect(i, additive); AE.target = 'bone'; aeAttachGizmo(); aeRefreshAll(); AE.tl.dirty = true; if (typeof SE !== 'undefined' && SE.on && aeA().info[i]) { SE.selected = aeA().info[i].id; seRenderUI(); } }
+function aeCanTranslate(i) { return !!AE.doc && !!aeA() && i > 0 && i < aeA().bones.length; }
 function aeAttachGizmo() {
+  if (typeof avAttach === 'function' && avAttach()) return;
   const tc = AE.tc, a = aeA(); if (!tc) return; if (!AE.on || !a || !AE.ready) { tc.detach(); tc.visible = false; return; }
   if (AE.target === 'ik') { const e = aeIkEntry(AE.ikSel); if (!e || !AE.ikMarker.visible) { tc.detach(); tc.visible = false; return; } tc.visible = true; tc.attach(AE.ikMarker); tc.setMode('translate'); tc.setSpace(AE.space === 'local' ? 'local' : 'world'); tc.showX = tc.showY = tc.showZ = true; return; }
   if (AE.sel < 0 || !AE.doc) { tc.detach(); tc.visible = false; return; }
@@ -371,6 +377,7 @@ function aeAttachGizmo() {
   tc.visible = true; tc.attach(a.bones[AE.sel]); tc.setMode(mode); tc.setSpace(AE.space); tc.showX = tc.showY = tc.showZ = true;
 }
 function aeFromGizmo() {                                     // o gizmo mexeu: grava o quadro-chave do tempo atual
+  if (typeof avTransform === 'function' && avTransform()) return;
   const a = aeA(); if (!a || !AE.doc || !AE.on) return;
   if (AE.target === 'ik') { aeIkFromMarker(); return; }
   const i = AE.sel; if (i < 0) return; const bone = a.bones[i], bid = aeBid(i), t = AE.t, b = AE.doc.bones[String(bid)], mode = AE.tc.getMode();
@@ -386,6 +393,29 @@ function aeSymFrom(i, t) {                                   // simetria: o osso
 }
 function aeOrbit(dx, dy) { const o = AE.o; o.yaw -= dx * 0.006; o.pitch = Math.max(-1.45, Math.min(1.45, o.pitch - dy * 0.006)); }
 function aeZoom(dy) { const o = AE.o; o.dist = Math.max(0.2, Math.min(12, o.dist * (dy < 0 ? 1 / 1.12 : 1.12))); }
+function aePan(dx, dy) {
+  const height = document.getElementById('viewport').clientHeight;
+  const scale = 2 * AE.o.dist * Math.tan(camera.fov * Math.PI / 360) / Math.max(1, height);
+  camera.updateMatrixWorld();
+  AE.o.target.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 0), -dx * scale);
+  AE.o.target.addScaledVector(new THREE.Vector3().setFromMatrixColumn(camera.matrixWorld, 1), dy * scale);
+}
+function aeViewportControls() {
+  if (document.getElementById('aeViewportTools')) return;
+  const bar = document.createElement('div'); bar.id = 'aeViewportTools';
+  const add = (label, fn, tip) => { const b = document.createElement('button'); b.textContent = label; b.title = tip || label; b.onclick = fn; bar.append(b); };
+  const view = (yaw, pitch) => { AE.o.yaw = yaw; AE.o.pitch = pitch; };
+  add('Frente', () => view(0, 0)); add('Trás', () => view(Math.PI, 0));
+  add('Lado', () => view(Math.PI / 2, 0)); add('Topo', () => view(0, -Math.PI / 2 + .001));
+  add('−', () => aeZoom(1), 'Afastar'); add('+', () => aeZoom(-1), 'Aproximar');
+  add('Focar osso', aeFocus, 'F: enquadrar o osso selecionado');
+  add('Corpo inteiro', () => { if (!aeA()) return; AE.o.target.copy(aeBodyCenter()); AE.o.dist = 3.2; });
+  add('Esqueleto', () => { AE.showSkel = !AE.showSkel; aeRefreshAll(); });
+  add('Chão', () => { AVP.floor = !AVP.floor; AVP.grid = AVP.floor; });
+  const hint = document.createElement('small'); hint.textContent = 'Direito: orbitar · Meio / Shift+direito: deslocar · Roda: zoom'; bar.append(hint);
+  bar.addEventListener('pointerdown', e => e.stopPropagation()); bar.addEventListener('wheel', e => e.stopPropagation());
+  document.getElementById('viewport').append(bar);
+}
 function aeFocus() { const a = aeA(); if (!a) return; if (AE.sel >= 0) { AE.o.target.setFromMatrixPosition(a.bones[AE.sel].matrixWorld); AE.o.dist = Math.min(AE.o.dist, 1.1); } else { AE.o.target.copy(aeBodyCenter()); AE.o.dist = 3.2; } }
 
 /* ---------------- laço ---------------- */
@@ -393,7 +423,7 @@ function aeFrame(dt) {
   if (!AE.on) return;
   if (AE.ready) {
     const dur = aeDur();
-    if (AE.playing && dur > 0 && !AE.drag) { AE.t += dt * AE.speed; if (AE.t >= dur) { if (AE.loopPlay) AE.t = AE.t % dur; else { AE.t = dur; AE.playing = false; aeRefreshTransport(); } } AE.tl.dirty = true; }
+    atAdvance(dt);
     if (player.actor !== AE.actor) {                         // o jogo carregou o ator dele no meio (loadPlayerOutfit): esconde o dele e mantém o do editor como player.actor
       const g = player.actor; if (g) { g.group.visible = false; AE.saved.orig = g; AE.saved.origVis = true; } player.actor = AE.actor; if (!AE.actor.group.parent) scene.add(AE.actor.group);
     }
@@ -409,16 +439,25 @@ function aeFrame(dt) {
 function aeDur() { if (AE.doc) return AE.doc.duration; if (AE.preview) { const c = findClip(AE.preview.name); return c ? c.duration : 0; } return 0; }
 const aeFps = () => (AE.doc ? AE.doc.fps : 30);
 function aeSetTime(t, keepPlay) { const d = aeDur(); AE.t = Math.max(0, Math.min(d, t)); if (!keepPlay) AE.playing = false; AE.tl.dirty = true; aeRefreshTransport(); aeRefreshFields(); }
-function aeSnapT(t) { return AE.snap && AE.doc ? Math.round(t * AE.doc.fps) / AE.doc.fps : t; }
+function aeSnapT(t) { return typeof atSnap === 'function' ? atSnap(t) : AE.snap && AE.doc ? Math.round(t * AE.doc.fps) / AE.doc.fps : t; }
 function aeStep(n) { const fps = aeFps(); AE.playing = false; let t = (Math.round(AE.t * fps) + n) / fps; const d = aeDur(); if (t < 0) t = d; if (t > d + 1e-9) t = 0; aeSetTime(t); }
 function aeJumpKey(dir) {                                    // próximo/anterior quadro-chave (do osso selecionado, senão de qualquer osso)
   if (!AE.doc) return; const ts = new Set(); const ids = AE.sel >= 0 ? [String(aeBid(AE.sel))] : Object.keys(AE.doc.bones);
-  for (const id of ids) { const b = AE.doc.bones[id]; if (!b) continue; b.rot.forEach(k => ts.add(k[0])); if (b.pos) b.pos.forEach(k => ts.add(k[0])); }
+  for (const id of ids) { const b = AE.doc.bones[id]; if (!b) continue; for (const field of ['rot','pos','scale']) if (b[field]) b[field].forEach(k => ts.add(k[0])); }
   const l = [...ts].sort((x, y) => x - y); const t = AE.t; const n = dir > 0 ? l.find(x => x > t + 1e-4) : l.filter(x => x < t - 1e-4).pop(); if (n !== undefined) aeSetTime(n);
 }
 
 /* ---------------- teclado ---------------- */
 function aeKey(e) {
+  if (typeof SE !== 'undefined' && SE.on) {
+    if (edTyping(e)) return false;
+    e.preventDefault(); e.stopImmediatePropagation();
+    if ((e.ctrlKey || e.metaKey) && e.code === 'KeyS') seSave();
+    else if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') seHistory(e.shiftKey);
+    else if (e.code === 'Escape') seClose();
+    else if (e.code === 'KeyF') aeFocus();
+    return true;
+  }
   const c = e.ctrlKey || e.metaKey, typing = edTyping(e);
   if (e.code === 'Escape') { e.preventDefault(); e.stopImmediatePropagation(); if (typing && e.target.blur) e.target.blur(); aeEnd(); aeSetOn(false); return true; }
   if (c && AE.drag && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); e.stopImmediatePropagation(); return true; }
@@ -430,7 +469,7 @@ function aeKey(e) {
   if (c && e.code === 'KeyC') { e.preventDefault(); aeCopyPose(); return true; }
   if (c && e.code === 'KeyV') { e.preventDefault(); aePastePose(); return true; }
   if (c) return true;
-  const act = { KeyW: () => aeSetGizmo('translate'), KeyE: () => aeSetGizmo('rotate'), KeyL: () => aeSetSpace(AE.space === 'local' ? 'world' : 'local'), KeyY: () => aeSetOn(false), Space: () => aeTogglePlay(),
+  const act = { KeyW: () => aeSetGizmo('translate'), KeyE: () => aeSetGizmo('rotate'), KeyR: () => aeSetGizmo('scale'), KeyL: () => aeSetSpace(AE.space === 'world' ? 'local' : AE.space === 'local' ? 'parent' : 'world'), KeyY: () => aeSetOn(false), Space: () => aeTogglePlay(),
     KeyF: aeFocus, KeyI: () => (e.shiftKey ? aeInsertAll(false) : aeInsertKey()), KeyM: aeMirrorPoseOp, Delete: () => (e.shiftKey ? aeDeleteAllAt() : aeDeleteKeys()), Backspace: () => aeDeleteKeys(),
     ArrowLeft: () => (e.shiftKey ? aeJumpKey(-1) : aeStep(-1)), ArrowRight: () => (e.shiftKey ? aeJumpKey(1) : aeStep(1)), Home: () => aeSetTime(0), End: () => aeSetTime(aeDur()), KeyA: () => { AE.autoKey = !AE.autoKey; aeRefreshTransport(); } }[e.code];
   if (act) { e.preventDefault(); act(); }
@@ -523,7 +562,7 @@ function aeSelList() { return [...AE.selKeys].map(s => { const [r, tk] = s.split
 function aeDeleteKeys() {
   if (!aeNeedDoc()) return;
   aeChange(() => {
-    const d = AE.doc;
+    const d = AE.doc; atDeleteChannels();
     if (AE.selKeys.size) {
       for (const s of aeSelList()) {
         if (s.k === 'b') aeDelKeyAt(s.id, s.t, true, true);
@@ -579,6 +618,7 @@ function aeCloseLoop() {                                     // o último quadro
     for (const id of Object.keys(d.bones)) {
       const b = d.bones[id], q = aeSampleTr(b.rot, 0, 4); aeInsert(b.rot, [AE_R6(d.duration), AE_R6(q.x), AE_R6(q.y), AE_R6(q.z), AE_R6(q.w)]);
       if (b.pos && id !== '0') { const p = aeSampleTr(b.pos, 0, 3); aeInsert(b.pos, [AE_R6(d.duration), AE_R6(p[0]), AE_R6(p[1]), AE_R6(p[2])]); }
+      if (b.scale) aeInsert(b.scale, [AE_R6(d.duration), ...aeSampleTr(b.scale, 0, 3).map(AE_R6)]);
     }
   }); edToast('Loop fechado: último quadro = primeiro');
 }
@@ -588,14 +628,17 @@ function aeResample() {
     const ts = []; for (let i = 0; i < n; i++) ts.push(AE_R6(i / fps)); if (d.duration - ts[ts.length - 1] > 1e-4 && ts.length < 600) ts.push(AE_R6(d.duration));
     for (const id of Object.keys(d.bones)) { const b = d.bones[id], r = b.rot, p = b.pos;
       b.rot = ts.map(t => { const q = aeSampleTr(r, t, 4); return [t, AE_R6(q.x), AE_R6(q.y), AE_R6(q.z), AE_R6(q.w)]; });
-      if (p) b.pos = ts.map(t => { const v = aeSampleTr(p, t, 3); return [t, AE_R6(v[0]), AE_R6(v[1]), AE_R6(v[2])]; }); }
+      if (p) b.pos = ts.map(t => { const v = aeSampleTr(p, t, 3); return [t, AE_R6(v[0]), AE_R6(v[1]), AE_R6(v[2])]; });
+      if (b.scale) { const scale = b.scale; b.scale = ts.map(t => [t, ...aeSampleTr(scale, t, 3).map(AE_R6)]); } }
   }); edToast('Reamostrado a ' + fps + ' quadros/s');
 }
 function aeStretch(nd) {
   if (!aeNeedDoc()) return; nd = +nd; if (!(nd >= 0.05 && nd <= 120)) { edToast('Duração deve ficar entre 0,05 e 120 s.', 3000); return; }
   aeChange(() => {
     const d = AE.doc, f = nd / d.duration, sc = a => a.forEach(k => { k[0] = AE_R6(k[0] * f); });
-    for (const id in d.bones) { sc(d.bones[id].rot); if (d.bones[id].pos) sc(d.bones[id].pos); } for (const e of d.ik) sc(e.weight); for (const ev of d.events) ev.t = AE_R6(ev.t * f); d.duration = AE_R6(nd);
+    for (const id in d.bones) { sc(d.bones[id].rot); if (d.bones[id].pos) sc(d.bones[id].pos); if (d.bones[id].scale) sc(d.bones[id].scale); } for (const e of d.ik) sc(e.weight); for (const ev of d.events) ev.t = AE_R6(ev.t * f); d.duration = AE_R6(nd);
+    if (d.timeline) { d.timeline.range = d.timeline.range.map(t => AE_R6(t*f)); d.timeline.markers.forEach(m => m.t = AE_R6(m.t*f)); }
+    if (typeof akMapExtra === 'function') akMapExtra(t => t*f);
   }); AE.t = Math.min(AE.t, AE.doc.duration); aeFitTl();
 }
 function aeCutExtend(nd) {
@@ -604,10 +647,12 @@ function aeCutExtend(nd) {
     const d = AE.doc;
     if (nd < d.duration - 1e-6) {
       const cut = (tr, n) => { if (tr[tr.length - 1][0] <= nd + 1e-6) return tr; const v = aeSampleTr(tr, nd, n), arr = n === 4 ? [v.x, v.y, v.z, v.w] : v; const keep = tr.filter(k => k[0] < nd - AE_EPS); keep.push([AE_R6(nd)].concat(arr.map(AE_R6))); return keep; };
-      for (const id in d.bones) { const b = d.bones[id]; b.rot = cut(b.rot, 4); if (b.pos) b.pos = cut(b.pos, 3); }
+      for (const id in d.bones) { const b = d.bones[id]; b.rot = cut(b.rot, 4); if (b.pos) b.pos = cut(b.pos, 3); if (b.scale) b.scale = cut(b.scale, 3); }
       for (const e of d.ik) { const w = e.weight, v = aeWeightAt(w, nd); e.weight = w.filter(k => k[0] < nd - AE_EPS); e.weight.push([AE_R6(nd), v]); } d.events = d.events.filter(ev => ev.t <= nd + 1e-6);
     }
     d.duration = AE_R6(nd);
+    if (d.timeline) { d.timeline.range = d.timeline.range.map(t => Math.min(t,d.duration)); d.timeline.markers = d.timeline.markers.filter(m => m.t <= d.duration); }
+    if (typeof akMapExtra === 'function') akMapExtra(t => t,true);
   }); AE.t = Math.min(AE.t, AE.doc.duration); aeFitTl();
 }
 function aeWeightAt(w, t) { if (t <= w[0][0]) return w[0][1]; const n = w.length; if (t >= w[n - 1][0]) return w[n - 1][1]; let i = 0; while (i < n - 1 && w[i + 1][0] <= t) i++; return w[i][1] + (w[i + 1][1] - w[i][1]) * (t - w[i][0]) / (w[i + 1][0] - w[i][0]); }
@@ -616,19 +661,19 @@ function aeWeightAt(w, t) { if (t <= w[0][0]) return w[0][1]; const n = w.length
 function aeXformKeys(snap, list, fn, dup) {
   AE.doc = JSON.parse(snap); const d = AE.doc, items = [];
   for (const s of list) {
-    if (s.k === 'b') { const b = d.bones[s.id]; if (!b) continue; const ri = aeKeyIdx(b.rot, s.t), pi = b.pos ? aeKeyIdx(b.pos, s.t) : -1; items.push({ k: 'b', id: s.id, rot: ri >= 0 ? b.rot[ri].slice() : null, pos: pi >= 0 ? b.pos[pi].slice() : null, t0: s.t }); }
+    if (s.k === 'b') { const b = d.bones[s.id]; if (!b) continue; const ri = aeKeyIdx(b.rot, s.t), pi = b.pos ? aeKeyIdx(b.pos, s.t) : -1, si = b.scale ? aeKeyIdx(b.scale, s.t) : -1; items.push({ k: 'b', id: s.id, rot: ri >= 0 ? b.rot[ri].slice() : null, pos: pi >= 0 ? b.pos[pi].slice() : null, scale: si >= 0 ? b.scale[si].slice() : null, t0: s.t }); }
     else if (s.k === 'i') { const e = d.ik.find(x => x.chain === s.id); if (!e) continue; const wi = aeKeyIdx(e.weight, s.t); if (wi >= 0) items.push({ k: 'i', id: s.id, w: e.weight[wi].slice(), t0: s.t }); }
     else if (s.k === 'e') for (const ev of d.events) if (Math.abs(ev.t - s.t) <= AE_EPS) items.push({ k: 'e', ev: Object.assign({}, ev), t0: s.t });
   }
   if (!dup) for (const it of items) {
-    if (it.k === 'b') { const b = d.bones[it.id]; if (it.rot) b.rot = b.rot.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); if (it.pos && b.pos) b.pos = b.pos.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); }
+    if (it.k === 'b') { const b = d.bones[it.id]; if (it.rot) b.rot = b.rot.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); if (it.pos && b.pos) b.pos = b.pos.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); if (it.scale) b.scale = b.scale.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); }
     else if (it.k === 'i') { const e = d.ik.find(x => x.chain === it.id); e.weight = e.weight.filter(k => Math.abs(k[0] - it.t0) > AE_EPS); }
     else d.events = d.events.filter(ev => Math.abs(ev.t - it.t0) > AE_EPS || ev.name !== it.ev.name);
   }
   const sel = new Set(), cl = t => AE_R6(Math.max(0, Math.min(d.duration, fn(t))));
   for (const it of items) {
     const t1 = cl(it.t0);
-    if (it.k === 'b') { const b = d.bones[it.id] || (d.bones[it.id] = { rot: [] }); if (it.rot) aeInsert(b.rot, [t1].concat(it.rot.slice(1))); if (it.pos) { b.pos = b.pos || []; aeInsert(b.pos, [t1].concat(it.pos.slice(1))); } sel.add('b' + it.id + '|' + aeTk(t1)); }
+    if (it.k === 'b') { const b = d.bones[it.id] || (d.bones[it.id] = { rot: [] }); if (it.rot) aeInsert(b.rot, [t1].concat(it.rot.slice(1))); if (it.pos) { b.pos = b.pos || []; aeInsert(b.pos, [t1].concat(it.pos.slice(1))); } if (it.scale) { b.scale = b.scale || []; aeInsert(b.scale, [t1].concat(it.scale.slice(1))); } sel.add('b' + it.id + '|' + aeTk(t1)); }
     else if (it.k === 'i') { const e = d.ik.find(x => x.chain === it.id); aeInsert(e.weight, [t1, it.w[1]]); sel.add('i' + it.id + '|' + aeTk(t1)); }
     else { d.events.push({ t: t1, name: it.ev.name }); sel.add('e|' + aeTk(t1)); }
   }
@@ -711,7 +756,8 @@ function aeBakeIk(chain) {                                   // lê a pose resul
 }
 
 /* ---------------- linha do tempo (dopesheet em canvas) ---------------- */
-const AE_RH = 18, AE_RULER = 22, AE_EVH = 16, AE_KX = 10;
+let AE_RH = 20;
+const AE_RULER = 22, AE_EVH = 52, AE_KX = 10;
 const aeTX = t => AE.tl.lw + AE_KX + (t - AE.tl.x0) * AE.tl.pps, aeXT = x => (x - AE.tl.lw - AE_KX) / AE.tl.pps + AE.tl.x0;
 function aeBuildTimeline() {
   const T = AE.tl, root = document.getElementById('aeTime'); if (!root || T.cv) return;
@@ -728,7 +774,7 @@ function aeBuildTimeline() {
     b('−', () => aeZoomTl(1 / 1.3), 'Menos zoom (Ctrl+roda)'), b('+', () => aeZoomTl(1.3), 'Mais zoom'), b('Ajustar', aeFitTl, 'Cabe a duração toda'));
   const onlyKeys = U.cOnlyKeys.firstChild; onlyKeys.checked = T.onlyKeys; onlyKeys.addEventListener('change', () => { T.onlyKeys = onlyKeys.checked; T.dirty = true; });
   const rz = document.getElementById('aeTlResize'); rz.addEventListener('pointerdown', e => { rz.setPointerCapture(e.pointerId); const y0 = e.clientY, h0 = root.offsetHeight; const mv = ev => { const h = Math.max(120, Math.min(innerHeight * 0.65, h0 + (y0 - ev.clientY))); document.getElementById('edApp').style.setProperty('--ae-h', h + 'px'); }; const up = () => { rz.removeEventListener('pointermove', mv); rz.removeEventListener('pointerup', up); aeResizeTl(); }; rz.addEventListener('pointermove', mv); rz.addEventListener('pointerup', up); });
-  new ResizeObserver(aeResizeTl).observe(document.getElementById('aeTlWrap')); aeTlEvents(T.cv);
+  new ResizeObserver(aeResizeTl).observe(document.getElementById('aeTlWrap')); aeTlEvents(T.cv); atInit();
 }
 function aeResizeTl() {
   const T = AE.tl, wrap = document.getElementById('aeTlWrap'); if (!T.cv || !wrap) return; const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; const d = window.devicePixelRatio || 1;
@@ -738,18 +784,23 @@ function aeFitTl() { const T = AE.tl, d = aeDur() || 1; T.x0 = 0; T.pps = Math.m
 function aeZoomTl(f, cx) { const T = AE.tl, x = cx === undefined ? T.lw + (T.w - T.lw) / 2 : cx, t = aeXT(x); T.pps = Math.max(10, Math.min(6000, T.pps * f)); T.x0 = t - (x - T.lw - AE_KX) / T.pps; T.dirty = true; }
 function aeRowTimes(row) {
   const doc = AE.doc, set = new Set();
-  const addBone = id => { const b = doc.bones[id]; if (!b) return; b.rot.forEach(k => set.add(k[0])); if (b.pos) b.pos.forEach(k => set.add(k[0])); };
-  if (row.k === 'bone') addBone(String(row.bid)); else if (row.k === 'group') row.idxs.forEach(i => addBone(String(aeBid(i))));
+  const addBone = id => { const b = doc.bones[id]; if (!b) return; b.rot.forEach(k => set.add(k[0])); if (b.pos) b.pos.forEach(k => set.add(k[0])); if (b.scale) b.scale.forEach(k => set.add(k[0])); };
+  if (row.k === 'channel') { const b = doc.bones[row.bid]; if (b && b[row.field]) b[row.field].forEach(k => set.add(k[0])); }
+  else if (row.k === 'bone') addBone(String(row.bid)); else if (row.k === 'group') row.idxs.forEach(i => addBone(String(aeBid(i))));
   else if (row.k === 'ik') { const e = aeIkEntry(row.chain); if (e) e.weight.forEach(k => set.add(k[0])); }
   return [...set].sort((a, b) => a - b);
 }
 function aeTlBuildRows() {
   const rows = [], a = aeA(), doc = AE.doc, T = AE.tl; if (!a || !doc) { T.rows = rows; return rows; }
   for (const e of doc.ik) rows.push({ k: 'ik', chain: e.chain, label: 'IK · ' + AE_CH_PT[e.chain] + ' (peso)', rk: 'i' + e.chain });
-  for (const [g, name] of AE_GROUPS) {
-    const idxs = a.info.map((b, i) => i).filter(i => AE.groups[i] === g && (!T.onlyKeys || AE_HAS(doc.bones, String(aeBid(i))) || i === AE.sel)); if (!idxs.length) continue;
+  const groupFor = i => atTrack(String(aeBid(i))).group || AE.groups[i];
+  const groups = AE_GROUPS.concat([...new Set(a.info.map((b,i) => groupFor(i)))].filter(g => !AE_GROUPS.some(x => x[0] === g)).map(g => [g,g]));
+  for (const [g, name] of groups) {
+    const idxs = a.info.map((b, i) => i).filter(i => groupFor(i) === g && (!T.onlyKeys || AE_HAS(doc.bones, String(aeBid(i))) || i === AE.sel)); if (!idxs.length) continue;
     const coll = T.coll.has(g); rows.push({ k: 'group', g, label: name + ' (' + idxs.length + ')', idxs, coll });
-    if (!coll) for (const i of idxs) rows.push({ k: 'bone', idx: i, bid: aeBid(i), label: aeLabel(a.info[i].name), rk: 'b' + aeBid(i) });
+    if (!coll) for (const i of idxs) { const id = aeBid(i); rows.push({ k: 'bone', idx: i, bid: id, label: (AT.expanded.has(id) ? '▾ ' : '▸ ') + aeLabel(a.info[i].name), rk: 'b' + id });
+      if (AT.expanded.has(id) && doc.bones[id]) for (const [field,label] of [['pos','Posição'],['rot','Rotação'],['scale','Escala']]) if (doc.bones[id][field]) rows.push({k:'channel',idx:i,bid:id,field,label:'     '+label,rk:'c'+id+':'+field});
+    }
   }
   T.rows = rows; return rows;
 }
@@ -761,31 +812,31 @@ function aeTlDraw() {
   rows.forEach((row, n) => {
     const y = top + n * AE_RH - T.sy; if (y > H || y + AE_RH < top) return; row.y = y; row.times = AE.doc ? aeRowTimes(row) : [];
     const selBone = row.k === 'bone' && row.idx === AE.sel;
-    c.fillStyle = selBone ? 'rgba(255,196,0,0.16)' : row.k === 'group' ? '#1d242d' : n % 2 ? '#141920' : '#161b22'; c.fillRect(0, y, W, AE_RH);
-    c.fillStyle = row.k === 'group' ? '#9fb0c4' : selBone ? '#fff' : row.k === 'ik' ? '#8fd6ff' : '#c8d0da'; c.font = (row.k === 'group' ? 'bold ' : '') + '11px "Segoe UI", sans-serif';
+    c.fillStyle = selBone ? 'rgba(158,185,207,0.16)' : row.k === 'group' ? '#1d242d' : n % 2 ? '#141920' : '#161b22'; c.fillRect(0, y, W, AE_RH);
+    c.fillStyle = row.k === 'group' ? '#9fb0c4' : selBone ? '#fff' : '#c8d0da'; c.font = (row.k === 'group' ? 'bold ' : '') + '11px "Segoe UI", sans-serif';
     c.fillText((row.k === 'group' ? (row.coll ? '▸ ' : '▾ ') : row.k === 'bone' ? '   ' : '') + row.label, 8, y + AE_RH / 2, T.lw - 12);
     for (const t of row.times) {
       const x = aeTX(t); if (x < T.lw - 6 || x > W + 6) continue; let sel = false;
       if (row.k === 'group') { const ks = aeKeysOfGroupAt(row, t); sel = ks.length > 0 && ks.every(k => AE.selKeys.has(k)); }
       else sel = AE.selKeys.has(row.rk + '|' + aeTk(t));
-      aeDiamond(c, x, y + AE_RH / 2, row.k === 'group' ? 4 : 5, sel ? '#ffc400' : row.k === 'group' ? '#7f8a99' : row.k === 'ik' ? '#6fd3ff' : '#ff5fa8', sel);
+      aeDiamond(c, x, y + AE_RH / 2, row.k === 'group' ? 4 : 5, sel ? '#dac59f' : row.k === 'group' ? '#7f8a99' : '#9eb1c3', sel);
     }
   });
   c.restore();
   c.fillStyle = '#10141a'; c.fillRect(0, 0, W, top); c.strokeStyle = '#2a313b'; c.beginPath(); c.moveTo(0, top + 0.5); c.lineTo(W, top + 0.5); c.moveTo(T.lw + 0.5, 0); c.lineTo(T.lw + 0.5, H); c.stroke();
-  c.fillStyle = '#7f8a99'; c.font = '10px "Segoe UI", sans-serif'; c.fillText(AE.doc ? 'Ossos (' + Object.keys(AE.doc.bones).length + ' no clipe)' : AE.preview ? 'Só visualização: duplique para editar' : '', 8, AE_RULER / 2, T.lw - 12); c.fillText('Eventos', 8, AE_RULER + AE_EVH / 2);
+  c.fillStyle = '#7f8a99'; c.font = '10px "Segoe UI", sans-serif'; c.fillText(AE.doc ? 'Ossos (' + Object.keys(AE.doc.bones).length + ' no clipe)' : AE.preview ? 'Só visualização: duplique para editar' : '', 8, AE_RULER / 2, T.lw - 12); c.fillText('Eventos / marcadores', 8, 30);
   const fps = aeFps(), steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.25, 0.5, 1, 2, 5, 10], st = steps.find(s => s * T.pps >= 56) || 10, t0 = Math.floor(aeXT(T.lw) / st) * st;
   c.save(); c.beginPath(); c.rect(T.lw + 1, 0, W, top); c.clip();
   if (T.pps / fps >= 5 && AE.doc) { c.strokeStyle = '#1f2630'; for (let f = Math.floor(aeXT(T.lw) * fps); aeTX(f / fps) < W; f++) { const x = Math.round(aeTX(f / fps)) + 0.5; c.beginPath(); c.moveTo(x, AE_RULER - 5); c.lineTo(x, AE_RULER); c.stroke(); } }
-  for (let t = t0; aeTX(t) < W; t += st) { const x = Math.round(aeTX(t)) + 0.5; c.strokeStyle = '#3a4350'; c.beginPath(); c.moveTo(x, AE_RULER - 9); c.lineTo(x, AE_RULER); c.stroke(); c.fillStyle = '#9aa6b5'; c.fillText(AE_R2(t * 1000) / 1000 + 's', x + 3, 9); }
-  if (AE.doc) for (const ev of AE.doc.events) { const x = aeTX(ev.t), sel = AE.selKeys.has('e|' + aeTk(ev.t)); c.fillStyle = sel ? '#ffc400' : '#ffb02e'; c.beginPath(); c.moveTo(x - 5, AE_RULER + 2); c.lineTo(x + 5, AE_RULER + 2); c.lineTo(x, AE_RULER + AE_EVH - 2); c.fill(); c.fillStyle = '#d8c28a'; c.fillText(ev.name, x + 8, AE_RULER + AE_EVH / 2); }
+  for (let t = t0; aeTX(t) < W; t += st) { const x = Math.round(aeTX(t)) + 0.5; c.strokeStyle = '#3a4350'; c.beginPath(); c.moveTo(x, AE_RULER - 9); c.lineTo(x, AE_RULER); c.stroke(); c.fillStyle = '#9aa6b5'; c.fillText(atFormat(t), x + 3, 9); }
+  if (AE.doc) for (const ev of AE.doc.events) { const x = aeTX(ev.t), sel = AE.selKeys.has('e|' + aeTk(ev.t)); c.fillStyle = sel ? '#dac59f' : '#aa9677'; c.beginPath(); c.moveTo(x - 5, 24); c.lineTo(x + 5, 24); c.lineTo(x, 37); c.fill(); c.fillStyle = '#d8c28a'; c.fillText(ev.name, x + 8, 30); }
   c.restore();
   c.save(); c.beginPath(); c.rect(T.lw + 1, 0, W, H); c.clip(); const ex = aeTX(dur); c.fillStyle = 'rgba(0,0,0,0.35)'; c.fillRect(ex, top, W, H); c.strokeStyle = '#555f6d'; c.beginPath(); c.moveTo(Math.round(ex) + 0.5, 0); c.lineTo(Math.round(ex) + 0.5, H); c.stroke();
-  const px = Math.round(aeTX(AE.t)) + 0.5; c.strokeStyle = '#ff2e88'; c.lineWidth = 1; c.beginPath(); c.moveTo(px, 0); c.lineTo(px, H); c.stroke(); c.fillStyle = '#ff2e88'; c.beginPath(); c.moveTo(px - 6, 0); c.lineTo(px + 6, 0); c.lineTo(px, 9); c.fill();
-  const D = T.drag; if (D && D.type === 'box' && D.moved) { c.strokeStyle = '#ffc400'; c.fillStyle = 'rgba(255,196,0,0.08)'; const x = Math.min(D.x0, D.x1), y = Math.min(D.y0, D.y1); c.fillRect(x, y, Math.abs(D.x1 - D.x0), Math.abs(D.y1 - D.y0)); c.strokeRect(x + 0.5, y + 0.5, Math.abs(D.x1 - D.x0), Math.abs(D.y1 - D.y0)); }
-  c.restore();
+  const px = Math.round(aeTX(AE.t)) + 0.5; c.strokeStyle = '#9eb9cf'; c.lineWidth = 1; c.beginPath(); c.moveTo(px, 0); c.lineTo(px, H); c.stroke(); c.fillStyle = '#9eb9cf'; c.beginPath(); c.moveTo(px - 6, 0); c.lineTo(px + 6, 0); c.lineTo(px, 9); c.fill();
+  const D = T.drag; if (D && D.type === 'box' && D.moved) { c.strokeStyle = '#b7c8d5'; c.fillStyle = 'rgba(158,185,207,0.08)'; const x = Math.min(D.x0, D.x1), y = Math.min(D.y0, D.y1); c.fillRect(x, y, Math.abs(D.x1 - D.x0), Math.abs(D.y1 - D.y0)); c.strokeRect(x + 0.5, y + 0.5, Math.abs(D.x1 - D.x0), Math.abs(D.y1 - D.y0)); }
+  c.restore(); atDraw();
 }
-function aeKeyTimeIn(i, t) { const b = AE.doc.bones[String(aeBid(i))]; return !!b && (aeKeyIdx(b.rot, t) >= 0 || (b.pos && aeKeyIdx(b.pos, t) >= 0)); }
+function aeKeyTimeIn(i, t) { const b = AE.doc.bones[String(aeBid(i))]; return !!b && (aeKeyIdx(b.rot, t) >= 0 || (b.pos && aeKeyIdx(b.pos, t) >= 0) || (b.scale && aeKeyIdx(b.scale, t) >= 0)); }
 function aeDiamond(c, x, y, r, col, sel) { c.fillStyle = col; c.beginPath(); c.moveTo(x, y - r); c.lineTo(x + r, y); c.lineTo(x, y + r); c.lineTo(x - r, y); c.closePath(); c.fill(); c.strokeStyle = sel ? '#fff' : 'rgba(0,0,0,0.6)'; c.lineWidth = 1; c.stroke(); }
 function aeTlHit(x, y) {
   const T = AE.tl, top = AE_RULER + AE_EVH;
@@ -805,7 +856,8 @@ function aeTlEvents(cv) {
     if (h.type === 'ruler') { T.drag = { type: 'scrub' }; aeSetTime(aeSnapT(aeXT(x))); return; }
     if (!AE.doc && h.type !== 'label') { T.drag = { type: 'scrub' }; aeSetTime(aeXT(x)); return; }
     if (h.type === 'label') {
-      const row = h.row; if (row.k === 'group') { if (T.coll.has(row.g)) T.coll.delete(row.g); else T.coll.add(row.g); T.dirty = true; } else if (row.k === 'bone') aeSelectBone(row.idx);
+      const row = h.row; if (row.k === 'group') { if (T.coll.has(row.g)) T.coll.delete(row.g); else T.coll.add(row.g); T.dirty = true; } else if (row.k === 'bone') { if (AT.expanded.has(row.bid)) AT.expanded.delete(row.bid); else AT.expanded.add(row.bid); AT.selected = String(row.bid); aeSelectBone(row.idx); atRefresh(); }
+      else if (row.k === 'channel') { AT.selected = row.bid + ':' + row.field; aeSelectBone(row.idx); atRefresh(); }
       else if (row.k === 'ik') { AE.ikSel = row.chain; AE.target = 'ik'; aeAttachGizmo(); aeRefreshAll(); T.dirty = true; } return;
     }
     if (h.type === 'key') {
@@ -901,7 +953,7 @@ function aeRefreshBones() {
     const name = a.info[i].name, lab = aeLabel(name), keyed = AE.doc && AE_HAS(AE.doc.bones, String(aeBid(i))), has = kids[i].length;
     if (q && !(lab.toLowerCase().includes(q) || name.toLowerCase().includes(q))) return;
     const arrow = has && !q ? el('span', { class: 'ae-arrow', onclick: ev => { ev.stopPropagation(); if (AE.collapsed.has(i)) AE.collapsed.delete(i); else AE.collapsed.add(i); aeRefreshBones(); } }, AE.collapsed.has(i) ? '▸' : '▾') : el('span', { class: 'ae-arrow' }, '');
-    L.append(el('div', { class: 'ae-bone' + (i === AE.sel ? ' on' : ''), style: 'padding-left:' + (q ? 6 : 4 + depth * 11) + 'px', onclick: () => aeSelectBone(i), title: name + ' · id ' + aeBid(i) }, arrow, el('span', { class: 'ae-bn' }, lab), el('small', {}, name), keyed ? el('i', { class: 'ae-key', title: 'Tem quadros-chave neste clipe' }, '◆') : null));
+    L.append(el('div', { class: 'ae-bone' + (i === AE.sel || AVP.selected.has(i) ? ' on' : ''), style: 'padding-left:' + (q ? 6 : 4 + depth * 11) + 'px', onclick: e => aeSelectBone(i, e.shiftKey || e.ctrlKey), title: name + ' · id ' + aeBid(i) }, arrow, el('span', { class: 'ae-bn' }, lab), el('small', {}, name), keyed ? el('i', { class: 'ae-key', title: 'Tem quadros-chave neste clipe' }, '◆') : null));
   };
   const walk = (i, d) => { row(i, d); if (!q && AE.collapsed.has(i)) return; for (const k of kids[i]) walk(k, d + 1); };
   roots.forEach(r => walk(r, 0)); if (q && !L.children.length) L.append(el('div', { class: 'ae-none' }, 'Nenhum osso com esse nome.'));
@@ -1002,7 +1054,7 @@ function aeRefreshAll() {
   } else U.boneName.append(el('span', { class: 'ed-hint' }, 'Clique numa articulação no corpo, numa linha da linha do tempo ou na lista de ossos.'));
   U.bGizR.classList.toggle('on', AE.gizmo === 'rotate' && AE.target === 'bone'); U.bGizT.classList.toggle('on', AE.gizmo === 'translate' && AE.target === 'bone'); U.bGizT.disabled = !(d && i >= 0 && aeCanTranslate(i)); U.bSpace.textContent = 'Eixos: ' + (AE.space === 'local' ? 'do osso' : 'do mundo');
   U.scope.value = AE.scope; U.clipHint.textContent = AE.clip ? 'Copiado: ' + Object.keys(AE.clip.bones).length + ' ossos de t=' + AE_R2(AE.clip.t) + ' s (' + AE.clip.scope + ')' : 'Nada copiado.';
-  aeRefreshFingers(); aeRefreshIk(); aeRefreshEvents(); aeRefreshViz(); aeRefreshClips(); aeRefreshBones(); aeRefreshTransport(); aeRefreshStatus(); aeRefreshFields(); AE.tl.dirty = true;
+  aeRefreshFingers(); aeRefreshIk(); aeRefreshEvents(); aeRefreshViz(); aeRefreshClips(); aeRefreshBones(); aeRefreshTransport(); aeRefreshStatus(); aeRefreshFields(); atRefresh(); AE.tl.dirty = true;
   const ik = AE.doc && i >= 0 ? AE.doc.ik.find(e => AE_CHAINS[e.chain].includes(A.info[i].name)) : null; U.ikWarn.hidden = !ik; U.ikWarn.textContent = ik ? 'Este osso faz parte do IK da ' + AE_CH_PT[ik.chain] + ': o IK refaz a pose da cadeia por cima do quadro-chave. Use "Bake IK" para virar rotações ou ajuste o IK.' : '';
 }
 function aeRefreshViz() {

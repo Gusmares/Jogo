@@ -26,11 +26,22 @@ async function buildBinGeo(base, m) {
 }
 /* texturas: cache por URL (as genéricas do vehicle.txd, em _generic/, são as mesmas para todos os carros) */
 const VEH_TEX = new Map();
+const vehicleTextureReady = new WeakMap();
 function vehTexture(url) {
+  url = new URL(url, document.baseURI).href;
   let t = VEH_TEX.get(url); if (t) return t;
-  t = new THREE.TextureLoader().load(url); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+  let settle;
+  const ready = new Promise(resolve => { settle = resolve; });
+  t = new THREE.TextureLoader().load(url, settle, undefined, settle);
+  vehicleTextureReady.set(t, ready);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
   VEH_TEX.set(url, t); return t;
 }
+/* SUJEIRA (padrão GTA SA): as peças com "vehiclegrunge256" (ou "grunge", em alguns mods) usam a textura como camada de sujeira.
+   Os carros vêm LIMPOS: no lugar dela entra uma textura branca (fica só a cor da peça). Para controlar a sujeira por carro no futuro:
+   o material guarda a textura original em userData.dirtUrl e cada carro tem userData.dirt (0 = limpo, único nível com efeito hoje). */
+const VEH_GRUNGE_TEX = /^(vehiclegrunge[0-9]*|grunge)$/i;
+const VEH_CLEAN_TEX = (() => { const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat); t.needsUpdate = true; return t; })();
 /* placa Mercosul desenhada em canvas: um lote de placas aleatórias, sorteadas por carro */
 const PLATE_POOL = [];
 function plateTexture(k) {
@@ -60,7 +71,9 @@ function makeTexMaterial(m, base, man, extra) {
     side: (m.glass || m.opacity < 1) ? THREE.DoubleSide : THREE.FrontSide
   }, extra || {}));
   if (m.tex) {
-    const t = vehTexture(base + man.textures[m.tex]); mat.map = t;
+    const url = base + man.textures[m.tex], grunge = VEH_GRUNGE_TEX.test(m.tex);
+    if (grunge) mat.userData.dirtUrl = url;
+    const t = grunge ? VEH_CLEAN_TEX : vehTexture(url); mat.map = t;
     if (m.lamp) { mat.emissiveMap = t; mat.emissive = new THREE.Color(1, 1, 1); vehLampMats.push(mat); }
     if (m.alpha) { mat.alphaTest = 0.5; mat.side = THREE.DoubleSide; }
   }
@@ -80,7 +93,8 @@ function makeTexMaterial(m, base, man, extra) {
    A pintura/vidro continuam com os materiais de sempre (a livery da viatura continua visível). */
 function composeLod(type, flatLamps, bakeWheels, avg, srcKey, keepBig) {
   const src = type.geo[srcKey || 'bodyLod'], man = type.man;
-  const cls = i => man.materials[i].paint ? 1 : (type.mats[i].transparent ? 2 : (man.materials[i].alpha ? 4 : (man.materials[i].lamp && !flatLamps ? 3 : 0)));
+  const cls = i => man.materials[i].paint || (type.family && man.materials[i].tex === 'skin')
+    ? 1 : (type.mats[i].transparent ? 2 : (man.materials[i].alpha ? 4 : (man.materials[i].lamp && !flatLamps ? 3 : 0)));
   const sIdx = src.index.array, nSrc = src.attributes.position.count, rest = [], keep = new Map(), extra = [];
   const bigThr = keepBig ? sIdx.length * 0.045 : Infinity;                          // grupos grandes (painéis visíveis) mantêm a textura; só os pequenos viram cor por vértice
   for (const g of src.groups) { const t = sIdx.subarray(g.start, g.start + g.count); if (cls(g.materialIndex) === 0 && g.count < bigThr) rest.push({ mi: g.materialIndex, t }); else { let l = keep.get(g.materialIndex); if (!l) keep.set(g.materialIndex, l = []); l.push(t); } }
@@ -91,7 +105,13 @@ function composeLod(type, flatLamps, bakeWheels, avg, srcKey, keepBig) {
   const restIdx = rest.map(r => r.t);
   for (const e of extra) {
     const pa = e.wg.attributes.position.array, na = e.wg.attributes.normal.array, f = e.w.flip ? -1 : 1, cnt = e.wg.attributes.position.count;
-    for (let i = 0; i < cnt; i++) { const o = (e.base + i) * 3; P[o] = pa[i * 3] * f + e.w.pos[0]; P[o + 1] = pa[i * 3 + 1] + e.w.pos[1]; P[o + 2] = pa[i * 3 + 2] * f + e.w.pos[2]; N[o] = na[i * 3] * f; N[o + 1] = na[i * 3 + 1]; N[o + 2] = na[i * 3 + 2] * f; }
+    const { rotation, scale } = vehicleWheelTune(e.w), v = new THREE.Vector3(), n = new THREE.Vector3();
+    for (let i = 0; i < cnt; i++) {
+      const o = (e.base + i) * 3;
+      v.set(pa[i * 3] * f, pa[i * 3 + 1], pa[i * 3 + 2] * f).multiply(scale).applyEuler(rotation);
+      n.set(na[i * 3] * f, na[i * 3 + 1], na[i * 3 + 2] * f).applyEuler(rotation);
+      P[o] = v.x + e.w.pos[0]; P[o + 1] = v.y + e.w.pos[1]; P[o + 2] = v.z + e.w.pos[2]; N[o] = n.x; N[o + 1] = n.y; N[o + 2] = n.z;
+    }
     const wi = e.wg.index.array; for (const g of e.wg.groups) { const t = new Uint32Array(g.count); for (let k = 0; k < g.count; k++) t[k] = wi[g.start + k] + e.base; rest.push({ mi: g.materialIndex, t }); }
   }
   let total = 0; rest.forEach(r => total += r.t.length); keep.forEach(l => l.forEach(t => total += t.length));
@@ -106,22 +126,272 @@ function composeLod(type, flatLamps, bakeWheels, avg, srcKey, keepBig) {
 }
 function buildFastLod(type, base) {
   const src = type.geo.bodyLod, man = type.man; if (!src || !src.groups.length) return;
-  const avg = man.materials.map(m => m.tex ? [0.5, 0.5, 0.5] : [1, 1, 1]);
+  const avg = man.materials.map(m => m.tex && !VEH_GRUNGE_TEX.test(m.tex) ? [0.5, 0.5, 0.5] : [1, 1, 1]);
   const fast = composeLod(type, false, false, avg, type.geo.bodyMid ? 'bodyMid' : 'bodyLod', !!type.geo.bodyMid); if (fast.restMats.length < 2 && !type.geo.bodyMid) return;          // nada a economizar
   const far = composeLod(type, true, true, avg);
   type.geo.bodyFast = fast.g; type.geo.bodyFar = far.g; type.restMat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const bakers = [fast.bake, far.bake], seen = new Set();
   for (const mi of [...fast.restMats, ...far.restMats]) {
-    const m = man.materials[mi]; if (seen.has(mi) || !m.tex || !man.textures[m.tex]) continue; seen.add(mi);
+    const m = man.materials[mi]; if (seen.has(mi) || !m.tex || !man.textures[m.tex] || VEH_GRUNGE_TEX.test(m.tex)) continue; seen.add(mi);
     const im = new Image(); im.onload = () => { try { const c = mkCanvas(8, 8), x = c.getContext('2d'); x.drawImage(im, 0, 0, 8, 8); const d = x.getImageData(0, 0, 8, 8).data; let R = 0, G = 0, B = 0, W = 0; for (let i = 0; i < 64; i++) { const w = d[i * 4 + 3] / 255; R += d[i * 4] * w; G += d[i * 4 + 1] * w; B += d[i * 4 + 2] * w; W += w; } if (W > 2) { avg[mi] = [R / W / 255, G / W / 255, B / W / 255]; bakers.forEach(f => f()); } } catch (e) { /* mantém a cor padrão */ } };
     im.src = base + man.textures[m.tex];
   }
 }
+const vehicleDrivetrains = Object.create(null);
+const vehicleDrivetrainsReady = fetch('data/vehicle-drivetrains.json', { cache: 'no-store' })
+  .then(response => response.ok ? response.json() : null)
+  .then(data => {
+    if (data?.version !== 1 || !data.models) return;
+    for (const [id, settings] of Object.entries(data.models)) {
+      if (['front', 'rear', 'all'].includes(settings?.drive) && ['front', 'rear', 'all'].includes(settings.steer)) {
+        vehicleDrivetrains[id] = settings;
+      }
+    }
+  }).catch(error => console.warn('Configuração de eixos indisponível.', error));
+
+const vehicleRepairs = Object.create(null);
+const vehicleFamilies = Object.create(null);
+const vehicleSharedTextures = Object.create(null);
+const vehicleMeshLoads = new Map();
+const loadVehicleData = file => fetch('data/' + file, { cache: 'no-store' })
+  .then(response => response.ok ? response.json() : null)
+  .catch(error => { console.warn('Dados de veículos:', file, error); return null; });
+const vehicleWorkshopReady = Promise.all([
+  loadVehicleData('vehicle-repairs.json').then(data => {
+    if (data?.version === 1 && data.models) Object.assign(vehicleRepairs, data.models);
+  }),
+  loadVehicleData('vehicle-appearance-families.json').then(data => {
+    if (data?.version !== 1) return;
+    if (data.families) Object.assign(vehicleFamilies, data.families);
+    if (data.sharedTextures) Object.assign(vehicleSharedTextures, data.sharedTextures);
+  })
+]);
+function vehicleAppearanceFamily(id) {
+  return Object.entries(vehicleFamilies).find(([, members]) => Array.isArray(members) && members.includes(id));
+}
+/* ---------- alinhamento automático das rodas (vale para o jogo e o editor; os arquivos do modelo não mudam) ---------- */
+/* a malha da roda gira em torno da própria origem: o centro (Y/Z) precisa coincidir com ela, senão a roda "pula" ao girar. Idempotente. */
+function centerVehicleWheelMeshes(geo, wheels) {
+  for (const set of new Set(wheels.map(wheel => wheel.set))) {
+    const full = geo['wheel' + set];
+    if (!full) continue;
+    full.computeBoundingBox();
+    const { min, max } = full.boundingBox, y = (min.y + max.y) / 2, z = (min.z + max.z) / 2;
+    if (Math.abs(y) < .002 && Math.abs(z) < .002) continue;
+    for (const mesh of [full, geo['wheel' + set + 'Lod']]) {
+      if (!mesh) continue;
+      mesh.translate(0, -y, -z);
+      mesh.computeBoundingSphere();
+    }
+  }
+}
+/* plano de simetria da carroceria (vários mods vêm deslocados de X=0): X em que mais vértices têm um par espelhado */
+function vehicleMirrorX(body) {
+  const p = body.attributes.position.array, cell = .015, found = new Set();
+  const key = (x, y, z) => ((x + 2048) * 4096 + y + 2048) * 4096 + z + 2048;
+  for (let i = 0; i < p.length; i += 3) found.add(key(Math.round(p[i] / cell), Math.round(p[i + 1] / cell), Math.round(p[i + 2] / cell)));
+  const step = 3 * Math.max(1, Math.floor(p.length / 9000));
+  let best = { x: 0, score: 0 };
+  for (let n = -40; n <= 40; n++) {
+    const center = n * .005;
+    let hits = 0, total = 0;
+    for (let i = 0; i < p.length; i += step, total++) {
+      const x = Math.round((2 * center - p[i]) / cell), y = Math.round(p[i + 1] / cell), z = Math.round(p[i + 2] / cell);
+      hits += found.has(key(x, y, z)) ? 1 : (found.has(key(x - 1, y, z)) || found.has(key(x + 1, y, z)) ? .4 : 0);
+    }
+    if (hits / total > best.score) best = { x: center, score: hits / total };
+  }
+  return best;
+}
+/* roda do outro lado no mesmo eixo (ou -1) */
+function vehicleOppositeWheel(wheels, index, centerX = 0) {
+  const wheel = wheels[index], side = Math.sign(wheel.pos[0] - centerX);
+  let best = -1, gap = .35;
+  wheels.forEach((other, i) => {
+    const distance = Math.abs(other.pos[2] - wheel.pos[2]);
+    if (other.front === wheel.front && Math.sign(other.pos[0] - centerX) === -side && distance < gap) { best = i; gap = distance; }
+  });
+  return best;
+}
+/* pares do mesmo eixo: espelhados em X, mesmo Y/Z/raio. Bitolas quase iguais são unificadas; diferenças grandes (rodado duplo etc.) ficam. */
+function alignVehicleWheels(man, geo) {
+  if (!man.wheels?.length) return man;
+  const wheels = man.wheels.map(wheel => ({ ...wheel, pos: [...wheel.pos] }));
+  const round = value => Math.round(value * 1000) / 1000, mean = list => list.reduce((s, v) => s + v, 0) / list.length;
+  if (man.kind === 'bike') {
+    const x = round(mean(wheels.map(wheel => wheel.pos[0])));
+    wheels.forEach(wheel => { wheel.pos[0] = x; });
+    return { ...man, wheels, centerX: x };
+  }
+  const mids = [];
+  for (const front of [true, false]) {
+    const xs = wheels.filter(wheel => wheel.front === front).map(wheel => wheel.pos[0]);
+    if (xs.length > 1 && Math.min(...xs) < 0 && Math.max(...xs) > 0) mids.push((Math.min(...xs) + Math.max(...xs)) / 2);
+  }
+  let centerX = mids.length ? mean(mids) : 0;
+  if (Math.abs(centerX) > .008) {
+    const mirror = geo.body && vehicleMirrorX(geo.body);
+    if (mirror && mirror.score >= .6) centerX = mirror.x;
+  }
+  centerX = Math.abs(centerX) < .008 ? 0 : round(centerX);
+  const pairs = [], used = new Set();
+  wheels.forEach((wheel, i) => {
+    if (used.has(i) || wheel.pos[0] <= centerX) return;
+    const j = vehicleOppositeWheel(wheels, i, centerX);
+    if (j < 0 || used.has(j)) return;
+    used.add(i).add(j);
+    const other = wheels[j];
+    pairs.push({ left: wheel, right: other, front: wheel.front, set: wheel.set,
+      half: (wheel.pos[0] - other.pos[0]) / 2, y: (wheel.pos[1] + other.pos[1]) / 2,
+      z: (wheel.pos[2] + other.pos[2]) / 2, r: (wheel.r + other.r) / 2 });
+  });
+  const unify = list => { const half = mean(list.map(pair => pair.half)); list.forEach(pair => { pair.half = half; }); };
+  const spread = list => Math.max(...list.map(pair => pair.half)) - Math.min(...list.map(pair => pair.half));
+  const axles = [true, false].map(front => pairs.filter(pair => pair.front === front));
+  for (const list of axles) if (list.length > 1 && spread(list) <= .1) unify(list);     // eixos em tandem
+  if (axles[0].length && axles[1].length && spread(pairs) <= (new Set(pairs.map(pair => pair.set)).size === 1 ? .08 : .05)) unify(pairs);
+  for (const pair of pairs) {
+    for (const [wheel, side] of [[pair.left, 1], [pair.right, -1]]) {
+      wheel.pos = [round(centerX + side * pair.half), round(pair.y), round(pair.z)];
+      wheel.r = round(pair.r);
+    }
+  }
+  return { ...man, wheels, centerX };
+}
+/* ajuste manual de roda (inclinação, largura e raio visual), aplicado por fora do giro */
+function vehicleWheelTune(wheel) {
+  const k = wheel.baseR ? wheel.r / wheel.baseR : 1, rot = (wheel.rot || [0, 0, 0]).map(THREE.MathUtils.degToRad);
+  return { rotation: new THREE.Euler(...rot), scale: new THREE.Vector3(wheel.width || 1, k, k) };
+}
+/* ---------- ajustes por peça (nós do DFF = faixas de vértices em body.bin / door.bin) ---------- */
+function vehiclePartMatrix(edit) {
+  const [px, py, pz] = edit.pivot, [dx, dy, dz] = edit.pos;
+  const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(...edit.rot.map(THREE.MathUtils.degToRad)));
+  return new THREE.Matrix4().compose(new THREE.Vector3(px + dx, py + dy, pz + dz), rotation, new THREE.Vector3(...edit.scale))
+    .multiply(new THREE.Matrix4().makeTranslation(-px, -py, -pz));
+}
+/* grava os ajustes em CÓPIAS das malhas (as originais podem ser compartilhadas); os níveis simplificados seguem o vértice detalhado mais próximo */
+function applyVehiclePartEdits(geo, parts) {
+  const edits = Object.values(parts || {}).filter(edit => {
+    const count = geo[edit.mesh]?.attributes.position.count;
+    return count === edit.verts && edit.start + edit.count <= count;     // modelo reconvertido: ajuste antigo é ignorado
+  });
+  if (!edits.length) return geo;
+  const original = { body: geo.body, door: geo.door }, result = { ...geo };
+  const point = new THREE.Vector3();
+  const move = (mesh, index, matrix, normalMatrix) => {
+    const position = mesh.attributes.position, normal = mesh.attributes.normal;
+    point.fromBufferAttribute(position, index).applyMatrix4(matrix);
+    position.setXYZ(index, point.x, point.y, point.z);
+    point.fromBufferAttribute(normal, index).applyMatrix3(normalMatrix).normalize();
+    normal.setXYZ(index, point.x, point.y, point.z);
+  };
+  for (const edit of edits) {
+    edit.matrix = vehiclePartMatrix(edit);
+    edit.normalMatrix = new THREE.Matrix3().getNormalMatrix(edit.matrix);
+  }
+  const region = new THREE.Box3();
+  for (const edit of edits) {
+    if (result[edit.mesh] === original[edit.mesh]) result[edit.mesh] = original[edit.mesh].clone();
+    for (let i = edit.start; i < edit.start + edit.count; i++) {
+      region.expandByPoint(point.fromBufferAttribute(original[edit.mesh].attributes.position, i));
+      move(result[edit.mesh], i, edit.matrix, edit.normalMatrix);
+    }
+  }
+  region.expandByScalar(.3);
+  const cell = .15, grid = new Map(), key = (x, y, z) => ((x + 512) * 1024 + y + 512) * 1024 + z + 512;
+  for (const name of ['body', 'door']) {
+    const position = original[name]?.attributes.position;
+    for (let i = 0; position && i < position.count; i++) {
+      if (!region.containsPoint(point.fromBufferAttribute(position, i))) continue;
+      const k = key(Math.floor(point.x / cell), Math.floor(point.y / cell), Math.floor(point.z / cell));
+      let list = grid.get(k);
+      if (!list) grid.set(k, list = []);
+      list.push(point.x, point.y, point.z, edits.find(edit => edit.mesh === name && i >= edit.start && i < edit.start + edit.count) || null);
+    }
+  }
+  for (const name of ['bodyLod', 'bodyMid']) {
+    if (!geo[name]) continue;
+    const copy = result[name] = geo[name].clone(), position = geo[name].attributes.position, v = new THREE.Vector3();
+    for (let i = 0; i < position.count; i++) {
+      if (!region.containsPoint(v.fromBufferAttribute(position, i))) continue;
+      const cx = Math.floor(v.x / cell), cy = Math.floor(v.y / cell), cz = Math.floor(v.z / cell);
+      let nearest = Infinity, owner = null;
+      for (let x = cx - 1; x <= cx + 1; x++) for (let y = cy - 1; y <= cy + 1; y++) for (let z = cz - 1; z <= cz + 1; z++) {
+        const list = grid.get(key(x, y, z));
+        for (let j = 0; list && j < list.length; j += 4) {
+          const d = (list[j] - v.x) ** 2 + (list[j + 1] - v.y) ** 2 + (list[j + 2] - v.z) ** 2;
+          if (d < nearest) { nearest = d; owner = list[j + 3]; }
+        }
+      }
+      if (owner) move(copy, i, owner.matrix, owner.normalMatrix);
+    }
+  }
+  for (const name of ['body', 'door', 'bodyLod', 'bodyMid']) if (result[name] && result[name] !== geo[name]) result[name].computeBoundingSphere();
+  for (const edit of edits) { delete edit.matrix; delete edit.normalMatrix; }
+  return result;
+}
+function vehicleRepairManifest(source, repair) {
+  if (!repair) return source;
+  const vec = value => Array.isArray(value) && value.length === 3 && value.every(Number.isFinite);
+  const wheels = source.wheels?.map((wheel, index) => {
+    const edit = repair.wheels?.[index];
+    return vec(edit?.pos) && Number.isFinite(edit.r) && edit.r >= .1 && edit.r <= 3
+      ? { ...wheel, pos: edit.pos, r: edit.r, baseR: wheel.r, rot: vec(edit.rot) ? edit.rot : undefined,
+        width: Number.isFinite(edit.width) ? edit.width : undefined } : wheel;
+  });
+  const door = source.door && vec(repair.door?.pivot) && vec(repair.door?.offset)
+    ? { ...source.door, pivot: repair.door.pivot, offset: repair.door.offset } : source.door;
+  return { ...source, wheels, door };
+}
+function readVehicleMeshes(base, meshes) {
+  const job = Promise.all(Object.entries(meshes).map(async ([name, mesh]) => [name, await buildBinGeo(base, mesh)]))
+    .then(entries => Object.fromEntries(entries));
+  return job;
+}
+async function vehicleMeshes(id, manifest) {
+  const family = vehicleAppearanceFamily(id);
+  const base = VEH_BASE + id + '/';
+  if (!family) return { geo: await readVehicleMeshes(base, manifest.meshes), shared: false };
+  const [canonical] = family;
+  if (!/^[a-z0-9_-]+$/i.test(canonical)) return { geo: await readVehicleMeshes(base, manifest.meshes), shared: false };
+  if (!vehicleMeshLoads.has(canonical)) {
+    const original = VEH_BASE + canonical + '/';
+    const job = (id === canonical ? Promise.resolve(manifest) : fetch(original + 'model.json').then(r => r.json()))
+      .then(async source => ({ meshes: source.meshes, geo: await readVehicleMeshes(original, source.meshes) }));
+    vehicleMeshLoads.set(canonical, job);
+  }
+  try {
+    const shared = await vehicleMeshLoads.get(canonical);
+    if (JSON.stringify(shared.meshes) === JSON.stringify(manifest.meshes)) return { geo: { ...shared.geo }, shared: true };
+  } catch (error) { vehicleMeshLoads.delete(canonical); }
+  return { geo: await readVehicleMeshes(base, manifest.meshes), shared: false };
+}
+
 function loadVehicleType(id) {
   if (!vehTypes[id]) vehTypes[id] = (async () => {
-    const base = VEH_BASE + id + '/', man = await (await fetch(base + 'model.json')).json(), geo = {};
-    await Promise.all(Object.entries(man.meshes).map(async ([k, m]) => { geo[k] = await buildBinGeo(base, m); }));
-    const type = { id, man, geo, mats: man.materials.map(m => makeTexMaterial(m, base, man)) };
+    const base = VEH_BASE + id + '/', fileMan = await (await fetch(base + 'model.json')).json();
+    await Promise.all([vehicleDrivetrainsReady, vehicleWorkshopReady]);
+    const [{ geo, shared }, cargoLiveries] = await Promise.all([
+      vehicleMeshes(id, fileMan),
+      Promise.all((fileMan.cargoLiveries || []).map(async livery => ({ ...livery, geometry: await buildBinGeo(base, livery.mesh) })))
+    ]);
+    const family = vehicleAppearanceFamily(id);
+    centerVehicleWheelMeshes(geo, fileMan.wheels || []);
+    const sourceMan = alignVehicleWheels(fileMan, geo);          // "original" = já alinhado; o ajuste manual vem por cima
+    let man = vehicleRepairManifest(sourceMan, vehicleRepairs[id]);
+    const canonical = family?.[0], sharedTextures = vehicleSharedTextures[canonical];
+    if (shared && canonical !== id && Array.isArray(sharedTextures)) {
+      const textures = { ...man.textures };
+      for (const name of sharedTextures) {
+        const file = textures[name];
+        if (typeof file === 'string' && file.startsWith('textures/')) textures[name] = '../' + canonical + '/' + file;
+      }
+      man = { ...man, textures };
+    }
+    const rawGeo = { body: geo.body, door: geo.door };
+    Object.assign(geo, applyVehiclePartEdits(geo, vehicleRepairs[id]?.parts));
+    const type = { id, man, sourceMan, geo, rawGeo, family, cargoLiveries, mats: man.materials.map(m => makeTexMaterial(m, base, man)) };
     buildFastLod(type, base);
     vehReady[id] = type; return type;
   })();
@@ -135,7 +405,7 @@ function buildLightPoints(man) {
   const mk = k => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P[k], 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(C[k], 3)); const p = new THREE.Points(g, lightPtsMat); p.frustumCulled = false; p.visible = false; return p; };
   return { A: mk('A'), B: mk('B') };
 }
-function makeVehicleMesh(type, color) {
+function makeVehicleMesh(type, color, cargoId) {
   const { man, geo } = type, mats = type.mats.map((m,i) => { if (man.materials[i].plate) { const copy = m.clone(); copy.map = plateTexture(); return copy; } if (color === undefined || !man.materials[i].paint) return m; const copy = m.clone(); copy.color.setHex(color); return copy; });
   const root = new THREE.Group(), tilt = new THREE.Group(); root.add(tilt);
   const hiList = [], loList = [];
@@ -143,26 +413,44 @@ function makeVehicleMesh(type, color) {
   // porta do motorista: malha própria do modelo (door.bin), articulada na dobradiça; só existe no nível de detalhe 0 (nos outros ela fica fechada e embutida na carroceria)
   let door = null;
   if (man.door && geo.door) {
-    const p = man.door.pivot, hinge = new THREE.Group(), dm = new THREE.Mesh(geo.door, mats); hinge.position.set(p[0], p[1], p[2]); dm.position.set(-p[0], -p[1], -p[2]); hinge.add(dm); tilt.add(hinge); hiList.push(dm);
+    const p = man.door.pivot, offset = man.door.offset || [0, 0, 0], hinge = new THREE.Group(), dm = new THREE.Mesh(geo.door, mats);
+    hinge.position.fromArray(p); dm.position.set(offset[0] - p[0], offset[1] - p[1], offset[2] - p[2]);
+    hinge.add(dm); tilt.add(hinge); hiList.push(dm);
     door = { hinge, mesh: dm, a: 0, target: 0, rate: 3, sign: man.door.sign, len: man.door.len };
   }
   const wheels = [];
   for (const w of man.wheels) {
-    const pivot = new THREE.Group(), spin = new THREE.Group();
+    const pivot = new THREE.Group(), tune = new THREE.Group(), spin = new THREE.Group();
     pivot.position.set(w.pos[0], w.pos[1], w.pos[2]);
     const wh = new THREE.Mesh(geo['wheel' + w.set], mats), wl = new THREE.Mesh(geo['wheel' + w.set + 'Lod'], mats);
     spin.add(wh, wl); hiList.push(wh); loList.push(wl);
     if (w.flip) spin.rotation.y = Math.PI;           // face externa do pneu para o lado esquerdo
-    pivot.add(spin); root.add(pivot); wheels.push({ pivot, w: spin, front: w.front, radius:w.r });
+    const adjust = vehicleWheelTune(w);
+    tune.rotation.copy(adjust.rotation); tune.scale.copy(adjust.scale);
+    tune.add(spin); pivot.add(tune); root.add(pivot); wheels.push({ pivot, tune, w: spin, front: w.front, radius:w.r });
   }
   const L = buildLightPoints(man); tilt.add(L.A, L.B);
-  root.userData = { door, tilt, wheels, lights: L, hiList, loList, farM, lodLevel: -1, lodHi: null, typeId: man.id, kind: man.kind, ownedMats: mats.filter((m,i)=>m!==type.mats[i]) };
+  const choices = type.cargoLiveries || [];
+  const selected = choices.length ? choices.find(livery => livery.id === cargoId) || choices[Math.floor(Math.random() * choices.length)] : null;
+  const cargo = selected ? { mesh: new THREE.Mesh(selected.geometry, mats), choices, id: selected.id } : null;
+  if (cargo) tilt.add(cargo.mesh);
+  const repairedDoor = !!door && man.door.offset?.some(value => value !== 0);
+  root.userData = { door, tilt, wheels, lights: L, hiList, loList, farM, cargo, repairedDoor, lodLevel: -1, lodHi: null, typeId: man.id, kind: man.kind, dirt: 0, ownedMats: mats.filter((m,i)=>m!==type.mats[i]) };
   setVehLod(root.userData, true);
   return root;
+}
+function setVehicleCargoLivery(vehicle, id) {
+  const cargo = vehicle.userData.cargo;
+  const choice = cargo?.choices.find(livery => livery.id === id);
+  if (!choice) return false;
+  cargo.mesh.geometry = choice.geometry;
+  cargo.id = choice.id;
+  return true;
 }
 /* nível de detalhe: malha completa de perto, simplificada de longe */
 /* nível: 0 = detalhe total (perto), 1 = médio, 2 = longe (true/false = 0/1 por compatibilidade) */
 function setVehLod(u, lvl, own) {
+  if (u.repairedDoor) lvl = 0; // Os LODs importados contêm a porta na posição anterior ao reparo.
   lvl = lvl === true ? 0 : lvl === false ? 1 : lvl; if (lvl === 2 && !u.farM) lvl = 1;
   if (u.lodLevel === lvl) return; u.lodLevel = lvl; u.lodHi = lvl === 0;
   u.hiList.forEach(m => { m.visible = lvl === 0; m.castShadow = lvl === 0 && !!own; });         // só o carro do jogador projeta sombra com o modelo completo (centenas de milhares de triângulos)
@@ -174,5 +462,6 @@ function applyVehDims(c, man) {
   const d = man.dims, cr = clamp(d.width / 2 * 0.95, 0.4, 1.6);
   c.cr = cr; c.hl = Math.max(0, d.len / 2 - cr); c.len = d.len; c.wr = d.wheelRadius; c.kind = man.kind;
   c.handling = man.handling || {}; c.modelId = man.id; c.physicsCfg = man.physics || null; c.dims = man.dims; c.service = man.service || (man.physics && man.physics.service) || null; c.vehName = man.name;
+  c.drivetrain = vehicleDrivetrains[man.id.toLowerCase()];
   if (c.handling.cruise) c.cruise = R2(...c.handling.cruise);
 }

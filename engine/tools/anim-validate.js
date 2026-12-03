@@ -51,11 +51,17 @@ function animValidate(obj) {
       const b = obj.bones[id]; if (!isObj(b)) throw new Error('osso ' + id + ' deve ser um objeto');
       const o = { rot: track(b.rot, 4, 'bones.' + id + '.rot') }; maxT = Math.max(maxT, o.rot[o.rot.length - 1][0]);
       if (b.pos !== undefined && b.pos !== null) { o.pos = track(b.pos, 3, 'bones.' + id + '.pos', { max: LIM.posAbs }); maxT = Math.max(maxT, o.pos[o.pos.length - 1][0]); }
+      if (b.scale !== undefined) {
+        o.scale = track(b.scale, 3, 'bones.' + id + '.scale', { max: 10 });
+        if (o.scale.some(f => f.slice(1).some(v => v < .01))) throw new Error('escala deve ficar entre 0.01 e 10');
+        maxT = Math.max(maxT, o.scale[o.scale.length - 1][0]);
+      }
       out.bones[String(+id)] = o;
     }
     if (Object.keys(out.bones).length !== ids.length) throw new Error('ids de osso repetidos (ex.: "05" e "5")');
     const dur = obj.duration === undefined ? maxT : num(obj.duration, 'duration', 0.001, LIM.duration);
     if (dur < maxT - 1e-4) throw new Error('duration (' + dur + ') menor que o último quadro (' + maxT.toFixed(4) + ')'); out.duration = Math.max(dur, maxT); if (!(out.duration > 0)) throw new Error('duration deve ser maior que 0');
+    if (obj.timeline) out.timeline = require('../editor/timeline-model').timelineValidate(obj.timeline, out.duration);
     out.ik = [];
     if (obj.ik !== undefined && obj.ik !== null) {
       if (!Array.isArray(obj.ik)) throw new Error('ik deve ser uma lista'); if (obj.ik.length > LIM.ik) throw new Error('ik: entradas demais (máximo ' + LIM.ik + ')');
@@ -76,6 +82,11 @@ function animValidate(obj) {
         out.ik.push(o);
       });
     }
+    if (obj.keyframes) out.keyframes = require('../editor/keyframe-model').keyframeValidate(obj.keyframes,out.duration);
+    if (obj.curves) out.curves = require('../editor/curve-model').validate(obj.curves,out.duration);
+    if (obj.controlRig) out.controlRig = require('../editor/rig-core').validate(obj.controlRig,out.duration);
+    if (obj.clipEdit) out.clipEdit = require('../editor/clip-model').validateMeta(obj.clipEdit,out.duration);
+    if (obj.nla) out.nla = require('../editor/nla-core').validate(obj.nla,out.duration,animValidate);
     out.events = [];
     if (obj.events !== undefined && obj.events !== null) {
       if (!Array.isArray(obj.events)) throw new Error('events deve ser uma lista'); if (obj.events.length > LIM.events) throw new Error('eventos demais (máximo ' + LIM.events + ')');

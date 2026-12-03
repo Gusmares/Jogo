@@ -17,13 +17,18 @@ player.actor = null; player.outfit = 0;
 let outfitRequest = 0;
 
 function loadPlayerOutfit(i, announce) {
+  if(!Number.isInteger(i)||i<0||i>=PLAYER_SKINS.length) return Promise.resolve(false);
   const request = ++outfitRequest;
   const id = PLAYER_SKINS[((i % PLAYER_SKINS.length) + PLAYER_SKINS.length) % PLAYER_SKINS.length];
+  if(!window.NEON_EDITOR&&typeof ownsOutfit==='function'&&!ownsOutfit(id)) return Promise.resolve(false);
   return Promise.all([loadSkin(id), ifpLoaded]).then(([type]) => {
     if (request !== outfitRequest) return false;
+    if(player.dead||player.car||player.trans) return false;
+    if(!window.NEON_EDITOR&&typeof ownsOutfit==='function'&&!ownsOutfit(id)) return false;
     const a = makeActor(type); a.clips = {}; scene.add(a.group);
-    if (player.actor) scene.remove(player.actor.group);
+    if (player.actor) {scene.remove(player.actor.group);player.actor.mesh.skeleton.dispose();}
     player.actor = a; player.outfit = i;
+    if(typeof economy!=='undefined'){economy.equipped=id;if(!window.NEON_EDITOR)saveCareer();}      // o editor da engine nunca grava o save de carreira do jogador
     player.mesh.traverse(o => { if (o.isMesh) o.visible = false; });         // o boneco de blocos some; a posição continua vindo dele
     if (announce) toast('Roupa ' + (((i % PLAYER_SKINS.length) + PLAYER_SKINS.length) % PLAYER_SKINS.length + 1) + '/' + PLAYER_SKINS.length + ': ' + type.man.name, 1600);
     return true;
@@ -34,7 +39,12 @@ const outfitCatalogReady = fetch('assets/models/skins/catalog.json').then(r => {
   for (const sk of list) if (sk.available !== false && !PLAYER_SKINS.includes(sk.id)) PLAYER_SKINS.push(sk.id);
   return list;
 });
-function cycleOutfit(back) { loadPlayerOutfit(player.outfit + (back ? -1 : 1), true); }
+function cycleOutfit(back) {
+  if(player.dead||player.car||player.trans||economy.busy)return;
+  const owned=PLAYER_SKINS.filter(ownsOutfit),current=owned.indexOf(PLAYER_SKINS[player.outfit]);
+  const id=owned[(current+(back?-1:1)+owned.length)%owned.length];
+  loadPlayerOutfit(PLAYER_SKINS.indexOf(id),true);
+}
 function cycleEmote() {
   if (player.dead || player.car || player.trans) return;
   emoteIdx = (emoteIdx + 1) % EMOTES.length; emoteOn = EMOTES[emoteIdx][0];
@@ -152,4 +162,4 @@ function updatePlayerActor(dt, spd, onGround, gy) {
   if (ok && typeof headLook === 'function') { const aimingHead = armed && !restHold; headLook(a, freeBody && !aimingHead && spd < 7 ? clamp(wrap(cam.a - player.h), -1.15, 1.15) * 0.8 : 0); }
   if (ok) plantActor(a, player.dead ? player.y : p.y);
 }
-loadPlayerOutfit(0, false);
+// A economia restaura a skin possuída depois de carregar os catálogos.

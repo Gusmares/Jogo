@@ -112,9 +112,11 @@ function renderCarPhysics(c){
     const w=u.wheels[i],r=p.wheels[i];
     // altura da roda vem direto do curso da suspensão calculado na física (sempre dentro do limite): a roda nunca sai do chassi
     w.pivot.position.y=r.y+clamp(r.offset,-k.sag,k.travel);
-    if(w.front){
-      if(p.bike)w.pivot.rotation.y=clamp(c.steer,-.45,.45)*.6;
-      else{const sign=Math.sign(c.steer),radius=p.wheelbase/Math.max(.001,Math.abs(Math.tan(c.steer)));w.pivot.rotation.y=sign*Math.atan(p.wheelbase/Math.max(.5,radius-sign*r.x));}
+    if(p.bike)w.pivot.rotation.y=w.front?clamp(c.steer,-.45,.45)*.6:0;
+    else{
+      const turn=CarPhysics.wheelSteer(k,w.front,c.steer),sign=Math.sign(turn);
+      const radius=p.wheelbase/Math.max(.001,Math.abs(Math.tan(turn)));
+      w.pivot.rotation.y=sign*Math.atan(p.wheelbase/Math.max(.5,radius-sign*r.x*(w.front?1:-1)));
     }
     // giro = ângulo real da física (proporcional à velocidade). O passo por quadro é limitado para a roda não "piscar" em alta velocidade.
     // O sinal é o mesmo nos dois lados: a roda do lado esquerdo só está virada 180° em torno do eixo vertical.

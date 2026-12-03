@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "units": {
+    "rp": { "cruiseMin": 11, "cruiseMax": 14, "chaseSpeed": 24 },
+    "rocam": { "cruiseMin": 12, "cruiseMax": 15, "chaseSpeed": 27 },
+    "ft": { "cruiseMin": 11, "cruiseMax": 13, "chaseSpeed": 25 },
+    "civil": { "cruiseMin": 11, "cruiseMax": 13, "chaseSpeed": 24 },
+    "rota": { "cruiseMin": 11, "cruiseMax": 13, "chaseSpeed": 26 },
+    "tor": { "cruiseMin": 13, "cruiseMax": 16, "chaseSpeed": 26 },
+    "baep": { "cruiseMin": 11, "cruiseMax": 13, "chaseSpeed": 25 },
+    "pmerj": { "cruiseMin": 11, "cruiseMax": 14, "chaseSpeed": 24 },
+    "gtm": { "cruiseMin": 12, "cruiseMax": 15, "chaseSpeed": 27 },
+    "bope": { "cruiseMin": 10, "cruiseMax": 12, "chaseSpeed": 23 }
+  }
+}

@@ -1,0 +1,14 @@
+const assert=require('assert'),T=require('../../projects/neon-coast/vendor/three.min'),R=require('../editor/retarget-core');R.useThree(T);
+const bone=(id,name,parent,pos)=>({id,name,parent,pos,rot:[0,0,0,1],scale:[1,1,1]});
+const source={name:'Mixamo',bones:[bone(0,'Root',null,[0,0,0]),bone(1,'mixamorig:Hips',0,[0,1,0]),bone(2,'mixamorig:LeftArm',1,[0,1,0]),bone(3,'mixamorig:LeftForeArm',2,[1,0,0]),bone(4,'mixamorig:LeftHand',3,[1,0,0])]};
+const target=structuredClone(source);target.name='NEON';target.bones.forEach((b,i)=>{b.name=['root','pelvis','lupperarm','lforearm','lhand'][i];b.pos=b.pos.map(x=>x*2);});
+const p={version:1,id:'rt_test',name:'Teste',source,target,map:R.autoMap(source,target,'mixamo'),chains:[{name:'arm',source:[2,3,4],target:[2,3,4]}],orientation:[0,0,0],height:2,proportions:true,rootMotion:true,ik:false};
+assert.deepStrictEqual(p.map,{0:0,1:1,2:2,3:3,4:4});assert.equal(R.height(target)/R.height(source),2);assert.equal(R.canonical('upperarm_l'),'lupperarm');assert.equal(R.canonical('Bip01 L Hand'),'lhand');
+const q=new T.Quaternion().setFromAxisAngle(new T.Vector3(0,0,1),.7),doc={version:1,id:'source',name:'Fonte',duration:1,fps:10,loop:false,bones:{0:{rot:[[0,0,0,0,1]],pos:[[0,0,0,0],[1,1,0,0]]},3:{rot:[[0,0,0,0,1],[1,...q.toArray()]]}},ik:[],events:[]};
+const original=JSON.stringify([source,target,doc]),out=R.bake(doc,p,'retarget_test');assert.equal(out.bones[0].pos.at(-1)[1],2);assert(new T.Quaternion().fromArray(out.bones[3].rot.at(-1),1).angleTo(q)<1e-6);assert.equal(out.bones[3].pos[0][1],2);assert.equal(JSON.stringify([source,target,doc]),original);
+const ctx=R.prepare({...p,ik:true});R.sample(ctx,doc,1);const expected=ctx.src.by[4].getWorldPosition(new T.Vector3()).multiplyScalar(2);assert(ctx.dst.by[4].getWorldPosition(new T.Vector3()).distanceTo(expected)<.001);
+const turned=R.bake(doc,{...p,orientation:[0,90,0]},'turned');assert(Math.abs(turned.bones[0].pos.at(-1)[3]+2)<1e-6);
+assert.equal(R.bake(doc,{...p,rootMotion:false},'inplace').bones[0].pos.at(-1)[1],0);
+const apose=R.reference(target,45);assert.notDeepStrictEqual(apose.bones[2].rot,target.bones[2].rot);const corrected=R.sample(R.prepare({...p,target:apose}),{...doc,bones:{}},0);assert(new T.Quaternion().fromArray(corrected[2].rot).angleTo(new T.Quaternion().fromArray(apose.bones[2].rot))<1e-6);
+assert.throws(()=>R.profile({...p,map:{0:0,1:0}}));assert.throws(()=>R.profile({...p,chains:[{source:[4,2],target:[2,3]}]}));assert.throws(()=>R.bake({...doc,nla:{}},p,'bad'));assert.throws(()=>R.skeleton({...source,bones:[{...source.bones[0],parent:1}]}));
+module.exports={p};console.log('Retarget core: mapas, altura, proporções, orientação, raiz, pose, IK, bake e validação OK');

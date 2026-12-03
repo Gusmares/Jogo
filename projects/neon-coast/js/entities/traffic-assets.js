@@ -12,7 +12,7 @@ function pickTrafficType() {
   return trafficModels.find(t => (n -= (t.man.trafficWeight || 1)) < 0) || trafficModels[0];
 }
 function applyTrafficModel(c, type) {
-  if (!type || c === player.car) return;
+  if (!type || c === player.car || c.personal) return;
   const old = c.mesh, color = CAR_COLORS[Math.floor(Math.random() * CAR_COLORS.length)];
   c.mesh = makeVehicleMesh(type, color); scene.remove(old); scene.add(c.mesh);
   if (typeof disposeDeform === 'function') { disposeDeform({ mesh: old }); disposeDeform(c); c.deformed = false; }   // a malha amassada era do modelo antigo
@@ -33,6 +33,7 @@ async function rotateTraffic() {
   if (trafficModels.length > TRAFFIC_POOL) trafficModels.splice(Math.floor(Math.random() * (trafficModels.length - 1)), 1);
 }
 const trafficReady = assetCatalogReady.then(async catalog => {
+  if (window.NEON_EDITOR) return trafficModels;
   trafficCatalog = catalog.vehicles.filter(v => v.weight > 0 && !v.service);
   const first = []; for (let k = 0; k < 10; k++) { const v = drawCatalogModel(); if (!v) break; first.push(v); trafficModels.push({ id: v.id, man: { trafficWeight: 0 }, placeholder: true }); }
   trafficModels.length = 0;
@@ -41,7 +42,6 @@ const trafficReady = assetCatalogReady.then(async catalog => {
     res.forEach(r => { if (r.status === 'fulfilled') trafficModels.push(r.value); else console.warn('Veículo civil:', r.reason); });
   }
   window.upgradeTrafficCar = c => applyTrafficModel(c, pickTrafficType());
-  cars.filter(c => !c.cop && !c.ems).forEach(c => applyTrafficModel(c, pickTrafficType()));
   setInterval(() => { if (typeof started === 'undefined' || started) rotateTraffic(); }, 20000);
   // ?showroom: todos os modelos estacionados lado a lado perto do início (carrega em sequência)
   if (location.search.includes('showroom')) (async () => {

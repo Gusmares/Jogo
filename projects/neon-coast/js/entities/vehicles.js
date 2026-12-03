@@ -4,7 +4,10 @@
 const cars=[];
 class Car{
   constructor(color,x,z,h,ai,factory){
-    this.mesh=(factory||makeCarMesh)(color);scene.add(this.mesh);
+    this.mesh=(factory||makeCarMesh)(color);
+    this.mesh.position.set(x, Hq(x, z), z);
+    this.mesh.rotation.y=h;
+    scene.add(this.mesh);
     this.x=x;this.z=z;this.h=h;this.speed=0;this.steer=0;this.ai=ai;this.cruise=R2(9,15);
     this.hl=1.3;this.cr=1.15;this.len=4.4;this.wr=0.38;
     this.from=[0,0];this.to=[0,0];this.tx=0;this.tz=0;this.stuck=0;this.ghost=0;this.crashCd=0;
@@ -30,20 +33,6 @@ function chooseNext(c){
   const pick_=(straight&&Math.random()<0.55)?straight:opts[Math.floor(Math.random()*opts.length)];
   c.from=b;c.to=pick_;setTarget(c);
 }
-function spawnAI(){
-  for(let tries=0;tries<30;tries++){
-    const i=Math.floor(Math.random()*(N+1)),j=Math.floor(Math.random()*(N+1)),nb=neighbors(i,j),b=nb[Math.floor(Math.random()*nb.length)];
-    const ax=roadC(i),az=roadC(j),bx=roadC(b[0]),bz=roadC(b[1]);let dx=bx-ax,dz=bz-az;const l=Math.hypot(dx,dz);dx/=l;dz/=l;
-    const t=R2(0.3,0.7),x=lerp(ax,bx,t)+(-dz)*4.2,z=lerp(az,bz,t)+dx*4.2,px=player.car?player.car.x:player.x,pz=player.car?player.car.z:player.z;
-    if(Math.hypot(x-px,z-pz)<110)continue;
-    if(cars.some(o=>Math.hypot(o.x-x,o.z-z)<8))continue;
-    const c=new Car(CAR_COLORS[Math.floor(Math.random()*CAR_COLORS.length)],x,z,Math.atan2(dx,dz),true);
-    if(window.upgradeTrafficCar)window.upgradeTrafficCar(c);
-    c.from=[i,j];c.to=b;setTarget(c);c.speed=c.cruise;return c;
-  }
-}
-for(let i=0;i<10;i++)spawnAI();
-[[-4.5,28,0],[-3,HALF+40,0],[4.5,48,Math.PI],[-4.5,-30,0],[4.5,-52,Math.PI],[30,4.5,Math.PI/2],[-30,-4.5,-Math.PI/2]].forEach(([x,z,h],i)=>{new Car(CAR_COLORS[(i*3)%CAR_COLORS.length],x,z,h,false);});
 /* cada carro tem as próprias dimensões de colisão: hl = meia distância entre os círculos, cr = raio, len = comprimento, wr = raio da roda */
 const carCircles=c=>{const n=Math.max(1,Math.ceil(2*c.hl/(c.cr*1.5))),out=[];for(let i=0;i<=n;i++){const t=-c.hl+2*c.hl*i/n;out.push([c.x+Math.sin(c.h)*t,c.z+Math.cos(c.h)*t]);}return out;};
 const CAR_R=1.15;

@@ -2,6 +2,19 @@
 'use strict';
 /* ============================ LOOP ============================ */
 let last=performance.now(),trafficT=0,hudT=0,wasFav=false,lastZone='';
+let inspectorPublishAt=0;const runtimeInspectorEnabled=new URLSearchParams(location.search).has('test');
+function publishRuntimeInspector(now) {
+  if (!runtimeInspectorEnabled || !started || now - inspectorPublishAt < 500) return;
+  inspectorPublishAt = now;
+  const px=player.car?player.car.x:player.x,pz=player.car?player.car.z:player.z;
+  const policeUnits=copCars().slice(0,200).map(c=>({unit:c.unit,x:c.x,z:c.z,speed:Number(c.speed)||0,chase:!!c.chase,modelId:c.modelId||''}));
+  const footOfficers=officers.slice(0,20).map(o=>({unit:o.car&&o.car.unit||'rp',x:o.x,z:o.z,speed:0,chase:!!(o.car&&o.car.chase),modelId:o.a&&o.a.type&&o.a.type.id||'',state:o.state||''}));
+  const civilians = peds.slice(0, 150).map(n => ({
+    id: 'npc_' + n.inspectorId, mode: n.mode, profile: n.spawnProfile, x: n.x, z: n.z,
+    speed: Math.hypot(n.vx, n.vz), baseSpeed: n.speed, modelId: n.actor?.type?.id || '', state: n.ph
+  }));
+  fetch('__engine/runtime-state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({player:{x:px,z:pz,inVehicle:!!player.car,wanted:wantedStars()},police:policeUnits,officers:footOfficers,npcs:civilians})}).catch(()=>{});
+}
 function frame(now){
   requestAnimationFrame(frame);
   const elapsed=Math.max(0,(now-last)/1000);const dt=Math.min(0.05,elapsed)*(selectionWheel.open?0.15:1);adaptResolution(now-last);last=now;
@@ -12,12 +25,11 @@ function frame(now){
     updateCarDoors(dt);
     if(player.dead){player.deadT-=dt;if(player.deadT<=0)respawn();}
     else{player.regenDelay=Math.max(0,player.regenDelay-dt);if(player.regenDelay<=0&&player.hp<100)player.hp=Math.min(100,player.hp+2.5*dt);}
-    updateCars(dt);updatePeds(dt);updateGators(dt);updatePolice(dt);updatePlayerSeat(dt);updateWeapons(dt);
+    updateCars(dt);updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);updatePlayerSeat(dt);updateWeapons(dt);
     {const zn=zoneName(player.car?player.car.x:player.x,player.car?player.car.z:player.z);if(zn!==lastZone){if(lastZone)toast(zn==='Pântano'?'PÂNTANO — cuidado com os jacarés!':favelaMask(player.car?player.car.x:player.x,player.car?player.car.z:player.z)>0.25?zn.toUpperCase()+' — a viatura não sobe, a polícia vem a pé':zn.toUpperCase(),2600);lastZone=zn;}}
     if(obj)updateObjective(dt);
     updateCamera(dt);updateVegetationCulling();
     updateTrafficLights(dt);manageTraffic(dt);
-    marker.userData.beam.material.opacity=0.22+0.08*Math.sin(now/300);marker.userData.ring.rotation.y=now/600;
     const fx=camTarget.x,fz=camTarget.z;
     sunLight.target.position.set(fx,0,fz);sunLight.position.set(fx+sunDir.x*160,Math.max(sunDir.y,0.15)*160,fz+sunDir.z*160);
     if(player.car){const c=player.car,sx=Math.sin(c.h),sz=Math.cos(c.h),gy=c.physics?c.physics.y-c.physics.cfg.cg:Hq(c.x,c.z);carSpot.intensity=nightF*2.6;carSpot.position.set(c.x+sx*2,gy+1,c.z+sz*2);carSpot.target.position.set(c.x+sx*22,gy,c.z+sz*22);}else carSpot.intensity=0;
@@ -47,8 +59,11 @@ function frame(now){
     updateAudio();
   }
   updateRadio(elapsed);
+  updateSfx(elapsed);
+  publishRuntimeInspector(now);
   if(selectionWheel.open&&(player.dead||player.trans||paused||player.car!==selectionWheel.car))closeSelectionWheel(false);
   updateMenuPreview(elapsed);
+  updatePhonePreview(elapsed);
   postRender(typeof weaponAim==='function'&&weaponAim());
 }
 updateSky(0);newObjective();camera.position.set(0,6,0);

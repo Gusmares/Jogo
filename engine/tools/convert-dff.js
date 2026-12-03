@@ -16,29 +16,48 @@ const LAMP_TEX = /vehiclelights|lights|emerglights|lightbar|farol|lanterna/i;
 
 function convertVehicle(cfg) {
   const t0 = Date.now();
-  const dff = loadDFF(modFile(cfg.dff)), txd = loadTXD(modFile(cfg.txd));
+  const dff = loadDFF(modFile(cfg.dff)), txd = cfg.partsOnly ? {} : loadTXD(modFile(cfg.txd));
   // Alguns mods armazenam rotações de proteção em peças estáticas. Correção explícita por preset.
   for (const f of dff.frames) if ((cfg.resetFrameRotation || []).includes(f.name)) f.m.splice(0,9,1,0,0,0,1,0,0,0,1);
   const GEN = genericIndex();                               // texturas do vehicle.txd genérico (compartilhadas em assets/models/_generic)
   const txdLower = {}; Object.keys(txd).forEach(k => txdLower[k.toLowerCase()] = k);
-  const outDir = path.join(root, 'assets/models', cfg.id), texDir = path.join(outDir, 'textures');
+  const outDir = cfg.outputDir || path.join(root, 'assets/models', cfg.id), texDir = path.join(outDir, 'textures');
   if (!/^[a-z0-9_]+$/.test(cfg.id)) throw new Error('ID de modelo inválido');
-  fs.mkdirSync(texDir, { recursive: true });
+  if (!cfg.partsOnly) fs.mkdirSync(texDir, { recursive: true });
   const hide = new Set(cfg.hide || []);
+  const resetTranslation = new Set(cfg.resetFrameTranslation || []);
+  for (const frame of dff.frames) {
+    if (resetTranslation.has(frame.name)) frame.m.splice(9, 3, 0, 0, 0);
+  }
+  const presetsFile = path.join(root, 'data', 'vehicle-import-variants.json');
+  const preset = fs.existsSync(presetsFile) ? require(presetsFile).find(entry => entry.replaceOriginal && entry.id === cfg.id) : null;
+  const wheelDummy = /^wheel_([lr][fbm])_dummy$/i;        // m = eixo do meio (6x2/6x4/bitruck)
+  /** dummy de roda acima do quadro, em qualquer profundidade (-1 se não houver): há mods com a malha neta do dummy */
+  const mountOf = frame => { for (let i = dff.frames[frame].parent; i >= 0; i = dff.frames[i].parent) if (wheelDummy.test(dff.frames[i].name)) return i; return -1; };
+  const realMesh = a => dff.geos[a.geo].indices.length > 9;   // ignora marcadores de 1 a 3 triângulos
+  // uma malha por eixo quando há eixo do meio ou roda montada em níveis; senão, uma malha só para as quatro
+  const separateWheelAxles = cfg.separateWheelAxles ?? preset?.separateWheelAxles ??
+    (dff.frames.some(f => /^wheel_[lr]m_dummy$/i.test(f.name)) ||
+     dff.atomics.some(a => { const mount = mountOf(a.frame); return mount >= 0 && dff.frames[a.frame].parent !== mount && realMesh(a); }));
 
   /* ---- regras de visibilidade: só peças "ok" e renderizáveis ---- */
-  // roda = átomo filho de um "wheel_*_dummy" (qualquer nome: "wheel", "roda", "Pneu 3d"...) ou, na moto, wheel_front/rear
-  const isWheelAtomic = a => {
-    const f = dff.frames[a.frame], par = f.parent >= 0 ? dff.frames[f.parent] : null;
-    return /^wheel$/i.test(f.name) || /^wheel_(front|rear)$/i.test(f.name) || !!(par && /^wheel_(lf|rf|lb|rb)_dummy$/i.test(par.name));
-  };
+  // roda = átomo abaixo de um "wheel_*_dummy" (qualquer nome: "wheel", "roda", "Pneu 3d"...) ou, na moto, wheel_front/rear.
+  // Roda que sobra na carroceria fica parada e sem espelhamento (face interna para fora no lado esquerdo).
+  const isWheelAtomic = a => /^wheel(_front|_rear)?$/i.test(dff.frames[a.frame].name) || mountOf(a.frame) >= 0;
   const visible = a => {
     const n = dff.frames[a.frame].name;
     if (!(a.flags & 4)) return false;
     if (/_dam(\b|$)|_vlo|_lo$|\blod|damaged/i.test(n)) return false;
     return !hide.has(n);
   };
-  const atomics = dff.atomics.filter(visible);
+  const cargoConfig = cfg.cargoLiveries || preset?.cargoLiveries || [];
+  const cargoAtoms = new Set();
+  for (const livery of cargoConfig) {
+    const matches = dff.atomics.filter(a => visible(a) && dff.frames[a.frame].name === livery.frame);
+    if (!/^[a-z0-9_]+$/.test(livery.id) || matches.length !== 1 || cargoAtoms.has(matches[0])) throw Error('Pintura de baú inválida: ' + livery.frame);
+    cargoAtoms.add(matches[0]);
+  }
+  const atomics = dff.atomics.filter(a => visible(a) && !cargoAtoms.has(a));
 
   /* ---- peças: transformação para o mundo three (sem o deslocamento do chão, aplicado depois) ---- */
   function part(a, centerSub) {
@@ -138,6 +157,11 @@ function convertVehicle(cfg) {
   const isDoorAtomic = a => doorFrame >= 0 && dff.frames[a.frame].parent === doorFrame && !isWheelAtomic(a);
   const doorAtoms = atomics.filter(isDoorAtomic);
   const bodyAtoms = atomics.filter(a => !isWheelAtomic(a) && !isDoorAtomic(a));
+  // só a lista de peças (editor de veículos): cada nó vira uma faixa contígua de vértices em body.bin / door.bin, na ordem do merge()
+  if (cfg.partsOnly) {
+    const describe = a => { const p = part(a); return { name: p.name, parent: dff.frames[dff.frames[a.frame].parent]?.name || null, count: p.n, first: [p.pos[0], p.pos[2]] }; };
+    return { body: bodyAtoms.map(describe), door: doorAtoms.map(describe) };
+  }
   const wheelDefs = [], wheelMeshes = [];       // wheelDefs: posições; wheelMeshes: geometria (1 para carros, 2 para moto)
   let groundZ = 0, wheelR = 0.38;
   if (cfg.kind === 'bike') {
@@ -153,6 +177,37 @@ function convertVehicle(cfg) {
       lowest = Math.min(lowest, c[1] - r); wheelR = r;
     });
     groundZ = -lowest;
+  } else if (separateWheelAxles) {
+    const mounts = new Map();
+    for (const [index, frame] of dff.frames.entries()) {
+      const match = wheelDummy.exec(frame.name);
+      if (match) mounts.set(match[1].toLowerCase(), index);
+    }
+    const wheelsByAxle = new Map();
+    const atomsAt = key => mounts.has(key) ? atomics.filter(a => mountOf(a.frame) === mounts.get(key) && realMesh(a)) : [];
+    for (const axle of ['f', 'b', 'm']) {
+      const side = ['r', 'l'].find(s => atomsAt(s + axle).length);
+      if (!side) continue;
+      const meshes = atomsAt(side + axle).map(a => part(a));
+      const bounds = bbox(0, meshes);
+      const center = bounds.mn.map((min, axis) => (min + bounds.mx[axis]) / 2);
+      for (const mesh of meshes) for (let i = 0; i < mesh.pos.length; i++) mesh.pos[i] -= center[i % 3];
+      const r = Math.max(bounds.mx[1] - bounds.mn[1], bounds.mx[2] - bounds.mn[2]) / 2;
+      wheelsByAxle.set(axle, { side, set: wheelMeshes.length, r });
+      wheelMeshes.push(meshes);
+    }
+    // Preserva a numeração das quatro rodas já expostas no inspetor.
+    for (const key of ['lf', 'rf', 'lb', 'rb', 'lm', 'rm']) {
+      // eixo sem malha própria: como no GTA SA, repete a roda de outro eixo
+      const frame = mounts.get(key), axle = wheelsByAxle.get(key[1]) || wheelsByAxle.get('b') || wheelsByAxle.get('f');
+      if (frame === undefined || !axle) continue;
+      const pos = GTA2(worldPoint(dff.frames, frame, [0, 0, 0]));
+      wheelDefs.push({ set: axle.set, pos, front: key[1] === 'f', flip: key[0] !== axle.side, r: axle.r });
+    }
+    if (wheelDefs.length) {
+      wheelR = wheelDefs[0].r;
+      groundZ = -Math.min(...wheelDefs.map(w => w.pos[1] - w.r));
+    }
   } else {
     const wa = atomics.filter(isWheelAtomic).sort((a, b) => dff.geos[b.geo].indices.length - dff.geos[a.geo].indices.length)[0];   // a maior malha
     if (wa) {
@@ -220,6 +275,26 @@ function convertVehicle(cfg) {
     passenger: seats.front ? [-ax, seats.front[1], seats.front[2]] : [-0.45, dims.height * 0.4, 0],
     rear: seats.back || null
   };
+  const workshopNames = new Set(cfg.workshopParts || []);
+  const workshop = dff.atomics.flatMap((atomic, index) => {
+    const frame = dff.frames[atomic.frame];
+    if (!workshopNames.has(frame.name)) return [];
+    const mesh = part(atomic);
+    for (let i = 0; i < mesh.n; i++) mesh.pos[i * 3 + 1] += GROUND;
+    const [x, y, z] = GTA2(worldPoint(dff.frames, frame.parent >= 0 ? frame.parent : atomic.frame, [0, 0, 0]));
+    const pivot = [x, y + GROUND, z].map(value => +value.toFixed(3));
+    return [{
+      id: 'atomic-' + index, name: frame.name, frame: atomic.frame, parent: frame.parent,
+      parentName: dff.frames[frame.parent]?.name || null, included: visible(atomic), pivot, mesh: merge([mesh])
+    }];
+  });
+  const cargo = [...cargoAtoms].map((atomic, index) => {
+    const mesh = part(atomic);
+    for (let i = 0; i < mesh.n; i++) mesh.pos[i * 3 + 1] += GROUND;
+    const { id, label } = cargoConfig[index];
+    return { id, label, mesh: merge([mesh]) };
+  });
+  const bodyMid = cargo.length ? merge(allParts) : null;
 
   /* ---- texturas ---- */
   const used = new Set(); matList.forEach(m => m.tex && used.add(m.tex));
@@ -236,10 +311,15 @@ function convertVehicle(cfg) {
     fs.writeFileSync(path.join(outDir, file), buf); return { file, verts: m.verts, indices: m.idx.length, groups: m.groups };
   };
   const meshes = { body: write('body.bin', body), bodyLod: write('body_lod.bin', bodyLod) };
+  if (bodyMid) meshes.bodyMid = write('body_mid.bin', bodyMid);
   if (doorMesh) meshes.door = write('door.bin', doorMesh);
   wheelFull.forEach((m, i) => { meshes['wheel' + i] = write('wheel' + i + '.bin', m); meshes['wheel' + i + 'Lod'] = write('wheel' + i + '_lod.bin', wheelLod[i]); });
   if (!Number.isFinite(GROUND) || Math.abs(GROUND) > 100 || !Number.isFinite(dims.height)) throw new Error('Geometria/rodas inválidas: ' + cfg.id);
   const manifest = { id: cfg.id, name: cfg.name || cfg.id, kind: cfg.kind || 'car', version: 4, dims, materials: matList, textures, meshes, wheels: wheelDefs, lights: cfg.emergency === false ? [] : lights, seats: cfg.seats || seatOut, door: doorInfo, handling: cfg.handling || null, trafficWeight: cfg.trafficWeight || 0, driveClip: cfg.driveClip || null, ...(cfg.extra || {}) };
+  if (workshop.length) {
+    manifest.workshopParts = workshop.map(({ mesh, ...record }) => ({ ...record, mesh: write('workshop-' + record.id + '.bin', mesh) }));
+  }
+  if (cargo.length) manifest.cargoLiveries = cargo.map(({ mesh, ...record }) => ({ ...record, mesh: write('cargo-' + record.id + '.bin', mesh) }));
   fs.writeFileSync(path.join(outDir, 'model.json'), JSON.stringify(manifest));
   console.log(`${cfg.id.padEnd(16)} corpo ${(body.idx.length / 3 / 1000).toFixed(0)}k tris (LOD ${(bodyLod.idx.length / 3 / 1000).toFixed(1)}k) | ${dims.len}x${dims.width}x${dims.height} m | roda r=${dims.wheelRadius} | rodas ${wheelDefs.length} | luzes ${lights.length} | porta ${doorInfo ? (doorMesh.idx.length / 3) + ' tris' : '—'} | ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 }

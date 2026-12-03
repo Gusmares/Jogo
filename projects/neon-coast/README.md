@@ -7,7 +7,7 @@ PMESP, em detalhe total) e serviços de emergência (SAMU e Bombeiros).
 ## Como jogar
 Abra **`dist/NEON COAST-win32-x64/NEON COAST.exe`**. Não precisa de internet nem de navegador. `F11` alterna tela cheia.
 
-O menu inicial oferece **Iniciar, Configurações e Sair**. Iniciar abre o catálogo completo de **151 skins**, incluindo fardamentos, com busca, filtros e prévia 3D. Selecione uma e clique em **Entrar na cidade**. Durante a pausa (`Esc`), é possível continuar, escolher outra skin ou ajustar volume da rádio, sensibilidade, qualidade gráfica e ajuda. As preferências e a última skin escolhida ficam salvas localmente.
+O menu inicial oferece **Iniciar, Configurações e Sair**. Uma carreira nova começa com duas skins gratuitas: **Masculina** e **Feminina**, com prévia 3D. Selecione uma e clique em **Entrar na cidade**. Outras skins são compradas com dinheiro de entregas. Durante a pausa (`Esc`), é possível continuar, abrir o celular, usar uma skin possuída ou ajustar volume da rádio, sensibilidade, qualidade gráfica e ajuda.
 
 | Tecla | Ação |
 |---|---|
@@ -17,7 +17,8 @@ O menu inicial oferece **Iniciar, Configurações e Sair**. Iniciar abre o catá
 | Mouse ou setas | câmera |
 | F | entrar / sair do carro (inclusive viaturas e a moto da ROCAM) |
 | G | gestos (mãos ao alto, conversar, celular, aplaudir, dançar...) |
-| O | trocar a roupa do personagem |
+| O / Shift+O | próxima / anterior skin possuída (a pé) |
+| P | celular: loja de roupas, concessionária, garagem e entregas |
 | L | ligar / desligar a sirene (dentro de uma viatura) |
 | H | mostrar / esconder a ajuda |
 | Alt (segurar, dentro do veículo) | roda das 12 estações + rádio desligado; mouse/setas escolhem, soltar confirma |
@@ -26,6 +27,18 @@ O menu inicial oferece **Iniciar, Configurações e Sair**. Iniciar abre o catá
 | M / [ / ] | ligar ou desligar o rádio / diminuir ou aumentar volume |
 | 1 / 2–0 / rolagem | desarmado / atalhos das armas / percorrer equipamento |
 | Botão direito / clique esquerdo / T | mirar / atirar / recarregar |
+
+## Dinheiro, lojas e garagem
+
+- **Entregas:** vá ao marcador rosa antes do prazo. Cada entrega paga $250 mais $6 por segundo restante; a próxima começa automaticamente. O HUD e o app Entregas mostram a recompensa atual.
+- **Roupas:** no celular (`P`), abra Roupas, veja a prévia e o preço, compre e use **Vestir skin**. As skins padrão continuam gratuitas. O menu Personagem e O/Shift+O só permitem roupas possuídas.
+- **Concessionária:** veículos civis do catálogo podem ser comprados. Exemplos de entrada: Honda Biz ($2.500), Fusca ($3.500), Gol ($4.500). Veículos de serviço ficam fora da loja.
+- **Garagem:** selecione um veículo comprado e toque em **Chamar veículo**. A entrega é gratuita, em uma rua livre a até 130 m; um ponto azul no minimapa indica o local. Fique a pé. Sem espaço livre, aproxime-se de outra rua. Há um veículo pessoal ativo por vez; a próxima chamada recolhe o anterior. Se ele desaparecer ao se afastar, a propriedade continua salva e ele pode ser chamado novamente.
+- **Progresso:** saldo, compras, skin equipada e totais de entregas ficam em `career-v1.json` no perfil do Electron; no navegador, usam o armazenamento local (`neon-career-v1`). Não depende de internet. Navegador e Electron não compartilham a carreira. O celular pausa o mundo e fecha com P ou Esc.
+
+`npx --no-install electron tools/test-economy.js` valida compras, bloqueios, salvamento, recarga do progresso, entrega dos veículos e celular em 1440×900 / 960×540. O teste usa um perfil temporário separado do jogador. `npm start` executa o código atual; `npm run build` atualiza o `.exe`.
+
+`npx --no-install electron tools/test-career-storage.js` verifica o arquivo do perfil do Electron, falha de gravação e restauração em uma janela nova com outra porta HTTP.
 
 ## Assets brasileiros integrados
 

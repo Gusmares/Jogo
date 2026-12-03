@@ -12,7 +12,7 @@
    Também guarda dano por região (frente, trás, esquerda, direita) que tira potência, desalinha e limita o esterço (car-physics-core). */
 'use strict';
 
-const wheelDebris = [], smokePuffs = [];
+const wheelDebris = [];
 const clampD = (v, a, b) => Math.max(a, Math.min(b, v));
 const vehDamage = c => c.dmg || (c.dmg = { front: 0, rear: 0, left: 0, right: 0, total: 0, lost: 0, smokeT: 0 });
 const MAX_DEFORMED = 12;                               // carros com malha própria deformada ao mesmo tempo (os mais antigos voltam a compartilhar)
@@ -182,6 +182,7 @@ function applyVehicleDamage(c, impact, other, px, pz, nx, nz, info) {
   if (impact < 3.5 && !scrape) return;
   if (scrape) { if ((c.scrapeCd || 0) > 0) return; c.scrapeCd = 0.18; }
   else { if ((c.dmgCd || 0) > 0 && impact <= (c.lastImpact || 0) * 1.25) return; c.lastImpact = impact; c.dmgCd = 0.45; }
+  if (typeof sfxImpact === 'function') sfxImpact(c, impact, scrape, px === undefined ? c.x : px, pz === undefined ? c.z : pz, kind);
   const mass = p.cfg.mass, om = other && other.physics ? other.physics.cfg.mass : kind === 'pole' ? 2500 : 14000;
   const sev = scrape ? 0.05 : clampD((impact - 3.5) / 26, 0, 1.2) * clampD(Math.sqrt(om / mass), 0.4, 1.7);
   const d = vehDamage(c), ddx = px - c.x, ddz = pz - c.z, sh = Math.sin(c.h), ch = Math.cos(c.h);
@@ -278,9 +279,149 @@ function detachWheel(c, i, impact) {
   p.impact = 0;
 }
 
-/* a cada quadro: rodas soltas, faíscas, destroços e fumaça de veículos muito danificados */
-const smokeMat = new THREE.SpriteMaterial({ map: typeof glowTex !== 'undefined' ? glowTex : null, color: 0x555555, transparent: true, depthWrite: false, opacity: 0.5, fog: true });
+/* Marcas de pneu em lote, amostradas no mesmo piso usado pela suspensão. */
+const skidTracks = new WeakMap();
+const skidClock = { value: 0 };
+let skidBatch;
+function makeSkidBatch() {
+  const capacity = 1400;
+  const position = new Float32Array(capacity * 12), data = new Float32Array(capacity * 8);
+  const uv = new Float32Array(capacity * 8), indices = new Uint16Array(capacity * 6);
+  for (let i = 0; i < capacity; i++) {
+    const j = i * 4;
+    uv.set([0, 0, 1, 0, 0, 1, 1, 1], i * 8);
+    indices.set([j, j + 2, j + 1, j + 1, j + 2, j + 3], i * 6);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('skidData', new THREE.BufferAttribute(data, 2).setUsage(THREE.DynamicDrawUsage));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  geo.setIndex(new THREE.BufferAttribute(indices, 1));
+  geo.setDrawRange(0, 0);
+  const material = new THREE.MeshBasicMaterial({
+    color: 0x171515, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+    polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2
+  });
+  material.onBeforeCompile = shader => {
+    shader.uniforms.skidClock = skidClock;
+    shader.vertexShader = 'attribute vec2 skidData; varying vec3 vSkid;\n' + shader.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\nvSkid = vec3(skidData, uv.x);');
+    shader.fragmentShader = 'uniform float skidClock; varying vec3 vSkid;\n' + shader.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\nfloat edge = min(vSkid.z, 1.0 - vSkid.z);\ndiffuseColor.a *= vSkid.y * smoothstep(0.01, 0.21, edge) * (1.0 - smoothstep(26.0, 44.0, skidClock - vSkid.x));');
+  };
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.frustumCulled = false;
+  scene.add(mesh);
+  return { capacity, head: 0, count: 0, geo, position, data, lastMark: 0, mesh };
+}
+function laySkidMark(a, x, z, width, strength) {
+  const dx = x - a.x, dz = z - a.z, distance = Math.hypot(dx, dz);
+  const nx = dz / distance * width, nz = -dx / distance * width;
+  const batch = skidBatch || (skidBatch = makeSkidBatch());
+  const at = batch.head;
+  const points = [[a.x + nx, a.z + nz], [a.x - nx, a.z - nz], [x + nx, z + nz], [x - nx, z - nz]];
+  for (const [index, [px, pz]] of points.entries()) {
+    batch.position.set([px, carGroundHeight(px, pz) + .023, pz], at * 12 + index * 3);
+    batch.data.set([skidClock.value, strength], at * 8 + index * 2);
+  }
+  batch.head = (at + 1) % batch.capacity;
+  batch.count = Math.min(batch.capacity, batch.count + 1);
+  batch.geo.setDrawRange(0, batch.count * 6);
+  batch.geo.attributes.position.needsUpdate = batch.geo.attributes.skidData.needsUpdate = true;
+  batch.lastMark = skidClock.value;
+  batch.mesh.visible = true;
+}
+
+/* Puffs com lobos iluminados na textura e volume aparente pela sobreposição em 3D. */
+const activeVehicleSmoke = [], freeVehicleSmoke = [];
+let vehicleSmokeTexture;
+function makeVehicleSmokeTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 96;
+  const ctx = canvas.getContext('2d');
+  for (const [x, y, radius] of [[47, 50, 29], [33, 48, 25], [61, 53, 24], [42, 32, 22], [57, 33, 21], [46, 64, 22], [29, 57, 16], [64, 41, 17]]) {
+    const gradient = ctx.createRadialGradient(x - 4, y - 8, 2, x, y, radius);
+    gradient.addColorStop(0, 'rgba(255,255,255,.42)');
+    gradient.addColorStop(.42, 'rgba(222,226,229,.26)');
+    gradient.addColorStop(.78, 'rgba(178,183,187,.08)');
+    gradient.addColorStop(1, 'rgba(169,175,179,0)');
+    ctx.fillStyle = gradient;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+function emitVehicleSmoke(x, y, z, color, strength, vx, vy, vz, life, size, growth) {
+  if (activeVehicleSmoke.length >= 96) return;
+  let puff = freeVehicleSmoke.pop();
+  if (!puff) {
+    const map = vehicleSmokeTexture || (vehicleSmokeTexture = makeVehicleSmokeTexture());
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map, transparent: true, depthWrite: false }));
+    puff = { sprite };
+    scene.add(sprite);
+  }
+  Object.assign(puff, { strength, vx, vy, vz, life, age: 0, size, growth, twist: R2(-.45, .45) });
+  puff.sprite.position.set(x, y, z);
+  puff.sprite.scale.setScalar(size);
+  puff.sprite.material.color.setHex(color);
+  puff.sprite.material.opacity = strength * .15;
+  puff.sprite.material.rotation = R2(-Math.PI, Math.PI);
+  puff.sprite.visible = true;
+  activeVehicleSmoke.push(puff);
+}
+function updateVehicleSmoke(dt) {
+  for (let i = activeVehicleSmoke.length - 1; i >= 0; i--) {
+    const puff = activeVehicleSmoke[i], sprite = puff.sprite;
+    puff.age += dt;
+    if (puff.age >= puff.life) {
+      sprite.visible = false;
+      freeVehicleSmoke.push(puff);
+      activeVehicleSmoke[i] = activeVehicleSmoke[activeVehicleSmoke.length - 1];
+      activeVehicleSmoke.pop();
+      continue;
+    }
+    const t = puff.age / puff.life;
+    sprite.position.x += puff.vx * dt; sprite.position.y += puff.vy * dt; sprite.position.z += puff.vz * dt;
+    puff.vx *= Math.exp(-dt * .65); puff.vz *= Math.exp(-dt * .65);
+    sprite.scale.setScalar(puff.size + puff.growth * t);
+    sprite.material.rotation += puff.twist * dt;
+    sprite.material.opacity = puff.strength * Math.min(1, .15 + t * 7) * (1 - t) ** 1.35;
+  }
+}
+function updateSkidEffects(dt) {
+  skidClock.value += dt;
+  if (skidBatch && skidClock.value - skidBatch.lastMark > 44) skidBatch.mesh.visible = false;
+  for (const c of cars) {
+    const p = c.physics;
+    if (!p || p.bike || c.sleep || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 65) continue;
+    for (const w of p.wheels) {
+      let track = skidTracks.get(w);
+      if (!w.contact || w.lost || !(w.skidEffect > .15)) {
+        if (track) track.active = false;
+        continue;
+      }
+      if (!track) { track = { active: false, smoke: 0 }; skidTracks.set(w, track); }
+      const x = w.mx, z = w.mz, paved = w.g.name === 'asfalto';
+      const fresh = track.active && skidClock.value - track.at < .14;
+      const distance = fresh ? Math.hypot(x - track.x, z - track.z) : Infinity;
+      if (paved && fresh && distance >= .16 && distance <= 4) {
+        laySkidMark(track, x, z, Math.min(.22, w.r * .31), .32 + w.skidEffect * .47);
+      }
+      if (!fresh || distance >= .16) { track.x = x; track.z = z; }
+      track.active = paved;
+      track.at = skidClock.value;
+      if (w.g.name === 'lama' || skidClock.value < track.smoke) continue;
+      track.smoke = skidClock.value + .06 + (1 - w.skidEffect) * .16;
+      emitVehicleSmoke(x, w.g.height + .17, z, paved ? 0xe2e6ec : 0xb69b78, .42 + w.skidEffect * .34,
+        p.vx * .14 + R2(-.75, .75), R2(.32, .72), p.vz * .14 + R2(-.75, .75),
+        R2(.9, 1.6), R2(.38, .62), R2(1.3, 2.3));
+    }
+  }
+}
+
+/* a cada quadro: rodas soltas, faíscas, destroços e fumaça */
 function updateDamageEffects(dt) {
+  updateVehicleSmoke(dt);
+  updateSkidEffects(dt);
   for (const c of cars) { if (c.dmgCd > 0) c.dmgCd -= dt; if (c.scrapeCd > 0) c.scrapeCd -= dt; }
   for (let i = deformedCars.length - 1; i >= 0; i--) if (!cars.includes(deformedCars[i])) deformedCars.splice(i, 1);
   for (let i = wheelDebris.length - 1; i >= 0; i--) {
@@ -304,19 +445,14 @@ function updateDamageEffects(dt) {
       if (m.position.y < gh) { m.position.y = gh; o.vy = Math.abs(o.vy) > 1.2 ? -o.vy * 0.3 : 0; o.vx *= 0.5; o.vz *= 0.5; o.wx *= 0.4; o.wz *= 0.4; if (o.vy === 0) { o.vx = o.vz = 0; m.rotation.x = 0; m.rotation.z = 0; } } }
     if (o.life <= 0) { scene.remove(m); if (o.own) m.material.dispose(); debris.splice(i, 1); }
   }
-  for (let i = smokePuffs.length - 1; i >= 0; i--) {
-    const s = smokePuffs[i]; s.life -= dt; s.sp.position.y += dt * 1.6; s.sp.position.x += s.dx * dt; s.sp.position.z += s.dz * dt;
-    const t = 1 - s.life / s.max; s.sp.scale.setScalar(0.8 + t * 3.2); s.sp.material.opacity = 0.45 * (1 - t);
-    if (s.life <= 0) { scene.remove(s.sp); s.sp.material.dispose(); smokePuffs.splice(i, 1); }
-  }
   for (const c of cars) {                              // fumaça saindo do capô quando a frente está muito destruída (só perto da câmera)
     const d = c.dmg; if (!d || d.front < 0.45 && d.total < 0.7) continue;
-    d.smokeT -= dt; if (d.smokeT > 0 || smokePuffs.length > 40) continue;
+    d.smokeT -= dt; if (d.smokeT > 0) continue;
     if (Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 90) continue;
     d.smokeT = 0.12 + (1 - Math.max(d.front, d.total)) * 0.35;
-    const m = smokeMat.clone(), sp = new THREE.Sprite(m), fx = Math.sin(c.h), fz = Math.cos(c.h), len = c.len * 0.32, y = (c.physics ? c.physics.y - c.physics.cfg.cg : Hq(c.x, c.z)) + 1.1;
-    sp.position.set(c.x + fx * len, y, c.z + fz * len); scene.add(sp);
-    smokePuffs.push({ sp, life: 1.8, max: 1.8, dx: R2(-0.4, 0.4), dz: R2(-0.4, 0.4) });
+    const fx = Math.sin(c.h), fz = Math.cos(c.h), len = c.len * 0.32, y = (c.physics ? c.physics.y - c.physics.cfg.cg : Hq(c.x, c.z)) + 1.1;
+    emitVehicleSmoke(c.x + fx * len, y, c.z + fz * len, 0x555960, .82,
+      R2(-.45, .45), R2(.9, 1.55), R2(-.45, .45), R2(1.8, 2.8), .78, R2(2.6, 3.5));
   }
 }
 

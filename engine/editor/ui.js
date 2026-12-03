@@ -150,7 +150,8 @@ function renderInspector() {
   }
   if (kind === 'vehicle') {
     const opts = ED.models.filter(m => ['car', 'bike', 'bus'].includes(m.kind)).map(m => [m.id, m.name]);
-    box.append(field('Modelo', selectInput(opts, def.model, v => { def.model = v; })));
+    box.append(field('Modelo', selectInput(opts, def.model, v => { def.model = v; })),
+      el('button', { type: 'button', onclick: () => openVehicleInspector(def.model) }, 'Inspecionar modelo'));
     box.append(field('Direção °', numField('↻', def.h || 0, v => upd(() => { def.h = v; }), { step: 5 })));
     const rnd = check('Cor aleatória', !def.color, v => { if (v) delete def.color; else def.color = '#2a6fdb'; });
     box.append(el('div', { class: 'ed-checks' }, rnd), ...(def.color ? [field('Cor', colorInput(def.color, v => upd(() => { def.color = v; })))] : []),

@@ -1,0 +1,32 @@
+(async () => {
+  const checks = [], check = (n, ok) => { if (!ok) throw new Error(n); checks.push(n); };
+  aeSetOn(true); for (let i=0;i<150&&!AE.ready;i++) await new Promise(r=>setTimeout(r,200)); check('ator pronto', AE.ready);
+  const a=aeA(), i=a.info.findIndex(b=>b.name==='rhand'), id=a.info[i].id, q=a.ap.restQ[i].toArray();
+  aeUseDoc({version:1,id:'timeline_test',name:'Temporário',duration:2,fps:30,loop:true,base:null,bones:{[id]:{rot:[[0,...q],[1,...q],[2,...q]],pos:[[0,0,0,0],[1,1,0,0],[2,2,0,0]],scale:[[0,1,1,1],[2,2,2,2]]}},ik:[],events:[]}); AE.playing=false;
+  check('controles criados',!!document.getElementById('atControls'));
+  AT.expanded.add(id); check('subtracks',aeTlBuildRows().filter(r=>r.k==='channel').length===3);
+  AT.units='timecode'; check('timecode',atFormat(1)==='00:00:01:00'); AT.units='frames'; check('frames',atFormat(1)==='30');
+  aeChange(()=>atMeta(true).markers.push({t:.5,name:'Contato'})); AT.snap='markers'; AE.tl.pps=200; check('snap marcador',atSnap(.52)===.5);
+  aeChange(()=>atMeta(true).tracks[id+':rot']={lock:true}); const before=JSON.stringify(AE.doc.bones[id].rot);
+  aeChange(()=>AE.doc.bones[id].rot[1][0]=.8); check('bloqueio',JSON.stringify(AE.doc.bones[id].rot)===before);
+  aeChange(()=>atMeta(true).tracks[id+':pos']={mute:true}); check('mute',!atTrackState(id,'pos'));
+  aeChange(()=>atMeta(true).tracks[id+':scale']={solo:true}); check('solo',atTrackState(id,'scale')&&!atTrackState(id,'rot'));
+  aeChange(()=>atMeta(true).tracks={});
+  const snap=JSON.stringify(AE.doc); aeChange(()=>aeXformKeys(snap,[{k:'c',id:id+':pos',t:1}],()=>.75,false));
+  check('editar canal independente',AE.doc.bones[id].pos[1][0]===.75&&AE.doc.bones[id].rot[1][0]===1); aeUndo(); check('undo canal',AE.doc.bones[id].pos[1][0]===1);
+  atSetRange(.5,1.5); atSelectRange(); check('seleção intervalo',AE.selKeys.size===2);
+  atRetime(.5,1.5,2,true); check('retime ripple',AE.doc.duration===3&&AE.doc.bones[id].pos[1][0]===1.5); check('metadados válidos',animValidate(AE.doc).ok);
+  aeUndo(); check('undo retime',AE.doc.duration===2);
+  AE.t=1; atRippleInsert(.25); check('inserir tempo',AE.doc.duration===2.25&&AE.doc.bones[id].pos[1][0]===1.25);
+  atSetRange(0,AE.doc.duration); AE.loopPlay=false; AT.direction=-1; AE.t=1; AE.playing=true; atAdvance(.1); check('reverso',Math.abs(AE.t-.9)<.0001); atStop(); check('stop',!AE.playing&&AE.t===0);
+  aeStretch(4); check('stretch dos metadados',atMeta().range[1]===4&&animValidate(AE.doc).ok); aeCutExtend(1); check('corte dos metadados',atMeta().range[1]===1&&animValidate(AE.doc).ok); aeUndo(); aeUndo();
+  const wav=new ArrayBuffer(16044), view=new DataView(wav), str=(p,s)=>{for(let i=0;i<s.length;i++)view.setUint8(p+i,s.charCodeAt(i));};
+  str(0,'RIFF');view.setUint32(4,16036,true);str(8,'WAVE');str(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,8000,true);view.setUint32(28,16000,true);view.setUint16(32,2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,16000,true);for(let i=0;i<8000;i++)view.setInt16(44+i*2,Math.sin(i*.1)*16000,true);
+  const originalFetch=globalThis.fetch, file='a'.repeat(64)+'.audio';
+  globalThis.fetch=(url,...args)=>String(url).endsWith(file)?Promise.resolve(new Response(wav)):originalFetch(url,...args);
+  try { atMeta(true).audio={file,name:'Teste',offset:0,volume:0}; AT.audioKey=''; await atAudioLoad(); check('decode e waveform',AT.audio&&AT.reverse&&AT.waveform.some(p=>p>.1)); } finally { globalThis.fetch=originalFetch; }
+  AE.t=.2; AE.playing=true; AT.direction=1;
+  atAudioSync(); check('fonte de áudio sincronizada',!!AT.source); AT.direction=-1; atAudioSync(); check('áudio reverso',AT.source&&AT.source.buffer===AT.reverse); atAudioStop(); AE.playing=false; aeTlDraw();
+  delete AE.doc.timeline.audio; AE.dirty=false; aeSetOn(false,true); check('áudio para ao sair',!AT.source);
+  return {ok:true,checks};
+})();

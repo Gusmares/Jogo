@@ -23,6 +23,28 @@ const UNITS = {
   gtm:   { label: 'PMERJ MOTO', models: ['pmerj_moto_pmerj'], skins: ['pmerj_policial_pmerj_281'], cruise: [12, 15], chase: 27, rider: true },
   bope:  { label: 'BOPE',  models: ['br_fbitruck', 'pmerj_viatura_suv_pmerj'], skins: ['pmerj2_comandante_pmerj', 'rota_swat'], cruise: [10, 12], chase: 23 }
 };
+let policeProfileReady = false;
+function applyPoliceProfiles(data) {
+  if (data && data.version === 1 && data.units && typeof data.units === 'object') for (const [id, p] of Object.entries(data.units)) {
+    if (!Object.prototype.hasOwnProperty.call(UNITS, id) || !p) continue;
+    const unit = UNITS[id];
+    const speeds = p.useVariant === true && validPoliceSpeeds(p.variant) ? p.variant : p;
+    if (!validPoliceSpeeds(speeds)) continue;
+    unit.cruise = [speeds.cruiseMin, speeds.cruiseMax];
+    unit.chase = speeds.chaseSpeed;
+  }
+  policeProfileReady = true;
+  return true;
+}
+function validPoliceSpeeds(profile) {
+  if (!profile || typeof profile !== 'object' || Array.isArray(profile)) return false;
+  const { cruiseMin, cruiseMax, chaseSpeed } = profile;
+  return [cruiseMin, cruiseMax, chaseSpeed].every(Number.isFinite)
+    && cruiseMin >= 3 && cruiseMin <= cruiseMax && cruiseMax <= 60
+    && chaseSpeed >= 3 && chaseSpeed <= 60;
+}
+window.NEON_POLICE_PROFILES = { units: UNITS, apply: applyPoliceProfiles };
+fetch('data/police-profiles.json', { cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(data => applyPoliceProfiles(data)).catch(error => { policeProfileReady = true; console.warn('Perfis policiais indisponíveis; mantendo padrões.', error); });
 /* no Rio as mesmas funções são feitas pelas unidades de lá */
 const RJ_UNIT = { rp: 'pmerj', rocam: 'gtm', ft: 'bope', rota: 'bope', tor: 'pmerj', baep: 'bope', civil: 'civil' };
 const inRioSide = x => x > (HWY.x0 + HWY.x1) / 2;
@@ -48,7 +70,7 @@ const police = { heat: 0, crimeCd: 0, arrestT: 0, lastStars: 0, why: '', seen: t
    A polícia só sabe onde você está se ALGUÉM DELA te vê (viatura ou policial a pé, com linha de visão: prédios bloqueiam).
    Perdeu de vista: vai para o último lugar onde te viu e procura dentro de um círculo que cresce com as estrelas.
    Fora do círculo e sem ser visto, o procurado esfria rápido; dentro dele, devagar. Se te virem de novo, o círculo vai junto. */
-const searchRadius = s => 55 + 45 * s;                                   // 1★ 100 m · 2★ 145 m · 3★ 190 m
+const searchRadius = s => { const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.police; return (55+45*s)*(cfg?cfg.searchRadiusScale:1); }; // escala editável no Inspector
 /* linha de visão entre dois pontos: caixas de colisão altas (prédios, muros) no caminho bloqueiam */
 function losClear(ax, az, bx, bz) {
   const d = Math.hypot(bx - ax, bz - az), n = Math.ceil(d / 5);
@@ -111,6 +133,7 @@ function attachRider(c, kind) {
   c.rider = a;
 }
 function spawnUnit(kind, chasing) {
+  if (!policeProfileReady) return null;
   const ready = unitModelReady(kind);
   if (!ready.length) { prefetchUnit(kind); return null; }
   const id = ready[Math.floor(Math.random() * ready.length)], type = vehReady[id], U = UNITS[kind];
@@ -131,7 +154,8 @@ function spawnUnit(kind, chasing) {
   }
   const c = new Car(0xffffff, x, z, h, true, () => makeVehicleMesh(type));
   applyVehDims(c, type.man); c.modelId = id;
-  c.cop = true; c.police = true; c.unit = kind; c.seed = Math.random() * 8; c.cruise = R2(U.cruise[0], U.cruise[1]); c.chaseSpeed = U.chase; c.speed = c.cruise; c.chase = !!chasing;
+  const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.police;
+  c.cop = true; c.police = true; c.unit = kind; c.seed = Math.random() * 8; c.cruise = R2(U.cruise[0], U.cruise[1]); c.chaseSpeed = U.chase*(cfg?cfg.pursuitSpeedScale:1); c.speed = c.cruise; c.chase = !!chasing;
   if (from) { c.from = from; c.to = to; setTarget(c); } else { c.torPatrol = true; c.dirZ = 1; }
   if (U.rider) attachRider(c, kind);
   return c;
@@ -258,7 +282,7 @@ function updateOfficers(dt) {
 
 /* ---------- prisão ---------- */
 function busted() {
-  const fine = Math.min(money, 300); money -= fine;
+  const fine = Math.min(money, 300); changeMoney(-fine);
   police.heat = 0; police.arrestT = 0; clearOfficers();
   if (player.car) { player.car.speed = 0; leaveCar(); }
   player.x = 20; player.z = 0; player.y = Hq(20, 0); player.vx = player.vz = 0; cam.a = Math.PI / 2;
@@ -309,11 +333,12 @@ function updatePolice(dt) {
     /* composição das viaturas: ronda quando tudo calmo; por nível de procurado em ocorrência */
     spawnT -= dt;
     for (const c of copCars()) if (!c.chase && c !== player.car && Math.hypot(c.x - px, c.z - pz) > 650) removeCar(c);      // ronda que ficou na outra cidade some
-    const want = regionWant(chasing ? CHASE_WANT[Math.max(1, stars)] : PATROL_WANT, px);
+    const rawWant=regionWant(chasing ? CHASE_WANT[Math.max(1, stars)] : PATROL_WANT, px),cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.police,scale=cfg?cfg.unitCountScale:1,want={};
+    for(const kind of Object.keys(rawWant))want[kind]=Math.round(rawWant[kind]*scale);
     if (spawnT <= 0) {
       for (const kind of Object.keys(want)) {
         // em ocorrência só contam as viaturas que já estão atendendo (a TOR de ronda na rodovia, longe, não conta)
-        if (copCars().filter(c => c.unit === kind && (!chasing || c.chase)).length < want[kind]) { spawnT = chasing ? 2 : 4; spawnUnit(kind, chasing); break; }
+        if (want[kind]>0&&copCars().filter(c => c.unit === kind && (!chasing || c.chase)).length < want[kind]) { spawnT = chasing ? (cfg?cfg.responseInterval:2) : (cfg?cfg.patrolInterval:4); spawnUnit(kind, chasing); break; }
       }
     }
     /* policiais descem das viaturas que chegaram perto */
@@ -371,7 +396,7 @@ function policeHud() {
 }
 
 /* ---------- início: carrega a ronda básica e a viatura estacionada ---------- */
-Promise.all([...['rp', 'rocam', 'tor'].map(prefetchUnit), loadVehicleType('palio_rp')]).then(() => {
+if (!window.NEON_EDITOR) Promise.all([...['rp', 'rocam', 'tor'].map(prefetchUnit), loadVehicleType('palio_rp')]).then(() => {
   const ids = unitModelReady('rp'), type = vehReady[ids[0]];
   const pk = new Car(0xffffff, 44, -4.5, Math.PI / 2, false, () => makeVehicleMesh(type));   // viatura estacionada perto do início
   applyVehDims(pk, type.man); pk.modelId = ids[0]; pk.cop = true; pk.unit = 'rp'; pk.seed = Math.random() * 8;

@@ -28,6 +28,7 @@ async function createWindow() {
     autoHideMenuBar: true, webPreferences: { contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
   if (!isDev) Menu.setApplicationMenu(null);
+  require('./career-storage')(win,'http://127.0.0.1:'+port);
   ipcMain.on('neon:quit', event => { if (event.sender === win.webContents) win.close(); });
   ipcMain.on('neon:fullscreen', event => { if (event.sender === win.webContents) win.setFullScreen(!win.isFullScreen()); });
   win.once('ready-to-show', () => { if(!process.argv.includes('--asset-selftest')){win.maximize(); win.show();} });

@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "models": {
+    "br_dft30": {
+      "drive": "rear",
+      "steer": "front"
+    }
+  }
+}

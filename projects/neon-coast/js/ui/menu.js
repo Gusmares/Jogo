@@ -1,4 +1,4 @@
-/* Menu principal, preferências e catálogo completo; prévia isolada do jogador. */
+/* Menu principal, preferências e guarda-roupa; prévia isolada do jogador. */
 'use strict';
 const gameSettings={sensitivity:1,quality:'auto',help:false};
 try{const s=JSON.parse(localStorage.getItem('neon-settings')||'null');if(s){gameSettings.sensitivity=clamp(Number(s.sensitivity)||1,.25,2);gameSettings.quality=['auto','performance','high'].includes(s.quality)?s.quality:'auto';gameSettings.help=!!s.help;}}catch{}
@@ -16,23 +16,28 @@ function showMenu(panel){
  for(const name of ['home','skin','settings'])$(name+'Panel').hidden=name!==panel;
  $('play').querySelector('span').textContent=started?'Continuar':'Iniciar';
  $('changeSkin').hidden=!started;$('menuEyebrow').textContent=started?'PAUSADO':'';$('menuEyebrow').hidden=!started;
+ $('menuPhone').hidden=!started;
+ $('skinEyebrow').textContent=started?'SEU GUARDA-ROUPA':'SEU COMEÇO';
+ $('skinHeading').textContent=started?'Seu estilo.':'Escolha seu personagem.';
+ document.querySelector('.skin-filters').hidden=!started;
  $('confirmSkin').textContent=started?'Usar esta skin':'Entrar na cidade';
  $('menuFooterHint').textContent=panel==='home'?'':'ESC · Voltar';
  if(panel==='settings')applySettings();
- if(panel==='skin'){renderSkinList();if(!gameMenu.selected&&gameMenu.skins.length){let id;try{id=localStorage.getItem('neon-skin');}catch{}selectMenuSkin(id||PLAYER_SKINS[player.outfit]||PLAYER_SKINS[0]);}}
- requestAnimationFrame(()=>{const el=panel==='home'?$('play'):panel==='skin'?$('skinSearch'):$('settingVolume');el.focus({preventScroll:true});});
+ if(panel==='skin'){renderSkinList();selectMenuSkin(economy.equipped);}
+ requestAnimationFrame(()=>{const el=panel==='home'?$('play'):panel==='skin'?$('skinList').querySelector('button'):$('settingVolume');if(el)el.focus({preventScroll:true});});
 }
 function skinRoleName(role){return role==='policia'?'Fardamento':role==='faccao'?'Facção':'Civil';}
 function renderSkinList(){
  const query=$('skinSearch').value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,''),filter=$('skinFilter').value;
- const filtered=gameMenu.skins.filter(sk=>(filter==='all'||sk.role===filter)&&sk.name.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(query));
+ const owned=gameMenu.skins.filter(sk=>ownsOutfit(sk.id));
+ const filtered=owned.filter(sk=>(!started||filter==='all'||sk.role===filter)&&(!started||sk.name.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g,'').includes(query)));
  const list=$('skinList');list.replaceChildren();
  filtered.forEach(sk=>{
   const button=document.createElement('button');button.className='skin-card';button.dataset.skin=sk.id;button.classList.toggle('selected',gameMenu.selected===sk.id);button.setAttribute('aria-pressed',String(gameMenu.selected===sk.id));
   const badge=document.createElement('span');badge.className='skin-badge';badge.textContent=sk.role==='policia'?'PM':sk.name.replace(/Jogador\s*[—-]?\s*/,'').slice(0,2).toUpperCase();
-  const text=document.createElement('span'),name=document.createElement('b'),role=document.createElement('small');name.textContent=sk.name;role.textContent=sk.available===false?'Arquivo indisponível':skinRoleName(sk.role);text.append(name,role);button.append(badge,text);button.disabled=sk.available===false;button.addEventListener('click',()=>selectMenuSkin(sk.id));list.append(button);
+  const text=document.createElement('span'),name=document.createElement('b'),role=document.createElement('small');name.textContent=sk.name;role.textContent=sk.available===false?'Arquivo indisponível':ownsDefault(sk.id)?'Skin padrão · gratuita':'Comprada · '+skinRoleName(sk.role);text.append(name,role);button.append(badge,text);button.disabled=sk.available===false;button.addEventListener('click',()=>selectMenuSkin(sk.id));list.append(button);
  });
- $('skinCount').textContent=filtered.length+' de '+gameMenu.skins.length+' personagens';$('skinEmpty').hidden=filtered.length>0;
+ $('skinCount').textContent=started?filtered.length+' skins possuídas · compre outras no celular':'Duas skins gratuitas. Novos estilos esperam na loja do celular.';$('skinEmpty').hidden=filtered.length>0;
 }
 function initSkinPreview(){
  if(gameMenu.preview)return gameMenu.preview;
@@ -43,7 +48,7 @@ function initSkinPreview(){
  gameMenu.preview={render,world,view,actor:null,width:0,height:0};return gameMenu.preview;
 }
 async function selectMenuSkin(id){
- const sk=gameMenu.skins.find(s=>s.id===id&&s.available!==false)||gameMenu.skins.find(s=>s.available!==false);if(!sk)return;
+ const sk=gameMenu.skins.find(s=>s.id===id&&s.available!==false&&ownsOutfit(s.id))||gameMenu.skins.find(s=>s.available!==false&&ownsOutfit(s.id));if(!sk)return;
  const request=++gameMenu.request;gameMenu.selected=sk.id;gameMenu.ready=false;$('confirmSkin').disabled=true;
  $('skinName').textContent=sk.name;$('skinRole').textContent=skinRoleName(sk.role);$('skinStatus').textContent='Carregando prévia…';renderSkinList();
  try{
@@ -71,9 +76,11 @@ $('fullscreenButton').addEventListener('click',()=>{if(window.neonDesktop)window
 for(const button of document.querySelectorAll('[data-menu-back]'))button.addEventListener('click',()=>showMenu('home'));
 $('skinSearch').addEventListener('input',renderSkinList);$('skinFilter').addEventListener('change',renderSkinList);
 $('confirmSkin').addEventListener('click',async()=>{
- if(!gameMenu.ready||gameMenu.loading)return;gameMenu.loading=true;$('confirmSkin').disabled=true;
+ if(!gameMenu.ready||gameMenu.loading||economy.busy)return;
+ if(player.car||player.trans||player.dead){$('skinStatus').textContent='Fique a pé para trocar de personagem.';return;}
+ gameMenu.loading=true;$('confirmSkin').disabled=true;
  const id=gameMenu.selected,success=await loadPlayerOutfit(PLAYER_SKINS.indexOf(id),false);gameMenu.loading=false;
-  if(success&&gameMenu.panel==='skin'&&gameMenu.selected===id){try{localStorage.setItem('neon-skin',id);}catch{}startGame();}else if(!success) $('skinStatus').textContent='Falha ao aplicar skin. Tente outra.';
+  if(success&&gameMenu.panel==='skin'&&gameMenu.selected===id&&!coastPhone.open){startGame();}else if(!success) $('skinStatus').textContent='Falha ao aplicar skin. Tente outra.';
  $('confirmSkin').disabled=!gameMenu.ready;
 });
 $('settingVolume').addEventListener('input',e=>{radio.volume=Number(e.target.value)/100;saveRadio();$('settingVolumeValue').textContent=e.target.value+'%';});
@@ -81,5 +88,5 @@ $('settingSensitivity').addEventListener('input',e=>{gameSettings.sensitivity=Nu
 $('settingQuality').addEventListener('change',e=>{gameSettings.quality=e.target.value;saveSettings();applySettings();});
 $('settingHelp').addEventListener('change',e=>{gameSettings.help=e.target.checked;saveSettings();applySettings();});
 addEventListener('keydown',e=>{if(e.code!=='Escape')return;e.preventDefault();if(!paused){pauseGame();return;}if(gameMenu.panel!=='home')showMenu('home');else if(started)startGame();});
-const menuReady=outfitCatalogReady.then(skins=>{gameMenu.skins=skins;if(gameMenu.panel==='skin')showMenu('skin');return skins;}).catch(e=>{$('skinCount').textContent='Não foi possível carregar o catálogo.';console.warn(e);return [];});
+const menuReady=economyReady.then(()=>{gameMenu.skins=economy.skins.map(sk=>({...sk,name:DEFAULT_OUTFITS.find(s=>s.id===sk.id)?.name||sk.name}));if(gameMenu.panel==='skin')showMenu('skin');return gameMenu.skins;}).catch(e=>{$('skinCount').textContent='Não foi possível carregar o catálogo.';console.warn(e);return [];});
 applySettings();showMenu('home');

@@ -1,4 +1,11 @@
 {
  "version": 1,
- "clips": []
+ "clips": [
+  {
+   "id": "arrestgun_2",
+   "name": "Mirando 1",
+   "base": "ARRESTgun",
+   "duration": 0.666667
+  }
+ ]
 }

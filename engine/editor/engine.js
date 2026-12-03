@@ -45,7 +45,7 @@ function edStringify(m) {
   return body + (Object.keys(head).length ? ',\n' : '\n') + arr('objects') + ',\n' + arr('vehicles') + ',\n' + obj('world') + (m.terrain ? ',\n  "terrain": ' + JSON.stringify(m.terrain) : '') + '\n}\n';
 }
 function setDirty(v) { ED.dirty = v; document.getElementById('edDirty').classList.toggle('on', v); document.title = (v ? '● ' : '') + 'NEON ENGINE — ' + ED.file; }
-window.__engineDirty = () => ED.dirty || (typeof AE !== 'undefined' && AE.on && AE.dirty);
+window.__engineDirty = () => ED.dirty || (typeof AE !== 'undefined' && AE.on && AE.dirty) || (typeof SE !== 'undefined' && SE.on && seDirty());
 
 /* ---------------- desfazer / refazer (fotografias do mapa inteiro: simples e à prova de erro) ---------------- */
 const edSnap = () => JSON.stringify(ED.map);
@@ -328,8 +328,17 @@ function edCenterRay() { edRay.setFromCamera(new THREE.Vector2(0, 0), camera); r
 
 /* ---------------- servidor local (salvar, importar, testar, gerar .exe) ---------------- */
 async function edApi(route, data) {
-  const r = await fetch('__engine/' + route, data === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
-  const j = await r.json().catch(() => ({ ok: false, error: 'resposta inválida (' + r.status + ')' })); if (!j.ok && !(route === 'sockets' && j.weapons)) throw new Error(j.error || 'falhou'); return j;      // (sockets: aceita o formato antigo, o próprio arquivo sem ok)
+  const launch = 'Abra a NEON ENGINE pelo aplicativo ou use npm run serve e acesse localhost:8080/__ed/editor.html.';
+  if (location.protocol === 'file:') throw new Error(launch);
+  let r;
+  try {
+    r = await fetch('/__engine/' + route, data === undefined ? { cache: 'no-store' } : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+  } catch (error) {
+    throw new Error('Serviço local da engine indisponível. ' + launch, { cause: error });
+  }
+  const j = await r.json().catch(() => ({ ok: false, error: 'Resposta inválida da engine (HTTP ' + r.status + '). ' + launch }));
+  if (!r.ok || (!j?.ok && !(route === 'sockets' && j?.weapons))) throw new Error(j?.error || 'A operação falhou (HTTP ' + r.status + ').');
+  return j;
 }
 async function edSave() {
   const m = Object.assign({}, ED.map), t = typeof ttEncode === 'function' ? ttEncode() : null; if (t) m.terrain = t;
@@ -341,12 +350,13 @@ async function edSave() {
   try { await edApi('save', { file: ED.file, text }); setDirty(false); edToast('Mapa salvo — ' + ED.file); return true; }
   catch (e) { edToast('Não salvou: ' + e.message, 5000); return false; }
 }
-async function edPlay() {
+async function edPlay(modelId) {
   if (ED.dirty && !(await edSave())) return;
   const hit = edHitPoint(edCenterRay()), p = hit ? hit.p : new THREE.Vector3(fly.x, carGroundHeight(fly.x, fly.z), fly.z);
   const h = ((fly.yaw / DEG + 180) % 360 + 360) % 360, b = { x: p.x, y: p.y, z: p.z, h };
+  if (typeof modelId === 'string') b.car = modelId;
   if (ED.desktop) { try { await edApi('play', b); } catch (e) { edToast(e.message); } }
-  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(','), '_blank');
+  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : ''), '_blank');
 }
 /* acompanha uma tarefa demorada (importar, gerar .exe) e devolve o resultado */
 async function edJob(id, onLog) {
@@ -363,6 +373,12 @@ function edToast(t, ms) { const el = document.getElementById('edToast'); el.text
 /* ---------------- entrada (o editor captura o teclado/mouse antes do jogo) ---------------- */
 const edTyping = e => { const t = e.target; return t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable); };
 function edKeyDown(e) {
+  const inspector = document.querySelector('.vi-dialog[open]');
+  if (inspector) {                                                   // o inspetor recebe os próprios atalhos; mapa e jogo não veem a tecla
+    inspector.dispatchEvent(new CustomEvent('vi-key', { detail: e }));
+    e.stopImmediatePropagation();
+    return;
+  }
   if (!document.getElementById('edModal').hidden) {                  // janela aberta: Esc fecha; o resto é dela (campos de texto)
     if (e.code === 'Escape' && typeof closeModal === 'function') closeModal();
     if (!edTyping(e) && (e.target === document.body || e.target === renderer.domElement)) e.stopImmediatePropagation();
@@ -415,7 +431,7 @@ function edInstallInput() {
   cv.addEventListener('pointermove', e => {
     edLastMouse = { clientX: e.clientX, clientY: e.clientY };
     const dx = e.clientX - fly.lx, dy = e.clientY - fly.ly; fly.lx = e.clientX; fly.ly = e.clientY; fly.moved += Math.abs(dx) + Math.abs(dy);
-    if (AE.on) { if (fly.rmb || fly.mmb || ((e.buttons & 1) && !AE.drag && !AE.tc.axis && fly.moved > 5)) aeOrbit(dx, dy); }
+    if (AE.on) { if (fly.mmb || (fly.rmb && e.shiftKey)) aePan(dx, dy); else if (fly.rmb || ((e.buttons & 1) && !AE.drag && !AE.tc.axis && fly.moved > 5)) aeOrbit(dx, dy); }
     else if (SK.on) { if (fly.rmb || fly.mmb) skOrbit(dx, dy); }
     else if (fly.rmb && !ED.top) { fly.yaw -= dx * 0.0042; fly.pitch = Math.max(-1.55, Math.min(1.55, fly.pitch - dy * 0.0042)); edCamApply(); }
     else if (fly.rmb && ED.top || fly.mmb) { const k = Math.max(0.05, (fly.y - carGroundHeight(fly.x, fly.z)) * 0.0016); const c = Math.cos(fly.yaw), s = Math.sin(fly.yaw);
@@ -470,7 +486,7 @@ function edFrame(now) {
   if (typeof lhBeam !== 'undefined') lhBeam.rotation.y = now / 1500;
   updateVegetationCulling();
   if (selBox.visible && ED.sel && ED.roots.get(ED.sel)) selBox.setFromObject(ED.roots.get(ED.sel));
-  postRender(false);
+  if (AE.on && AE.ready && typeof avRender === 'function') avRender(); else postRender(false);
   edFrames++; edFpsT += dt; if (edFpsT > 0.5) { edFps = edFrames / edFpsT; edFrames = 0; edFpsT = 0; edEmit('fps', edFps); }
 }
 

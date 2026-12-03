@@ -1,0 +1,28 @@
+[
+  {
+    "id": "br_dft30",
+    "base": "br_dft30",
+    "replaceOriginal": true,
+    "separateWheelAxles": true,
+    "cargoLiveries": [
+      { "id": "bahamas", "label": "Bahamas", "frame": "empresa2:1" },
+      { "id": "jm_logistica", "label": "JM Logística", "frame": "empresa1:1" },
+      { "id": "esdeva", "label": "Esdeva", "frame": "empresa3:1" },
+      { "id": "sem_logo", "label": "Sem logo", "frame": "noempresa:1" }
+    ]
+  },
+  {
+    "id": "pmerj_seda_3_reparado",
+    "base": "pmerj_viatura_seda_3_pmerj",
+    "name": "Viatura (sedã 3) PMERJ · montagem corrigida",
+    "resetFrameTranslation": [
+      "Front_bumper_ok", "Rear_bumper_ok", "Trunk_Door_ok", "Hood_ok",
+      "Door_RL_ok", "Door_FL_ok", "Door_FR_ok", "Door_RR_ok"
+    ],
+    "workshopParts": [
+      "Front_bumper_ok", "Rear_bumper_ok", "Trunk_Door_ok", "Hood_ok",
+      "Door_RL_ok", "Door_FL_ok", "Door_FR_ok", "Door_RR_ok",
+      "Windows_front_rear", "Taillights_Glass", "Headlights_Glass"
+    ]
+  }
+]

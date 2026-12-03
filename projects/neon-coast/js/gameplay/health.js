@@ -17,7 +17,7 @@ function die(why){
   player.dead=true;player.deadT=4.5;$('deadMsg').textContent=why?'Causa: '+why:'';$('dead').style.display='flex';
   if(player.grabbedBy)releaseGrab(player.grabbedBy,true);
   if(player.car){player.car.speed*=0.3;leaveCar();}
-  player.stun=0;player.trans=null;player.mesh.visible=true;money=Math.max(0,money-150);
+  player.stun=0;player.trans=null;player.mesh.visible=true;changeMoney(-150);
 }
 function respawn(){
   player.dead=false;player.hp=100;player.stam=100;player.exhausted=false;player.x=20;player.z=0;player.y=Hq(20,0);player.vx=player.vz=player.vy=0;player.stun=0;

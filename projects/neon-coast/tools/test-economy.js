@@ -1,0 +1,85 @@
+/* Integração real no Electron, com perfil temporário e assets locais. */
+'use strict';
+const {app,BrowserWindow}=require('electron');
+const fs=require('fs'),path=require('path'),http=require('http'),os=require('os');
+const root=path.resolve(__dirname,'..'),profile=fs.mkdtempSync(path.join(os.tmpdir(),'neon-career-test-'));
+app.setPath('userData',profile);app.commandLine.appendSwitch('ignore-gpu-blocklist');
+app.commandLine.appendSwitch('autoplay-policy','no-user-gesture-required');
+app.whenReady().then(async()=>{
+  const server=http.createServer(require('../electron/static-server')(root));await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const win=new BrowserWindow({width:1440,height:900,show:false,webPreferences:{backgroundThrottling:false}});
+  win.webContents.on('console-message',event=>{if(event.level==='error')console.error('Renderer:',event.message);});
+  const run=code=>win.webContents.executeJavaScript(code,true),captures=path.join(profile,'captures');fs.mkdirSync(captures);
+  const timeout=setTimeout(()=>{console.error('Tempo de teste esgotado');app.exit(2);},180000);
+  const capture=async name=>{await run('new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))');fs.writeFileSync(path.join(captures,name+'.png'),(await win.webContents.capturePage()).toPNG());};
+  const prepare=()=>run(`(async()=>{await Promise.all([economyReady,menuReady,ifpLoaded,trafficReady]);window.testErrors=[];addEventListener('error',e=>testErrors.push(e.message));addEventListener('unhandledrejection',e=>console.error(e.reason?.stack||e.reason));window.checks=[];window.check=(v,m)=>{if(!v){console.error(m);throw Error(m);}checks.push(m);};})()`);
+  try{
+    await win.loadURL('http://127.0.0.1:'+server.address().port+'/index.html');await prepare();
+    await run(`(async()=>{
+      check(money===0&&economy.ownedVehicles.length===0,'Carreira nova sem dinheiro nem carros');
+      showMenu('skin');await selectMenuSkin(DEFAULT_OUTFITS[1].id);
+      check($('skinList').children.length===2,'Apenas duas skins iniciais gratuitas');
+      check(gameMenu.preview.actor.type.id===DEFAULT_OUTFITS[1].id,'Prévia feminina carregada');
+      check(!await loadPlayerOutfit(PLAYER_SKINS.indexOf('player_argentina'),false),'Skin não comprada bloqueada no carregador');
+      check(await loadPlayerOutfit(PLAYER_SKINS.indexOf(DEFAULT_OUTFITS[1].id),false),'Skin feminina gratuita pode ser equipada');
+    })()`);await capture('personagens');
+    await run(`(async()=>{
+      started=true;paused=true;openPhone();
+      check(coastPhone.open&&paused&&!$('phoneLayer').hidden,'Celular abre com mundo pausado');
+      window.testSkin=economy.skins.find(s=>s.id==='player_argentina');window.testCar=economy.vehicles.find(v=>v.id==='vw_fusca');
+      check(!(await buyItem('skin',testSkin.id)).ok&&money===0,'Saldo insuficiente não compra');
+      const before=money;obj.x=player.x;obj.z=player.z;obj.time=20;updateObjective(0);
+      check(money===before+370&&economy.deliveries===1,'Entrega real paga base e bônus e conta conclusão');
+      check(JSON.parse(localStorage.getItem(ECONOMY_KEY)).money===money,'Recompensa salva imediatamente');
+      changeMoney(50000);const balance=money;
+      const results=await Promise.all([buyItem('skin',testSkin.id),buyItem('skin',testSkin.id)]);
+      check(results.filter(r=>r.ok).length===1&&money===balance-testSkin.price,'Compra concorrente debita uma única vez');
+      check(!(await buyItem('skin',testSkin.id)).ok&&money===balance-testSkin.price,'Não cobra skin já comprada');
+      check((await wearOutfit(testSkin.id)).ok&&player.actor.type.id===testSkin.id,'Skin comprada pode ser equipada');
+      cycleOutfit(false);await new Promise(r=>setTimeout(r,500));check(ownsOutfit(PLAYER_SKINS[player.outfit]),'Tecla O percorre apenas skins possuídas');
+      await wearOutfit(testSkin.id);
+      const extra=economy.skins.find(s=>s.available!==false&&!ownsOutfit(s.id)),savedSet=Storage.prototype.setItem,oldMoney=money;
+      Storage.prototype.setItem=function(){throw Error('Armazenamento bloqueado no teste');};
+      const failure=await buyItem('skin',extra.id);Storage.prototype.setItem=savedSet;
+      check(!failure.ok&&money===oldMoney&&!ownsOutfit(extra.id),'Falha de salvamento não cobra nem libera item');saveCareer();
+      check((await buyItem('vehicle',testCar.id)).ok,'Compra de veículo real');
+      const after=money;check(!(await buyItem('vehicle',testCar.id)).ok&&money===after,'Veículo já comprado não é cobrado novamente');
+      check(!(await callPersonalVehicle('vw_gol')).ok,'Não entrega carro não comprado');
+      check((await callPersonalVehicle(testCar.id)).ok,'Carro comprado entregue em rua livre');
+      window.firstPersonal=economy.personalCar;
+      check(firstPersonal.personal&&firstPersonal.modelId===testCar.id&&cars.includes(firstPersonal),'Entrega usa o modelo comprado e a física real');
+      check((await callPersonalVehicle(testCar.id)).ok&&!cars.includes(firstPersonal)&&cars.filter(c=>c.personal).length===1,'Nova chamada recolhe carro anterior sem duplicar');
+      window.activePersonal=economy.personalCar;player.car=activePersonal;
+      check(!(await callPersonalVehicle(testCar.id)).ok&&cars.includes(activePersonal),'Chamada bloqueada enquanto dirige');player.car=null;
+      const px=player.x;player.x=100000;
+      check(!(await callPersonalVehicle(testCar.id)).ok&&economy.personalCar===activePersonal,'Local sem rua livre preserva veículo anterior');player.x=px;
+      updateCars(.016);check(Number.isFinite(activePersonal.mesh.position.y),'Veículo entregue simula sem valores inválidos');
+      phoneNavigate('home');window.savedCareer=careerSnapshot();return checks;
+    })()`);await capture('celular');
+    await run(`phoneNavigate('dealer');selectPhoneItem('vehicle',testCar);`);
+    await run(`new Promise(r=>setTimeout(r,1000))`);await capture('concessionaria');
+    await win.setSize(960,540);await capture('concessionaria-960');
+    await run(`check(document.querySelector('.coast-phone').getBoundingClientRect().bottom<=innerHeight,'Celular cabe em 960x540');check($('phoneContent').scrollHeight>$('phoneContent').clientHeight,'Detalhes rolam em tela pequena');phoneNavigate('clothes');selectPhoneItem('skin',testSkin);`);
+    await win.setSize(1440,900);await run(`new Promise(r=>setTimeout(r,500))`);await capture('roupas');
+    const first=await run(`({checks,save:savedCareer,errors:testErrors})`);
+    await new Promise(resolve=>{win.webContents.once('did-finish-load',resolve);win.reload();});await prepare();
+    const expected=JSON.stringify(first.save);
+    const second=await run(`(async()=>{
+      const saved=${expected};
+      check(money===saved.money,'Saldo restaurado ao reabrir');
+      check(economy.ownedVehicles.includes('vw_fusca')&&ownsOutfit('player_argentina'),'Compras restauradas ao reabrir');
+      check(player.actor.type.id==='player_argentina','Skin equipada restaurada ao reabrir');
+      check(economy.deliveries===1,'Histórico de entregas restaurado');
+      started=true;paused=false;dispatchEvent(new KeyboardEvent('keydown',{code:'KeyP',bubbles:true,cancelable:true}));
+      check(coastPhone.open&&paused,'P abre celular durante jogo');
+      keys.KeyW=false;dispatchEvent(new KeyboardEvent('keydown',{code:'KeyW',bubbles:true}));check(!keys.KeyW,'Celular impede movimento');
+      dispatchEvent(new KeyboardEvent('keydown',{code:'Tab',bubbles:true,cancelable:true}));check(!selectionWheel.open,'Tab no celular não abre roda');
+      dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true,cancelable:true}));check(!coastPhone.open&&!paused,'Escape fecha celular e retoma jogo');
+      pauseGame();openPhone();closePhone();check(paused&&gameMenu.panel==='home','Celular aberto pela pausa retorna à pausa');
+      changeMoney(-150);check(JSON.parse(localStorage.getItem(ECONOMY_KEY)).money===money,'Despesas também persistem');
+      return {checks,errors:testErrors};
+    })()`);
+    if(first.errors.length||second.errors.length)throw Error(JSON.stringify([...first.errors,...second.errors]));
+    console.log(JSON.stringify({ok:true,checks:[...first.checks,...second.checks],captures},null,2));clearTimeout(timeout);app.exit(0);
+  }catch(e){console.error(e);await capture('failure').catch(()=>{});console.error('Capturas:',captures);clearTimeout(timeout);app.exit(1);}
+});

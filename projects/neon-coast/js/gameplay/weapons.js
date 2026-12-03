@@ -154,6 +154,7 @@ function tracer(sx, sy, sz, ex, ey, ez) { const t = FX.tracers[FX.ti++ % FX.trac
 let noiseBuf = null;
 function gunSound(kind) {
   if (!audio) return;
+  if (typeof sfxPlay === 'function' && sfxPlay('arma.' + kind)) return;   // gravação do manifesto; sem ela, o som sintetizado abaixo
   try {
     const ac = audio.ac, t = ac.currentTime; if (!noiseBuf) { noiseBuf = ac.createBuffer(1, ac.sampleRate * 0.4, ac.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / d.length, 2); }
     const n = ac.createBufferSource(); n.buffer = noiseBuf; const f = ac.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = kind === 'rifle' ? 2400 : 3600; const g = ac.createGain(); g.gain.setValueAtTime(kind === 'rifle' ? 0.34 : 0.26, t); g.gain.exponentialRampToValueAtTime(0.001, t + (kind === 'rifle' ? 0.32 : 0.22));

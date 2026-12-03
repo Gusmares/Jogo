@@ -6,6 +6,7 @@
 'use strict';
 const NPC_R = 0.34, GRID_C = 2.5, NPC_MAX = 150;
 const peds = [];                              // NPCs ativos (nome mantido por compatibilidade)
+let npcInspectorId = 0;
 const npcGrid = new Map(), npcPool = [];
 let npcsReady = false, npcSpawnT = 0, npcSpotT = 0, npcFrame = 0;
 pedestriansReady.then(() => { npcsReady = pedestrianTypes.length > 0; });
@@ -82,6 +83,10 @@ function makeNpc(o) {
     speed: R2(1.25, 1.85), noDodge: Math.random() < 0.08, actor: a, nav: null, anchored: false, panicT: 0, cluck: 0, stuck: 0, lx: 0, lz: 0, id: Math.random() }, o);
   n.y = npcGround(n); a.group.userData.npc = n; a.group.position.set(n.x, n.y + a.footOffset * a.group.scale.x, n.z); a.group.rotation.y = n.h;
   if (typeof pedInit === 'function') pedInit(n);                     // personalidade e jeito de andar (ped-ai.js)
+  n.inspectorId = ++npcInspectorId;
+  n.spawnProfile = n.mode === 'scene' ? 'scene' : 'walker';
+  const profile = window.NEON_GAME_CONFIG?.npcs;
+  if (profile) n.speed *= n.spawnProfile === 'scene' ? profile.sceneSpeedScale : profile.walkerSpeedScale;
   peds.push(n); return n;
 }
 function removeNpc(n) {

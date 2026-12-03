@@ -1,11 +1,15 @@
 (async()=>{
  const until=async(fn,msg)=>{const end=performance.now()+20000;while(!fn()){if(performance.now()>end)throw Error(msg);await new Promise(r=>setTimeout(r,80));}};
+ check(cars.every(c=>c.cop||c.mapGen||c.personal),'Menu abre sem frota civil provisória');
+ check(typeof marker==='undefined','Entrega sem feixe 3D');
  showMenu('skin');await selectMenuSkin('player_emmet');$('confirmSkin').click();
  await until(()=>started&&!paused,'Confirmar skin inicia jogo');
  check(player.actor.type.id==='player_emmet','Skin escolhida aplicada ao jogador');
  // Freeze the simulation, keep radio/input live for deterministic integration checks.
  window.testOriginalFrame=frame;frame=()=>{};
- const carA=cars[0],carB=cars[1];carA.radio={station:2,enabled:true};carB.radio={station:4,enabled:false};
+ const carA=new Car(0x305070,player.x+2,player.z,0,false),carB=new Car(0x705030,player.x-2,player.z,0,false);
+ check(carA.mesh.position.x===carA.x&&carA.mesh.position.z===carA.z,'Carro nasce na posição certa');
+ carA.radio={station:2,enabled:true};carB.radio={station:4,enabled:false};
  player.car=carA;updateRadio(.1);await until(()=>radio.audio.readyState>=2&&!radio.audio.paused,'Decodificação de áudio real');
  const first=radioBroadcast(radio.stations[2]);check(radio.station===2&&radioTrack()===first.track,'Carro herda estação e música do NPC');
  check(Math.abs(radio.audio.currentTime-first.offset)<2,'Entra no meio da transmissão');

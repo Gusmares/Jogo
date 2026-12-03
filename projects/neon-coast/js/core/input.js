@@ -21,7 +21,7 @@ addEventListener('mousedown',()=>{dragging=true;});addEventListener('mouseup',()
 addEventListener('mousemove',e=>{if(paused||!(locked||dragging))return;const sens=((typeof weapons!=='undefined'&&weapons.aim>0.5)?0.62:1)*(typeof gameSettings!=='undefined'?gameSettings.sensitivity:1);cam.a-=e.movementX*0.0028*sens;cam.p=clamp(cam.p+e.movementY*0.0025*sens,-0.35,1.3);cam.lastMouse=performance.now();});
 document.addEventListener('pointerlockchange',()=>{locked=document.pointerLockElement===$('c');if(!locked&&started&&!paused)pauseGame();});
 function startGame(){started=true;paused=false;Object.keys(keys).forEach(k=>keys[k]=false);$('overlay').style.display='none';document.body.classList.remove('in-menu');try{const p=$('c').requestPointerLock();if(p&&p.catch)p.catch(()=>{});}catch(e){}initAudio();if(audio)audio.ac.resume().catch(()=>{});}
-function pauseGame(){if(typeof closeSelectionWheel==='function')closeSelectionWheel(false);paused=true;Object.keys(keys).forEach(k=>keys[k]=false);dragging=false;if(audio)audio.g.gain.setTargetAtTime(0,audio.ac.currentTime,0.04);if(typeof showMenu==='function')showMenu('home');if(document.pointerLockElement)document.exitPointerLock();}
+function pauseGame(){if(typeof closeSelectionWheel==='function')closeSelectionWheel(false);paused=true;Object.keys(keys).forEach(k=>keys[k]=false);dragging=false;if(audio)audio.g.gain.setTargetAtTime(0,audio.ac.currentTime,0.04);if(typeof sfxMute==='function')sfxMute();if(typeof showMenu==='function')showMenu('home');if(document.pointerLockElement)document.exitPointerLock();}
 addEventListener('blur',()=>{if(started&&!paused)pauseGame();});
 
 /* ============================ ÁUDIO ============================ */
@@ -34,6 +34,7 @@ function initAudio(){
 addEventListener('blur',()=>{Object.keys(keys).forEach(k=>keys[k]=false);dragging=false;});
 function updateAudio(){
   if(!audio)return;const c=player.car,t=audio.ac.currentTime;
+  if(typeof sfxEngineOn==='function'&&sfxEngineOn()){audio.g.gain.setTargetAtTime(0,t,0.05);return;}   // motor gravado (sfx.js) no lugar do sintetizado
   if(c){const s=Math.abs(c.speed),fr=48+s*3.4;audio.o1.frequency.setTargetAtTime(fr,t,0.05);audio.o2.frequency.setTargetAtTime(fr*0.5,t,0.05);audio.f.frequency.setTargetAtTime(350+s*28,t,0.05);audio.g.gain.setTargetAtTime(0.035+Math.min(s,40)*0.0011,t,0.08);}
   else audio.g.gain.setTargetAtTime(0,t,0.1);
 }

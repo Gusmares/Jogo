@@ -14,8 +14,9 @@ function updateFoot(dt){
   const wantSprint=!aimingNow&&(keys.ShiftLeft||keys.ShiftRight)&&!player.exhausted&&l>0;
   if(wantSprint){player.stam-=22*dt;if(player.stam<=0){player.stam=0;player.exhausted=true;toast('Sem fôlego!',900);}}
   else{player.stam=Math.min(100,player.stam+(l>0?10:16)*dt);if(player.exhausted&&player.stam>25)player.exhausted=false;}
+  const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.player||{walkSpeed:4.8,sprintSpeed:9,aimSpeed:2.7,jumpSpeed:7.5};
   const wade=Hq(player.x,player.z)<WL;
-  const sp=(wantSprint?9:aimingNow?2.7:4.8)*(wade?0.6:1),tx=l>0?dx/l*sp:0,tz=l>0?dz/l*sp:0,k=Math.min(1,dt*(player.y>gy0+0.1?3:12));
+  const sp=(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*(wade?0.6:1),tx=l>0?dx/l*sp:0,tz=l>0?dz/l*sp:0,k=Math.min(1,dt*(player.y>gy0+0.1?3:12));
   /* movimento com inércia (estilo GTA IV): a pé e sem mirar, o personagem acelera aos poucos, faz a curva com raio (quanto mais rápido, mais aberta),
      freia escorregando ao soltar e, numa virada brusca correndo, freia antes de virar. Mirando (ou no ar) continua direto, como antes. */
   if(player.mv===undefined)player.mv=0;
@@ -48,7 +49,7 @@ function updateFoot(dt){
    const lt=(aimingNow||stunned)?0:clamp(-tr*player.mv*0.045,-0.2,0.2),pt=(aimingNow||stunned)?0:clamp(acc*0.018,-0.09,0.1);
    player.lean=(player.lean||0)+(lt-(player.lean||0))*Math.min(1,dt*7);player.pitchLean=(player.pitchLean||0)+(pt-(player.pitchLean||0))*Math.min(1,dt*5);}
   const gy=footGround(player.x,player.z);let jumped=false;
-  if(keys.Space&&wasGround&&!stunned){player.vy=7.5;jumped=true;}
+  if(keys.Space&&wasGround&&!stunned){player.vy=cfg.jumpSpeed;jumped=true;}
   player.vy-=24*dt;player.y+=player.vy*dt;
   if(player.y<gy||(wasGround&&!jumped&&player.vy<=0&&player.y-gy<0.5)){player.y=gy;player.vy=0;}
   const spd=Math.hypot(player.vx,player.vz);

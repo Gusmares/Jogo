@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "families": {
+    "bus_belem": ["bus_belem", "bus_sinoscap", "bus_sao_jose"]
+  },
+  "sharedTextures": {
+    "bus_belem": ["vehicle_generic_detail2", "vehiclelights128", "alu", "piso", "ctrl", "pneu"]
+  }
+}

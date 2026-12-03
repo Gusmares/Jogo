@@ -1,0 +1,10 @@
+'use strict';
+const assert=require('assert'),C=require('../editor/clip-model'),V=require('./anim-validate').animValidate;
+const doc={version:1,id:'test',name:'Teste',duration:2,fps:10,loop:false,base:null,bones:{0:{rot:[[0,0,0,0,1],[2,0,0,0,1]],pos:[[0,0,0,0],[2,4,0,2]]},24:{rot:[[0,0,0,0,1],[2,0,0,1,0]],pos:[[0,0,0,0],[2,2,0,0]]}},ik:[],events:[{t:1,name:'step'}],timeline:{markers:[{t:1,name:'Contato'}],tracks:{},range:[0,2]},clipEdit:{source:'a'.repeat(64),sourceName:'Original',history:[]}};
+const untouched=JSON.stringify(doc),cut=C.extract(doc,.5,1.5);assert.equal(cut.duration,1);assert.deepStrictEqual(cut.bones[24].pos,[[0,.5,0,0],[1,1.5,0,0]]);assert.equal(cut.events[0].t,.5);assert(V(cut).ok);assert.equal(JSON.stringify(doc),untouched);
+const slow=C.retime(doc,4);assert.equal(slow.events[0].t,2);assert.equal(slow.bones[0].pos.at(-1)[0],4);const fps=C.resample(doc,20);assert.equal(fps.bones[24].rot.length,41);assert(V(fps).ok);
+const joined=C.join(doc,doc,.5);assert.equal(joined.duration,3.5);assert(V(joined).ok);assert(joined.bones[0].pos.at(-1)[1]>4);
+const loop=C.loop(doc,.5);assert.deepStrictEqual(loop.bones[24].pos.at(-1).slice(1),loop.bones[24].pos[0].slice(1));assert(Math.abs(loop.bones[24].rot.at(-1)[4]-1)<1e-6);assert(V(loop).ok);
+const ip=C.rootMotion(doc,true);assert.equal(ip.bones[0].pos.at(-1)[1],0);const restored=C.rootMotion(ip,false);assert.deepStrictEqual(restored.bones[0].pos,doc.bones[0].pos);assert(!restored.clipEdit.rootMotion);assert(V(restored).ok);
+assert.throws(()=>C.extract(doc,1,1));assert.throws(()=>C.resample({...doc,duration:120},60));assert.throws(()=>C.join(doc,doc,2));
+console.log('Clipes: corte com limites, retime, FPS, união, loop, root motion reversível e origem imutável OK');

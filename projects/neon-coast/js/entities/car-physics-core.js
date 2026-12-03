@@ -189,15 +189,25 @@
     if (bikeCat) return Object.assign(deriveBike(c.modelId || '', pc, man), options || {});   // moto: perfil pelo tipo + handling
     const d = c.dims || {}, type = (man && man.type) || (pc.sa ? null : (pc.cat && TYPES[pc.cat] && pc.cat !== 'compact' ? pc.cat : guessType(c, d)));
     const H = Object.assign({}, TYPES[type] || TYPES.sedan, pc.sa || {}, man || {});
+    const driveCode = { front: 'F', rear: 'R', all: '4' };
+    const axes = c.drivetrain;
+    if (axes && Object.prototype.hasOwnProperty.call(driveCode, axes.drive)) H.drive = driveCode[axes.drive];
     if (!pc.sa && !man && pc.mass && type !== 'bus' && type !== 'truck') H.mass = Math.max(pc.mass, TYPES[type].mass * 0.8);
     const cfg = Object.assign(deriveCar(H, { height: d.height || (c.len > 9 ? 3 : 1.5), service: (man && man.service) || pc.service || c.service, type }), options || {});
     cfg.category = type || 'sa'; cfg.cat = cfg.category;
     if (MODE === 'gta4') { const svc = (man && man.service) || pc.service || c.service; applyIV(cfg, { type, len: c.len, height: d.height, police: svc === 'policia' || svc === 'pf' || svc === 'caveirao' || svc === 'choque' }); }
     cfg.mode = MODE;
+    cfg.steerAxles = axes?.steer === 'rear' || axes?.steer === 'all' ? axes.steer : 'front';
     // compatibilidade com quem lê cfg.grip/brake/travel/sag (dano, câmera, colisões)
     cfg.grip = (cfg.muF + cfg.muR) / 2; cfg.brake = cfg.brakeA / G;
     return cfg;
   }
+  function wheelSteer(cfg, front, angle) {
+    if (front) return cfg.steerAxles === 'rear' ? 0 : angle;
+    if (cfg.steerAxles === 'rear') return -angle;
+    return cfg.steerAxles === 'all' ? -angle * 0.5 : 0;
+  }
+  const drivenWheel = (cfg, front) => cfg.drive === 'all' || (cfg.drive === 'front' ? front : !front);
   const torqueCurve = x => -0.8 * x * x + 1.1 * x + 0.35;          // (moto) fração do torque nominal em função de rpm/redline
 
   function rotate(p, h, pitch, roll) {
@@ -312,7 +322,7 @@
     const rate = (Math.abs(target) > Math.abs(c.steer) && Math.sign(target) === Math.sign(c.steer || target) ? k.steerRate : k.steerRate * 1.7) * (1 - 0.35 * smooth(10, 40, v));
     c.steer += clamp(target - c.steer, -rate * dt, rate * dt);
 
-    const drivenSet = w => k.drive === 'all' || (k.drive === 'front' ? w.front : !w.front);
+    const drivenSet = w => drivenWheel(k, w.front);
     const frontN = p.wheels.filter(w => w.front).length || 1, rearN = Math.max(1, n - frontN);
     let Fdrive = engineCar(p, k, input, forward, dt);
     if (dmg) Fdrive *= 1 - 0.6 * Math.min(1, dmg.front + 0.3 * dmg.total);
@@ -345,9 +355,9 @@
     /* 2) pneus */
     let wheelspin = 0;
     for (const w of p.wheels) {
-      if (!w.contact) { w.slipSpin *= Math.exp(-dt * 3); w.spin += (forward / w.r + w.slipSpin) * dt; continue; }
+      if (!w.contact) { w.skidEffect = 0; w.slipSpin *= Math.exp(-dt * 3); w.spin += (forward / w.r + w.slipSpin) * dt; continue; }
       const load = w.load, ground = w.g;
-      const steer = w.front ? c.steer : 0, ang = c.h + steer, s = Math.sin(ang), co = Math.cos(ang);
+      const steer = wheelSteer(k, w.front, c.steer), ang = c.h + steer, s = Math.sin(ang), co = Math.cos(ang);
       const rx = w.mx - c.x, rz = w.mz - c.z, wvx = p.vx + p.yawV * rz, wvz = p.vz - p.yawV * rx;
       const lon = wvx * s + wvz * co, lat = wvx * co - wvz * s, alon = Math.abs(lon);
       const mu = (w.front ? k.muF : k.muR) * surfMu(ground) * (w.lost ? 0.5 : 1), limit = Math.max(1, load * mu);
@@ -392,6 +402,11 @@
       torqueP += lonF * k.cg * (k.transfer || 0.8); torqueR -= latF * k.cg * (k.transfer || 0.8);                       // mergulho/rolagem (transferência de carga)
       slipMax = Math.max(slipMax, Math.abs(lat)); if (spinning) wheelspin = 1;
       const spinV = spinning ? Math.min(14, 3 + Fdrive / m) : rearLocked ? -alon : 0;
+      // Intensidade visual por roda. Não interfere nas forças do pneu.
+      w.skidEffect = w.lost ? 0 : Math.max(
+        smooth(1.2, 5.5, Math.abs(lat)) * smooth(.85, 1.65, x),
+        smooth(1.5, 8, Math.abs(spinV))
+      ) * smooth(0, w.mCorner * G * .45, load);
       w.slipSpin += (spinV / w.r - w.slipSpin) * (1 - Math.exp(-dt * 10)); spinMax = Math.max(spinMax, Math.abs(spinV));
       w.spin += (lon / w.r + w.slipSpin) * dt;
     }
@@ -402,11 +417,12 @@
     }
     if (contacts) {
       /* manobra em baixa velocidade: o giro segue o volante (geometria), sem depender de escorregar o pneu */
-      const yawKin = forward * Math.tan(c.steer) / L, low = 1 - smooth(2.5, 6.5, speed);
+      const curvature = (Math.tan(wheelSteer(k, true, c.steer)) - Math.tan(wheelSteer(k, false, c.steer))) / L;
+      const yawKin = forward * curvature, low = 1 - smooth(2.5, 6.5, speed);
       if (low > 0) ty += (yawKin - p.yawV) * p.iy * 14 * low;
       /* estabilidade: se o carro gira mais do que o volante pede (traseira saindo), corta o excesso — mais forte nos carros "estáveis" */
       if (p.hbT <= 0 && speed > 4) {
-        const want = clamp(forward * Math.tan(c.steer) / L, -aMax / speed * 1.1, aMax / speed * 1.1), over = p.yawV - want;
+        const want = clamp(yawKin, -aMax / speed * 1.1, aMax / speed * 1.1), over = p.yawV - want;
         if (Math.sign(over) === Math.sign(p.yawV) && Math.abs(p.yawV) > Math.abs(want)) ty -= over * p.iy * (2 + 10 * k.stab) * smooth(0.04, 0.2, Math.abs(beta) + Math.abs(over) * 0.15);
       }
       ty -= p.yawV * p.iy * 0.12;                                                       // amortecimento leve (reta firme)
@@ -494,6 +510,6 @@
     impulse(a, tx * jt, tz * jt, ax, az); if (pb) impulse(b, -tx * jt, -tz * jt, bx, bz);
     return -approach;
   }
-  const api = { create, step, point, rotate, collide, impulse, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, deriveCar, setGTA4, setMode, reconfig, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
+  const api = { create, step, point, rotate, collide, impulse, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, deriveCar, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
   if (typeof module === 'object' && module.exports) module.exports = api; else scope.CarPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

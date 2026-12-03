@@ -42,13 +42,18 @@ function transClips(c) {
 /* ---------- porta do carro: a própria porta do modelo (door_lf), articulada na dobradiça ---------- */
 const DOORS = [];
 function doorTo(c, target, rate) {
-  const d = c.mesh.userData.door; if (!d) return; d.target = target; d.rate = rate || 3; if (!DOORS.includes(d)) DOORS.push(d);
+  const d = c.mesh.userData.door; if (!d) return;
+  if (target > 0 && !d.sfxOpen) { d.sfxOpen = true; if (typeof sfxDoor === 'function') sfxDoor(c, true); }
+  d.car = c; d.target = target; d.rate = rate || 3; if (!DOORS.includes(d)) DOORS.push(d);
 }
 function updateCarDoors(dt) {
   for (let i = DOORS.length - 1; i >= 0; i--) {
     const d = DOORS[i], diff = d.target - d.a; d.a += Math.sign(diff) * Math.min(Math.abs(diff), d.rate * dt);
     d.hinge.rotation.y = d.sign * d.a * 1.05;                       // ~60° aberta (sinal: para fora do carro, conforme o lado da dobradiça)
-    if (Math.abs(d.target - d.a) < 1e-4 && d.target === 0) { d.a = 0; d.hinge.rotation.y = 0; DOORS.splice(i, 1); }
+    if (Math.abs(d.target - d.a) < 1e-4 && d.target === 0) {
+      d.a = 0; d.hinge.rotation.y = 0; DOORS.splice(i, 1);
+      if (d.sfxOpen) { d.sfxOpen = false; if (typeof sfxDoor === 'function') sfxDoor(d.car, false); }
+    }
   }
 }
 /* gira o ator para uma direção suavizando, sem passar do alvo */

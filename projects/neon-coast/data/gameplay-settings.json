@@ -1,0 +1,23 @@
+{
+  "version": 1,
+  "player": {
+    "walkSpeed": 4.8,
+    "sprintSpeed": 9,
+    "aimSpeed": 2.7,
+    "jumpSpeed": 7.5,
+    "defaultSkinId": "player_emmet"
+  },
+  "deliveries": {
+    "baseReward": 250,
+    "rewardPerSecond": 6,
+    "timeBuffer": 35,
+    "travelSpeed": 11
+  },
+  "police": {
+    "unitCountScale": 1,
+    "patrolInterval": 4,
+    "responseInterval": 2,
+    "pursuitSpeedScale": 1,
+    "searchRadiusScale": 1
+  }
+}
