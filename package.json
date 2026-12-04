@@ -21,6 +21,8 @@
     "test:bike": "node projects/neon-coast/tools/test-bike.js",
     "test:locomotion": "node projects/neon-coast/tools/test-locomotion.js",
     "test:ik": "node projects/neon-coast/tools/test-ik.js",
+    "test:phys-rig": "node projects/neon-coast/tools/test-phys-rig.js",
+    "test:balance": "node projects/neon-coast/tools/test-balance.js",
     "test:physics-world": "electron projects/neon-coast --physics-selftest",
     "audio": "node engine/tools/audio-browser.js",
     "audio:import": "node engine/tools/audio-import.js",

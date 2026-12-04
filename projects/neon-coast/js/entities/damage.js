@@ -877,11 +877,12 @@ function blowUpVehicle(c) {
     if (n.dead || n.ph === 'dead') continue;
     const dx = n.x - x, dz = n.z - z, dd = Math.hypot(dx, dz), f = M.blastFalloff(dd, R); if (f <= 0) continue;
     const sp = 5 + 12 * f, ux = dx / (dd || 1), uz = dz / (dd || 1);
+    if (f < 0.22 && typeof Balance !== 'undefined' && Balance.npcBlast(n, x, z, f)) continue;        // borda do raio: impulso radial, ele tropeça (balance.js); o ragdoll fica para quem está perto
     knock(n, ux * sp, uz * sp, sp, null, 190 * f);
   }
   const pl = player.car || null, pdd = Math.hypot((pl ? pl.x : player.x) - x, (pl ? pl.z : player.z) - z);
   if (pl === c) { if (typeof hurt === 'function') hurt(250, 'O carro explodiu'); }
-  else if (!player.dead && typeof hurt === 'function') { const f = M.blastFalloff(pdd, R); if (f > 0) hurt((pl ? 45 : 95) * f, 'Explosão de veículo'); }
+  else if (!player.dead && typeof hurt === 'function') { const f = M.blastFalloff(pdd, R); if (f > 0) hurt((pl ? 45 : 95) * f, 'Explosão de veículo'); if (!pl && !player.dead && f > 0 && typeof Balance !== 'undefined') Balance.playerBlast(x, z, f); }
   for (const o of cars) {                                                                              // outros carros: empurrados, amassados, podem pegar fogo
     if (o === c || !o.physics) continue;
     const dx = o.x - x, dz = o.z - z, dd = Math.hypot(dx, dz), f = M.blastFalloff(dd, R); if (f <= 0) continue;

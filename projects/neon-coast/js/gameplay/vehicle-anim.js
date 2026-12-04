@@ -160,6 +160,7 @@ function startExitCar() {
 function updateVehicleTransition(dt) {
   const tr = player.trans, c = tr && tr.c, a = player.actor;
   if (!tr) return;
+  if (tr.kind === 'balance') { Balance.playerUpdate(dt); return; }       // tropeço/passos de recuperação do jogador (balance.js)
   if (tr.kind === 'thrown') { updatePlayerThrown(dt); return; }          // derrubado da moto (bike-crash.js)
   if (player.dead || !c || cars.indexOf(c) < 0 || !a) { player.trans = null; player.mesh.visible = true; if (c) doorTo(c, 0, 4); return; }
   if (enterCancelled(tr)) return;

@@ -39,8 +39,9 @@ function updateFoot(dt){
   const gy=footGround(player.x,player.z);let jumped=false;
   if(keys.Space&&wasGround&&!stunned){player.vy=cfg.jumpSpeed;jumped=true;}
   player.y+=player.vy*dt-12*dt*dt;player.vy-=24*dt;                     // queda livre exata (independe do dt)
-  if(player.y<gy||(wasGround&&!jumped&&player.vy<=0&&player.y-gy<0.5)){player.y=gy;player.vy=0;}
+  if(player.y<gy||(wasGround&&!jumped&&player.vy<=0&&player.y-gy<0.5)){const landVy=player.vy;player.y=gy;player.vy=0;if(!wasGround&&landVy<=-10&&typeof Balance!=='undefined'&&Balance.playerLand(landVy))return;}       // queda forte: tropeça/cai (balance.js)
   const spd=Math.hypot(player.vx,player.vz);
+  if(typeof Balance!=='undefined'&&Balance.playerTerrain(dt,spd))return;      // ladeira muito íngreme em velocidade: tropeça (balance.js)
   if(stunned&&player.grabbedBy)player.h=Locomotion.turnTo(player.h,Math.atan2(player.grabbedBy.x-player.x,player.grabbedBy.z-player.z),8,dt);
   player.phase+=spd*dt*2.4;animPerson(player.mesh,player.phase,Math.min(spd/6,1)*0.9);
   const wy=(player.y<gy+0.3&&gy<WL)?Math.min(0.55,0.15+(WL-gy)*0.8):0;

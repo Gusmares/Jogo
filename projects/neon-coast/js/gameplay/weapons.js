@@ -186,14 +186,14 @@ function fireWeapon() {
   for (let p = 1; p < (A.pellets || 1); p++) {                     // escopeta: os outros bagos (o primeiro segue abaixo com tracer e efeitos completos)
     const d = base.clone(); d.x += (Math.random() - 0.5) * 2 * A.pspread; d.y += (Math.random() - 0.5) * 2 * A.pspread; d.z += (Math.random() - 0.5) * 2 * A.pspread; d.normalize();
     const hp = shootRay(cp.x, cp.y, cp.z, d.x, d.y, d.z, A.range); if (p % 2) tracer(_wmz.x, _wmz.y, _wmz.z, hp.x, hp.y, hp.z);
-    if (hp.kind === 'npc') { npcShot(hp.npc, A.dmg); puff(hp.x, hp.y, hp.z, 0xaa2222, 0.4, 0.3); hitMarker(false); } else if (hp.kind !== 'air') puff(hp.x, hp.y, hp.z, 0x9a9488, 0.4, 0.4);
+    if (hp.kind === 'npc') { npcShot(hp.npc, A.dmg, hp); puff(hp.x, hp.y, hp.z, 0xaa2222, 0.4, 0.3); hitMarker(false); } else if (hp.kind !== 'air') puff(hp.x, hp.y, hp.z, 0x9a9488, 0.4, 0.4);
   }
   const hit = shootRay(cp.x, cp.y, cp.z, _wd.x, _wd.y, _wd.z, A.range);
   // o projétil sai do cano e vai ao ponto atingido; se o ponto está atrás do cano (mira colada na parede) sai do próprio cano
   tracer(_wmz.x, _wmz.y, _wmz.z, hit.x, hit.y, hit.z);
   weapons.flash = 0.06; FX.flash.position.copy(_wmz); FX.flash.scale.setScalar(A.snd === 'rifle' ? 0.9 : 0.6); FX.flash.visible = true; FX.flash.material.rotation = Math.random() * 6;
   if (hit.kind === 'npc' && A.stun) { knock(hit.npc, Math.sin(player.h) * 1.5, Math.cos(player.h) * 1.5, 1.5, null, 0); hitMarker(false); }
-  else if (hit.kind === 'npc') { npcShot(hit.npc, hit.y > hit.npc.y + 1.5 ? 200 : A.dmg); puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); hitMarker(hit.y > hit.npc.y + 1.5); }
+  else if (hit.kind === 'npc') { npcShot(hit.npc, hit.y > hit.npc.y + 1.5 ? 200 : A.dmg, hit); puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); hitMarker(hit.y > hit.npc.y + 1.5); }
   else if (hit.kind === 'officer') { puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); crime(2, 'tiro em policial', true); hitMarker(false); }
   else if (hit.kind === 'car') { puff(hit.x, hit.y, hit.z, 0xffd88a, 0.35, 0.18); puff(hit.x, hit.y, hit.z, 0x888888, 0.6, 0.5); }
   else if (hit.kind === 'water') puff(hit.x, hit.y + 0.1, hit.z, 0xcfe8ff, 1.0, 0.5);

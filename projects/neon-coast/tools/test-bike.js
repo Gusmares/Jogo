@@ -198,7 +198,7 @@ const fall = (W, c, ev) => { c.physics.fallEv = null; W.G.bikeApplyFall(c, ev); 
   const e2 = CP.bikeHit(c2, 6, null, 0, -1); c2.physics.fallEv = null; W2.G.bikeApplyFall(c2, e2); assert(W2.player.trans && W2.player.hp === 100 && W2.player.actor.log[0] === 'BIKE_fall_off', 'queda leve: sem dano, escorrega da moto');
   // pancada mortal
   const W3 = world(), c3 = gameBike(W3, { v: 25, extra: { ai: false, driverGone: true } }); W3.player.car = c3; W3.player.actor = fakeActor();
-  const e3 = CP.bikeHit(c3, 25, null, 0, -1); c3.physics.fallEv = null; const rnd0 = Math.random; Math.random = () => 0; try { W3.G.bikeApplyFall(c3, e3); } finally { Math.random = rnd0; }   // dv>=24 é fatal com 70% de chance no jogo: fixa o sorteio
+  const e3 = CP.bikeHit(c3, 25, null, 0, -1); c3.physics.fallEv = null; const vmMath = vm.runInContext('Math', W3), rnd0 = vmMath.random; vmMath.random = () => 0; try { W3.G.bikeApplyFall(c3, e3); } finally { vmMath.random = rnd0; }   // dv>=24 é fatal com 70% de chance no jogo: fixa o sorteio NO contexto vm (o vm tem o próprio Math; trocar o Math.random do host não valia e o teste oscilava)
   assert(W3.player.hp === 0 && W3.player.dead, 'a 25 m/s o piloto morre');
   ok('jogador: sai da moto e cai (hp ' + pl.hp.toFixed(0) + '), levanta em ' + t.toFixed(1) + ' s; queda leve sem dano; 25 m/s mata');
 }

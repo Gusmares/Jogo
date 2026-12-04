@@ -90,6 +90,8 @@ function makeNpc(o) {
   peds.push(n); return n;
 }
 function removeNpc(n) {
+  if (n.rag) Ragdoll.npcRelease(n);
+  if (n.bal) Balance.npcRelease(n);
   const i = peds.indexOf(n); if (i >= 0) peds.splice(i, 1);
   if (n.spot && n.spot.live) { const k = n.spot.live.indexOf(n); if (k >= 0) n.spot.live.splice(k, 1); if (!n.spot.live.length) n.spot.live = null; }
   releaseActor(n.actor);
@@ -133,7 +135,7 @@ function forNear(x, z, r, fn) {
 /* ---------- reações ---------- */
 function npcPanic(x, z, r) {
   for (const n of peds) {
-    if (n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.ph === 'dead') continue;
+    if (n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.ph === 'dead' || n.ph === 'stumble') continue;
     const d = Math.hypot(n.x - x, n.z - z); if (d > r) continue;
     releaseNpc(n); n.ph = 'panic'; n.panicT = R2(5, 10); n.t = 0; n.fx = x; n.fz = z; n.cower = Math.random() < 0.28 && d > 6;
   }
@@ -141,17 +143,21 @@ function npcPanic(x, z, r) {
 function releaseNpc(n) { if (n.anchored) { n.anchored = false; n.mode = 'walker'; n.nav = null; n.sitH = n.layH = false; n.y = npcGround(n); n.clip = ''; } }
 /* baleado (estilo GTA): ferido, o corpo acusa o tiro pelo lado de onde veio (HIT_front/back/L/R) e a pessoa foge; morto, cai com a
    animação de queda certa (de frente, de costas ou pelo tiro na cabeça) em vez de ser arremessado */
-function npcShot(n, dmg) {
+/* hit (opcional): { x, y, z } do ponto atingido — a reação PARTIAL (balance.js) usa a região do corpo; o dano é aplicado SÓ aqui */
+function npcShot(n, dmg, hit) {
   if (n.ph === 'dead') return;
   n.hp -= dmg; if (typeof aiEvent === 'function') aiEvent(n.hp <= 0 ? 'dead' : 'shot', n.x, n.z, { src: n }); else npcPanic(n.x, n.z, 30);
   const rel = wrap(Math.atan2(player.x - n.x, player.z - n.z) - n.h);                // de onde veio o tiro, em relação ao corpo
   if (n.hp <= 0) { npcKillShot(n, dmg, rel); crime(2, 'homicídio', true); return; }
   if (n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.busy) return;
+  if (n.bal) Balance.npcRelease(n);
   releaseNpc(n); n.ev = null;
   const clip = Math.abs(rel) < 0.8 ? 'HIT_front' : Math.abs(rel) > 2.3 ? 'HIT_back' : rel > 0 ? 'HIT_L' : 'HIT_R';
   n.ph = 'flinch'; n.t = 0; n.flinchT = clipDur(clip, 0.6) * 0.9; n.vx = n.vz = 0; n.wounded = true; n.clipRestart = true; npcPlay(n, clip, false, 1, 0.06);
+  if (typeof Balance !== 'undefined') Balance.npcShot(n, dmg, hit);       // tronco/braços/cabeça reagem ao impacto (Partial); sem dano nem impulso duplicado
 }
 function npcKillShot(n, dmg, rel) {
+  if (n.bal) Balance.npcRelease(n);
   releaseNpc(n); n.busy = false; n.pelvisAt = null; n.carSeq = null; n.jack = null;
   const back = Math.abs(rel) > 2.3, clip = dmg >= 150 ? 'KO_shot_face' : back ? 'KO_skid_front' : pickClip(['KO_shot_front', 'KO_shot_stom']);
   n.dead = true; n.deadT = 0; n.ph = 'dead'; n.t = 0; n.vx = n.vz = 0; n.clipRestart = true; npcPlay(n, clip, false, 1, 0.08); n.stillAfter = clipDur(clip, 2) + 0.3;
@@ -159,12 +165,16 @@ function npcKillShot(n, dmg, rel) {
 }
 /* atingido por um carro (ou tiro letal): arremessado, cai e levanta ou morre */
 function knock(n, vx, vz, speed, car, dmg) {
-  releaseNpc(n);
+  if (n.bal) Balance.npcRelease(n);
+  releaseNpc(n); if (n.rag) Ragdoll.npcRelease(n);
   n.hp -= dmg; n.ph = 'hit'; n.t = 0; n.air = true; n.vy = Math.min(6, 1.6 + speed * 0.3); n.vx = vx * 0.9 + R2(-0.4, 0.4); n.vz = vz * 0.9 + R2(-0.4, 0.4);
   const fromFront = (Math.sin(n.h) * vx + Math.cos(n.h) * vz) < 0;
   n.skid = fromFront ? 'KO_skid_back' : 'KO_skid_front'; n.getupClip = fromFront ? 'getup' : 'getup_front';
+  // ragdoll físico (ragdoll.js): passivo com as velocidades herdadas; sem orçamento/longe da câmera cai no arremesso antigo com clipe KO_skid
+  const rag = typeof Ragdoll !== 'undefined' && Ragdoll.npcBegin(n, n.vx, n.vy, n.vz, speed);     // lê a pose ANTES de virar o corpo
   const sl = Math.hypot(vx, vz) || 1; n.h = Math.atan2(fromFront ? -vx / sl : vx / sl, fromFront ? -vz / sl : vz / sl);
-  n.clipRestart = true; npcPlay(n, n.skid, false, 1.15, 0.05);
+  if (rag) { n.clip = ''; n.clipRestart = false; }
+  else { n.clipRestart = true; npcPlay(n, n.skid, false, 1.15, 0.05); }
   if (n.hp <= 0) { n.dead = true; n.deadT = 0; }
   if (car === (player.car || null) && car) {
     crime(n.dead ? 3 : 1, n.dead ? 'atropelamento fatal' : 'atropelamento', true); if (typeof emsCall === 'function') emsCall(n.x, n.z, n.dead ? 22 : 9);
@@ -230,7 +240,7 @@ function moveNpc(n, wx, wz, speed, dt) {
     if (d < min && d > 1e-4) { const pen = (min - d), w = o.fixed || o.anchored ? 1 : 0.5; nx += dx / d * pen * w; nz += dz / d * pen * w; }
     else if (d <= 1e-4) { nx += (Math.random() - 0.5) * 0.1; nz += (Math.random() - 0.5) * 0.1; }
   });
-  if (!player.car && !player.dead) { const dx = nx - player.x, dz = nz - player.z, d = Math.hypot(dx, dz), min = 0.5 + NPC_R; if (d < min && d > 1e-4) { nx += dx / d * (min - d); nz += dz / d * (min - d); } }
+  if (!player.car && !player.dead) { const dx = nx - player.x, dz = nz - player.z, d = Math.hypot(dx, dz), min = 0.5 + NPC_R; if (d < min && d > 1e-4) { nx += dx / d * (min - d); nz += dz / d * (min - d); if (typeof Balance !== 'undefined') Balance.npcShove(n, player.x, player.z, player.vx, player.vz); } }       // correndo contra ele: empurrão/tropeço (balance.js)
   // paredes e objetos
   const q = { x: nx, z: nz }; pushOut(q, NPC_R, nearby(nx, nz)); nx = q.x; nz = q.z;
   // carros parados ou lentos empurram para o lado; rápidos atropelam (tratado em npcCarHits)
@@ -246,6 +256,7 @@ function npcCarHits(n) {
     for (const [cx, cz] of circ) {
       const ddx = n.x - cx, ddz = n.z - cz, d = Math.hypot(ddx, ddz), rr = c.cr + NPC_R * 0.9; if (d >= rr || d < 1e-4) continue;
       const nx = ddx / d, nz = ddz / d, rel = cvx * nx + cvz * nz - (n.vx * nx + n.vz * nz);
+      if (!n.bal && n.ph !== 'hit' && sp <= 4.0 && sp > 1.5 && rel > 1.2 && typeof Balance !== 'undefined' && Balance.npcCar(n, c, cvx, cvz, nx, nz, rel, sp)) return true;      // até ~4 m/s: empurrão/tropeço (balance.js), sem ragdoll direto
       if (sp > 3.4 && rel > 2.6 && n.ph !== 'hit') { knock(n, cvx, cvz, sp, c, Math.max(0, (sp - 3) * 8)); return true; }
       n.x += nx * (rr - d); n.z += nz * (rr - d);
       if (sp > 0.8 && n.ph === 'normal') { n.ph = 'panic'; n.panicT = 2; n.fx = c.x; n.fz = c.z; n.cower = false; }
@@ -270,9 +281,11 @@ function dodgeCars(n, dt) {
 /* ---------- um NPC por quadro ---------- */
 function updateNpc(n, dt, cam) {
   n.t += dt;
+  if (n.bal && n.bal.mode2 === 'stumble' && n.ph !== 'stumble') Balance.npcRelease(n);       // outro código mudou a fase: solta o rig de equilíbrio
   const a = n.actor;
   switch (n.ph) {
     case 'hit': {                                                    // arremessado: balística + escorregão
+      if (n.rag) { Ragdoll.npcUpdate(n, dt); break; }              // ragdoll físico (ragdoll.js) cuida da posição
       n.vy -= 9.8 * dt; n.x += n.vx * dt; n.z += n.vz * dt;
       const q = { x: n.x, z: n.z }; if (pushOut(q, NPC_R, nearby(n.x, n.z))) { n.vx *= -0.3; n.vz *= -0.3; } n.x = q.x; n.z = q.z;
       const gy = npcGround(n); n.air = n.y > gy + 0.02 || n.vy > 0; n.y += n.vy * dt;
@@ -280,15 +293,16 @@ function updateNpc(n, dt, cam) {
       if (n.t > 0.4 && Math.hypot(n.vx, n.vz) < 0.5 && n.y <= gy + 0.03) { n.ph = n.dead ? 'dead' : 'down'; n.t = 0; n.downT = R2(2.5, 5); }
       break;
     }
-    case 'down': n.downT -= dt; if (n.downT <= 0) { n.ph = 'getup'; n.t = 0; n.clipRestart = true; npcPlay(n, n.getupClip, false, 1, 0.1); } break;
+    case 'down': n.downT -= dt; if (n.rag) { Ragdoll.npcUpdate(n, dt); if (n.downT <= 0) Ragdoll.npcGetup(n); break; } if (n.downT <= 0) { n.ph = 'getup'; n.t = 0; n.clipRestart = true; npcPlay(n, n.getupClip, false, 1, 0.1); } break;
     case 'getup': if (n.t > ((findClip(n.getupClip) || { duration: 1.2 }).duration / 1) * 0.95 + 0.1) { n.ph = 'panic'; n.panicT = R2(4, 8); n.fx = n.x - Math.sin(n.h) * 3; n.fz = n.z - Math.cos(n.h) * 3; n.cower = false; n.clip = ''; } break;
-    case 'dead': n.deadT += dt; break;
+    case 'dead': n.deadT += dt; if (n.rag) Ragdoll.npcUpdate(n, dt); break;
+    case 'stumble': if (n.bal) Balance.npcUpdate(n, dt); else { n.ph = 'normal'; n.clip = ''; } break;      // tropeço/passos de recuperação (balance.js)
     case 'flinch': n.vx *= 0.8; n.vz *= 0.8;                         // acusou o tiro: depois foge (o valente da facção parte para cima)
       if (n.t > n.flinchT) { n.clip = ''; if (n.pers && n.pers.gang && n.pers.brave >= 5 && typeof pedReact === 'function') pedReact(n, { id: -3, type: 'fight', x: player.x, z: player.z, pri: 3, player: true }, 'confront'); else { n.ph = 'panic'; n.panicT = R2(8, 14); n.fx = player.x; n.fz = player.z; n.cower = false; n.evPri = 3; } }
       break;
     default: behave(n, dt);
   }
-  n.y = n.ph === 'hit' ? n.y : lerp(n.y, npcGround(n), Math.min(1, dt * 12));
+  n.y = n.ph === 'hit' || (n.rag && n.ph !== 'getup') ? n.y : lerp(n.y, npcGround(n), Math.min(1, dt * 12));
 }
 const _awd = new THREE.Vector3();
 function aimedAt(n) {                                              // arma apontada de perto: levanta as mãos ou foge
@@ -365,6 +379,8 @@ function avoid(n) {
 function drawNpc(n, dt, dcam) {
   const a = n.actor, vis = dcam < 175; a.group.visible = vis; if (!vis) return;
   a.mesh.castShadow = dcam < 30; a.setLod(dcam < 24 ? 1 : 2);
+  if (n.rag && Ragdoll.npcDraw(n, dt)) return;                      // ragdoll/recovery: a pose vem do rig físico
+  if (n.bal && Balance.npcDraw(n, dt)) return;                      // tropeço: pose do controlador de equilíbrio + rig físico
   n.animAcc += dt; const interval = dcam < 28 ? 0 : dcam < 65 ? 1 / 30 : dcam < 115 ? 1 / 15 : 1 / 8;
   const sc = a.group.scale.x, stuck = n.ph === 'down' || n.ph === 'dead';
   let updated = false;
@@ -383,6 +399,7 @@ function drawNpc(n, dt, dcam) {
     else a.group.position.y += (n.ph === 'hit' && n.air) ? 0 : (n.plantD || 0);
     if (dcam < 24 && typeof NeonCharIK !== 'undefined') NeonCharIK.npc(n, a, dt, updated);       // foot IK/pelve só no LOD 1 (hand-ik.js); quadro sem pose nova só repõe a altura da pelve
   }
+  if (n.bal) Balance.npcPost(n, dt);                                // reação PARTIAL (tiro/empurrão leve): tronco/braços/cabeça por cima da animação
 }
 
 /* ---------- gerenciador: aparece perto do jogador, some longe ---------- */
@@ -450,6 +467,7 @@ function markPedsAhead() {
 function updateNpcs(dt) {
   if (!npcsReady || paused) return;
   npcFrame++; const cam = camera.position;
+  if (typeof Balance !== 'undefined') Balance.tick(dt);
   manageNpcs(dt); buildNpcGrid(); markPedsAhead(); if (typeof updatePedAI === 'function') updatePedAI(dt);
   for (const n of peds.slice()) {
     updateNpc(n, dt, cam);

@@ -12,6 +12,7 @@ const BIKE_CRASH = { maxActive: 8, farDist: 110, wreckLife: 75, wreckFar: 45 };
 /* a moto leva um piloto "de verdade" (trânsito, polícia, moto sequestrada): ai ligado e ninguém tirou o piloto ainda */
 const bikeRiderPresent = c => !!(c.ai && !c.driverGone);
 function bikeHideRider(c) {
+  c.riderSrc = c.rider || c.driver || null;                       // ator sentado (a pose do ragdoll começa nele)
   if (c.driver) c.driver.group.visible = false;
   if (c.rider) c.rider.group.visible = false;
   c.driverGone = true;
@@ -37,11 +38,13 @@ function npcRiderEject(c, ev) {
   if (Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > BIKE_CRASH.farDist || bikeEjectedActive() >= BIKE_CRASH.maxActive) return null;   // longe ou muita gente caída: só a moto fica
   const seat = vehSeatWorld(c), n = makeNpc({ x: seat.x, z: seat.z, mode: 'walker', skin });
   n.bikeEjected = true; n.fromBike = c; n.h = c.h;
+  const src = c.riderSrc;                                                           // o ragdoll nasce na pose sentada do piloto, no banco
+  if (src && src.group && typeof animateActor === 'function') { n.actor.group.position.copy(src.group.position); n.actor.group.scale.copy(src.group.scale); n.actor.group.rotation.y = c.h; animateActor(n.actor, 0.1, 'sit', 0); n.actor.group.updateMatrixWorld(true); }
   let loss = ev.hp * 1.2;
   if (ev.dv >= 24 && Math.random() < 0.7) loss = Math.max(loss, 200);             // a mais de ~85 km/h quase sempre fatal
   knock(n, ev.vx, ev.vz, ev.speed, null, loss);                                    // car=null: o crime é decidido aqui, não no atropelamento de pedestre
   n.y = Math.max(npcGround(n), seat.y - 0.85); n.vy = ev.vy; n.air = true;
-  if ((ev.soft || ev.cause === 'low') && !n.dead && hasClip('BIKE_fall_off')) {      // escorregou da moto (sem ser lançado): a queda gravada do GTA
+  if (!n.rag && (ev.soft || ev.cause === 'low') && !n.dead && hasClip('BIKE_fall_off')) {      // escorregou da moto (sem ser lançado): a queda gravada do GTA
     n.h = c.h; n.getupClip = 'getup'; n.clipRestart = true; npcPlay(n, 'BIKE_fall_off', false, 1, 0.05);
   }
   const byPlayer = !!(ev.other && player.car && ev.other === player.car);
@@ -67,7 +70,9 @@ function playerThrown(c, ev) {
   if (!findClip(getup)) getup = 'getup';
   player.trans = { kind: 'thrown', c, phase: 'fly', t: 0, clip, getup, downT: clamp(1.1 + ev.hp * 0.05, 1.1, 4.5) };
   a.group.visible = true; a.group.scale.setScalar(1);
-  if (findClip(clip)) { a.ap.play(clip, { loop: false, fade: 0.05, restart: true }); a.ap.speed = 1.15; a.ap.update(0.001); }
+  // ragdoll físico (ragdoll.js) a partir da pose sentada na moto; sem orçamento cai no arremesso antigo com clipe
+  const ragOk = typeof Ragdoll !== 'undefined' && !player.dead && (a.group.position.set(seat.x, player.y + a.footOffset, seat.z), a.group.rotation.y = c.h, typeof animateActor === 'function' && animateActor(a, 0.1, 'sit', 0), Ragdoll.playerBegin(player.trans, a, player.vx, ev.vy, player.vz, ev.speed));
+  if (!ragOk && findClip(clip)) { a.ap.play(clip, { loop: false, fade: 0.05, restart: true }); a.ap.speed = 1.15; a.ap.update(0.001); }
   player.stun = Math.max(player.stun, 0.5);
   shake = Math.max(shake, Math.min(1, ev.dv / 20));
   let loss = ev.hp * 0.7; if (ev.dv >= 24 && Math.random() < 0.7) loss = 999;
@@ -80,7 +85,8 @@ function playerThrown(c, ev) {
 /* a cada quadro enquanto dura: voa (balística como o knock dos NPCs), desliza, fica caído e levanta (o mesmo getup do roubo de carro) */
 function updatePlayerThrown(dt) {
   const tr = player.trans, a = player.actor;
-  if (player.dead || !a) { player.trans = null; player.stun = 0; player.mesh.visible = true; return; }
+  if (player.dead || !a) { if (typeof Ragdoll !== 'undefined') Ragdoll.playerRelease(tr); player.trans = null; player.stun = 0; player.mesh.visible = true; return; }
+  if (tr.rag && Ragdoll.playerUpdate(tr, a, dt)) return;                 // ragdoll físico: voa, rola, repousa, levanta em 'recovery'
   tr.t += dt; player.stun = Math.max(player.stun, 0.3);
   let air = false;
   if (tr.phase === 'fly' || tr.phase === 'down') {

@@ -85,6 +85,7 @@ const WATCH_CLIPS = ['urb_shakehead_1', 'urb_crossarms', 'IDLE_stance', 'flee_lk
 const ANGRY_CLIPS = ['urb_angry_1', 'urb_angry_2', 'fucku', 'urb_angry_1'];
 const PHONE_CLIPS = ['phone_talk', 'urb_use_phone_1'];
 function pedReact(n, e, kind) {
+  if (n.ph === 'stumble') return;                                    // tropeçando (balance.js): reage quando se firmar
   releaseNpc(n); n.busy = false; n.pelvisAt = null; n.carSeq = null; n.jack = null; n.lastEv = e.id; n.evPri = e.pri; n.evX = e.x; n.evZ = e.z; n.clip = '';
   if (kind === 'flee' || kind === 'cower') { n.ph = 'panic'; n.panicT = R2(6, 12); n.fx = e.x; n.fz = e.z; n.cower = kind === 'cower'; n.t = 0; return; }
   n.ph = 'react'; n.rk = kind; n.t = 0; n.ev = e;
@@ -121,7 +122,7 @@ function pedReactBehave(n, dt) {
     const tx = player.car ? player.car.x : player.x, tz = player.car ? player.car.z : player.z, d = Math.hypot(tx - n.x, tz - n.z), to = Math.atan2(tx - n.x, tz - n.z);
     n.lookX = tx; n.lookZ = tz; face(to, 6); n.punchCd -= dt;
     if (player.dead) { n.rT = 0; return true; }
-    if (n.punching > 0) { n.punching -= dt; moveNpc(n, 0, 0, 0, dt); if (!n.punchHit && n.punching < 0.32) { n.punchHit = true; if (!player.car && d < 1.6) { hurt(R2(4, 8), 'Briga com pedestre'); player.stun = Math.max(player.stun || 0, 0.25); if (typeof shake !== 'undefined') shake = Math.max(shake, 0.25); } } return true; }
+    if (n.punching > 0) { n.punching -= dt; moveNpc(n, 0, 0, 0, dt); if (!n.punchHit && n.punching < 0.32) { n.punchHit = true; if (!player.car && d < 1.6) { hurt(R2(4, 8), 'Briga com pedestre'); if (player.dead || typeof Balance === 'undefined' || !Balance.playerHit([(player.x - n.x) / (d || 1) * 1.3, (player.z - n.z) / (d || 1) * 1.3], { body: 'chest', frac: 0.5 })) player.stun = Math.max(player.stun || 0, 0.25);  if (typeof shake !== 'undefined') shake = Math.max(shake, 0.25); } } return true; }
     if (d > 1.5 && (!player.car || d > 3.2)) { const sp = d > 6 ? Math.max(n.speed * 1.9, (clipSpeed(n.runClip) || 4) * 0.9) : n.speed * 1.1; moveNpc(n, Math.sin(n.h), Math.cos(n.h), sp, dt); npcMove(n, d > 6 ? n.runClip : n.gait[0], Math.hypot(n.vx, n.vz), 0.25); }
     else {
       moveNpc(n, 0, 0, 0, dt);
@@ -136,7 +137,7 @@ function pedReactBehave(n, dt) {
 }
 /* percepção: cada pessoa olha os eventos ativos algumas vezes por segundo */
 function pedPerceive(n) {
-  if (n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.ph === 'dead' || n.ph === 'flinch' || n.busy) return;
+  if (n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.ph === 'dead' || n.ph === 'flinch' || n.ph === 'stumble' || n.busy) return;
   if (n.grudgeCar && !n.grudgeSeen && n.ph === 'normal' && !player.car && !player.dead) {          // reconhece quem roubou o carro dela
     const d = Math.hypot(player.x - n.x, player.z - n.z);
     if (d < 11 && (Math.sin(n.h) * (player.x - n.x) + Math.cos(n.h) * (player.z - n.z)) > -d * 0.2) {
