@@ -182,18 +182,19 @@ function fireWeapon() {
   const moving = Math.hypot(player.vx, player.vz), sp = A.spread * (1 + moving * 0.55) * (1.8 - 0.8 * weapons.aim) + weapons.spread;
   _wd.x += (Math.random() - 0.5) * 2 * sp; _wd.y += (Math.random() - 0.5) * 2 * sp; _wd.z += (Math.random() - 0.5) * 2 * sp; _wd.normalize();
   muzzlePos(_wmz);
+  const aid = typeof CharCombat !== 'undefined' && CharCombat.enabled ? CharCombat.beginShot('player', { weapon: w.name }) : 0;   // um attackId por disparo: dano somado e reação localizada UMA vez por pessoa (char-combat.js)
   const cp = camera.position, base = _wd.clone();
   for (let p = 1; p < (A.pellets || 1); p++) {                     // escopeta: os outros bagos (o primeiro segue abaixo com tracer e efeitos completos)
     const d = base.clone(); d.x += (Math.random() - 0.5) * 2 * A.pspread; d.y += (Math.random() - 0.5) * 2 * A.pspread; d.z += (Math.random() - 0.5) * 2 * A.pspread; d.normalize();
     const hp = shootRay(cp.x, cp.y, cp.z, d.x, d.y, d.z, A.range); if (p % 2) tracer(_wmz.x, _wmz.y, _wmz.z, hp.x, hp.y, hp.z);
-    if (hp.kind === 'npc') { npcShot(hp.npc, A.dmg, hp); puff(hp.x, hp.y, hp.z, 0xaa2222, 0.4, 0.3); hitMarker(false); } else if (hp.kind !== 'air') puff(hp.x, hp.y, hp.z, 0x9a9488, 0.4, 0.4);
+    if (hp.kind === 'npc') { if (aid) CharCombat.shotHit(aid, CharCombat.game.entityId(hp.npc), A.dmg, hp, hp.npc); else npcShot(hp.npc, A.dmg, hp); puff(hp.x, hp.y, hp.z, 0xaa2222, 0.4, 0.3); hitMarker(false); } else if (hp.kind !== 'air') puff(hp.x, hp.y, hp.z, 0x9a9488, 0.4, 0.4);
   }
   const hit = shootRay(cp.x, cp.y, cp.z, _wd.x, _wd.y, _wd.z, A.range);
   // o projétil sai do cano e vai ao ponto atingido; se o ponto está atrás do cano (mira colada na parede) sai do próprio cano
   tracer(_wmz.x, _wmz.y, _wmz.z, hit.x, hit.y, hit.z);
   weapons.flash = 0.06; FX.flash.position.copy(_wmz); FX.flash.scale.setScalar(A.snd === 'rifle' ? 0.9 : 0.6); FX.flash.visible = true; FX.flash.material.rotation = Math.random() * 6;
   if (hit.kind === 'npc' && A.stun) { knock(hit.npc, Math.sin(player.h) * 1.5, Math.cos(player.h) * 1.5, 1.5, null, 0); hitMarker(false); }
-  else if (hit.kind === 'npc') { npcShot(hit.npc, hit.y > hit.npc.y + 1.5 ? 200 : A.dmg, hit); puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); hitMarker(hit.y > hit.npc.y + 1.5); }
+  else if (hit.kind === 'npc') { if (aid) CharCombat.shotHit(aid, CharCombat.game.entityId(hit.npc), hit.y > hit.npc.y + 1.5 ? 200 : A.dmg, hit, hit.npc); else npcShot(hit.npc, hit.y > hit.npc.y + 1.5 ? 200 : A.dmg, hit); puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); hitMarker(hit.y > hit.npc.y + 1.5); }
   else if (hit.kind === 'officer') { puff(hit.x, hit.y, hit.z, 0xaa2222, 0.5, 0.35); crime(2, 'tiro em policial', true); hitMarker(false); }
   else if (hit.kind === 'car') { puff(hit.x, hit.y, hit.z, 0xffd88a, 0.35, 0.18); puff(hit.x, hit.y, hit.z, 0x888888, 0.6, 0.5); }
   else if (hit.kind === 'water') puff(hit.x, hit.y + 0.1, hit.z, 0xcfe8ff, 1.0, 0.5);
@@ -201,12 +202,14 @@ function fireWeapon() {
   if (typeof npcPanic === 'function') npcPanic(player.x, player.z, 52);
   // recuo: a mira sobe, a câmera treme, a dispersão cresce e a arma "chuta"
   { const dp = Math.min(A.kick * (0.65 + 0.35 * (1 - weapons.aim)), Math.max(0, 0.16 - weapons.recoilAcc)); cam.p = Math.max(-0.35, cam.p - dp); weapons.recoilAcc += dp; }   // o recuo é devolvido aos poucos (updateWeapons): a mira não vai subindo a cada tiro weapons.kick += A.kick; weapons.spread = Math.min(0.05, weapons.spread + A.spread * 0.45); shake = Math.max(shake, A.snd === 'rifle' ? 0.14 : 0.1);
+  if (aid) CharCombat.endShot(aid, (id, rec) => npcShot(rec.ref, rec.dmg, rec.hit));       // reação (npcShot -> Balance.npcShot) uma vez por entidade
   gunSound(A.snd);
   crime(1, 'disparo de arma', true); return true;
 }
 /* faca e katana: golpe com animação real (knife_1..3 / sword_1..3); atinge quem estiver à frente, ao alcance */
 function meleeAttack(w, A) {
   weapons.cooldown = w.interval; weapons.combo = ((weapons.combo || 0) + 1) % A.combo.length; weapons.meleeClip = A.combo[weapons.combo]; weapons.meleeT = (findClip(weapons.meleeClip) || { duration: 0.6 }).duration; weapons.meleeId = (weapons.meleeId || 0) + 1;
+  if (typeof CharCombat !== 'undefined' && CharCombat.enabled && CharCombat.game.melee(w, A)) return true;   // contato por sweep da lâmina na janela do clipe (char-combat.js); sem o módulo vale o golpe instantâneo abaixo
   const fx = Math.sin(player.h), fz = Math.cos(player.h); let any = false;
   for (const n of peds) { if (n.ph === 'dead') continue; const dx = n.x - player.x, dz = n.z - player.z, d = Math.hypot(dx, dz); if (d < A.reach + 0.4 && (dx * fx + dz * fz) / (d || 1) > 0.45) { npcShot(n, A.dmg); puff(n.x, (n.y || player.y) + 1.2, n.z, 0xaa2222, 0.4, 0.3); any = true; } }
   if (any) { hitMarker(false); crime(1, 'agressão', true); }
@@ -244,6 +247,8 @@ function updateWeapons(dt) {
     }
   }
   if (active && weapons.trigger) { if (wAnim(w).auto || !weapons.fired) fireWeapon(); weapons.fired = true; }
+  else if (!w && weapons.trigger && !weapons.fired && weapons.cooldown <= 0 && started && !paused && !player.car && !player.dead && !player.trans && player.stun <= 0 && !window.vehicleAccess?.active && !(typeof selectionWheel !== 'undefined' && selectionWheel.open) && typeof CharCombat !== 'undefined') { weapons.fired = true; CharCombat.game.punch(); }   // desarmado: soco (combo de 3) por contato de mão (char-combat.js)
+  if (typeof CharCombat !== 'undefined') CharCombat.game.update(dt);                  // varre as mãos/lâminas dos ataques ativos (jogador e NPCs) depois da pose do quadro
   // interface: mira que abre com a dispersão, marcador de acerto, munição
   const ch = $('crosshair'); ch.hidden = !(aiming || weapons.aim > 0.15) || !active;
   if (!ch.hidden) { const A = wAnim(w), moving = Math.hypot(player.vx, player.vz), gap = 5 + 230 * (A.spread * (1 + moving * 0.55) * (1.8 - 0.8 * weapons.aim) + weapons.spread); ch.style.setProperty('--g', gap.toFixed(1) + 'px'); ch.style.opacity = clamp(weapons.aim * 1.4, 0.35, 1); }

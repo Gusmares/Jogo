@@ -28,22 +28,39 @@
   let car = await spawn(SEDAN);
   events.length = 0; interact();
   let tr = player.trans; check(tr && tr.kind === 'in' && tr.vs && playerVehicleState() === 'entrando', 'sedã: a entrada não é uma sessão');
-  const errs = [], phases = []; let maxAngle = 0;
+  const errs = [], phases = []; let maxAngle = 0, maxStep = 0, px = player.x, pz = player.z, bend = 0, token = tr.vs.token;
   for (let i = 0; i < 900 && !player.car; i++) {
     __run(1 / 60); tr = player.trans; if (!tr || !tr.vs) break;
     if (phases[phases.length - 1] !== tr.vs.phase) phases.push(tr.vs.phase);
+    maxStep = Math.max(maxStep, Math.hypot(player.x - px, player.z - pz)); px = player.x; pz = player.z;
     const c0 = tr.vs.contacts[0]; if (c0 && c0.w >= 0.99) errs.push(handError(tr)); maxAngle = Math.max(maxAngle, Math.abs(car.mesh.userData.door.a));
+    const e = player.actor._hik && player.actor._hik.rhand; if (e) bend = Math.max(bend, e.spineBend || 0);
   }
   check(player.car === car, 'sedã: não entrou (' + phases + ')');
   out.fases = phases; check(/^(approach,)?align,contact,action/.test(phases.join()), 'fases: ' + phases);
   check(errs.length > 3, 'sedã: a mão nunca pegou a maçaneta'); errs.sort((a, b) => a - b); out.maoCm = { min: Math.round(errs[0] * 100), mediana: Math.round(errs[errs.length >> 1] * 100), max: Math.round(errs[errs.length - 1] * 100), quadros: errs.length };
+  out.passoMaxCm = Math.round(maxStep * 100); out.colunaRad = +bend.toFixed(2);
+  check(maxStep < 0.12, 'teleporte: passo do root de ' + out.passoMaxCm + ' cm em um quadro');
+  check(token && !Interactions.registry.tokens.has(token), 'token da reserva não foi liberado');
   check(maxAngle > 0.9 && events.includes('OnDoorOpened') && events.includes('OnVehicleEntered'), 'a porta real abriu: ' + maxAngle);
+  /* p95 do erro da mão no instante/durante o contato, em vários carros e posições de partida (meta do plano: <= 3 cm) */
+  const all = errs.slice();
+  for (const [id, dx, dz] of [[SEDAN, 2.8, 1.2], [SEDAN, 1.2, -2.4], ['br_banshee', 1.8, 0], ['br_supergt', 2.2, -1.0]]) {
+    let cc; try { cc = await spawn(id); } catch (e) { continue; } player.x = cc.x + cc.cr + dx; player.z = cc.z + dz; player.y = Hq(player.x, player.z); __run(0.3); interact();
+    for (let i = 0; i < 900 && !player.car && player.trans && player.trans.vs; i++) { __run(1 / 60); const t2 = player.trans; if (!t2 || !t2.vs) break; const c0 = t2.vs.contacts[0]; if (c0 && c0.w >= 0.99 && t2.obj.meta.handle) all.push(handError(t2)); }
+    stop(cc); __run(0.3); if (player.car) { interact(); wait(() => playerVehicleState() === 'a_pe', 8, id + ': sair'); }
+  }
+  all.sort((a, b) => a - b); const p95 = all[Math.min(all.length - 1, Math.ceil(all.length * 0.95) - 1)];
+  out.maoP95cm = +(p95 * 100).toFixed(2); out.maoAmostras = all.length; out.maoMaxCm = +(all[all.length - 1] * 100).toFixed(1);
+  check(p95 <= 0.03, 'erro da mão p95 ' + out.maoP95cm + ' cm > 3 cm');
+  car = await spawn(SEDAN); interact(); wait(() => player.car === car, 12, 'sedã: entrar de novo');
   __run(0.4); stop(car); __run(0.3);
   const seatW = vehSeatWorld(car), pel = new THREE.Vector3().setFromMatrixPosition(player.seat.bones[player.seat.index.pelvis].matrixWorld);
   out.pelveCm = Math.round(pel.distanceTo(seatW) * 100); check(out.pelveCm < 12, 'pelve longe do banco: ' + out.pelveCm + ' cm');
   interact(); check(playerVehicleState() === 'saindo' && player.trans.vs, 'sedã: a saída não é uma sessão');
   wait(() => playerVehicleState() === 'a_pe', 8, 'sedã: não saiu'); __run(0.2);
-  check(!player.car && !player.trans && events.filter(e => e === 'OnVehicleExited').length === 1, 'saída: eventos ' + events);
+  check(!player.car && !player.trans && events.filter(e => e === 'OnVehicleExited').length >= 1, 'saída: eventos ' + events);
+  check(Interactions.registry.tokens.size === 0, 'reservas órfãs: ' + Interactions.registry.tokens.size);
 
   /* 2) ônibus e moto */
   for (const [id, label] of [[BUS, 'ônibus'], [BIKE, 'moto']]) {

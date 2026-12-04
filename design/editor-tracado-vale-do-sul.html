@@ -40,6 +40,7 @@ path{stroke-linecap:round;stroke-linejoin:round;pointer-events:none} circle{curs
 <div class="actions"><button id="nova">Nova via</button><button id="desfazer">Desfazer</button><button id="remover">Apagar via</button></div>
 <hr>
 <div class="actions"><button id="exportar">Exportar JSON</button><button id="importar">Abrir JSON</button><input id="arquivo" type="file" accept=".json,application/json" hidden></div>
+<p><button id="modelo">Carregar modelo do anel</button></p>
 <p id="status" role="status"></p>
 </aside>
 </main>
@@ -55,11 +56,25 @@ const originalSeed = [
   {nome:'Acesso · Centro de Mandirituba',tipo:'rua',pontos:[[493,784],[514,778],[527,787],[548,783]]}
 ];
 const seed = [
-  ...originalSeed,
-  {nome:'Anel rodoviário · arco oeste e norte',tipo:'br',pontos:[[405,911],[353,888],[291,870],[237,843],[183,812],[141,768],[110,716],[103,656],[104,593],[105,542],[115,490],[124,440],[140,394],[148,351],[165,307],[174,265],[217,262],[263,285],[306,303],[353,317],[402,318],[450,287],[482,241],[510,198],[553,173],[603,164],[650,169],[698,176],[744,169],[794,177],[838,171],[863,190],[888,231]]},
-  {nome:'Travessia da Serra Grande · oeste–Curitiba',tipo:'br',pontos:[[103,656],[163,635],[214,619],[266,615],[310,629],[355,642],[400,636],[442,618],[477,597],[521,588],[565,592]]},
-  {nome:'Travessia dos Campos · oeste–São Paulo',tipo:'br',pontos:[[124,440],[172,428],[215,419],[259,414],[308,422],[360,434],[409,439],[452,431],[498,414],[547,421],[591,446],[629,467],[671,475]]},
-  {nome:'Ligação das Serras do Vale · norte–Via Dutra',tipo:'br',pontos:[[650,169],[653,205],[642,241],[627,278],[640,309],[668,333],[695,348],[725,350]]}
+  {...originalSeed[0],pontos:[...originalSeed[0].pontos.slice(0,15),[747,289],[752,270],[753,247],[751,225],[750,203],[761,184],[783,162],[815,157],[845,161],[876,166],[894,174],[916,179]]},
+  ...originalSeed.slice(1),
+  {nome:'Anel rodoviário · arco oeste e norte',tipo:'br',pontos:[[405,911],[353,888],[291,870],[237,843],[183,812],[141,768],[110,716],[103,656],[104,593],[105,542],[115,490],[124,440],[140,394],[148,351],[165,307],[174,265],[217,262],[263,285],[306,303],[353,317],[402,318],[450,287],[482,241],[510,198],[553,173],[603,164],[650,169],[698,176],[730,156],[762,141],[799,142],[831,146],[864,151],[890,160],[916,179]]},
+  {nome:'Travessia da Serra Grande · oeste–Mandirituba',tipo:'br',pontos:[[141,768],[183,751],[228,747],[260,761],[284,794],[317,824],[365,840],[409,836],[448,812],[493,784]]},
+  {nome:'Travessia da Floresta · oeste–São Paulo',tipo:'br',pontos:[[148,351],[192,366],[233,404],[272,443],[317,456],[359,445],[392,408],[432,382],[474,362],[521,356],[574,359],[625,361],[677,377],[720,395]]},
+  {nome:'Ligação das Serras do Vale · norte–Via Dutra',tipo:'br',pontos:[[650,169],[653,205],[642,241],[627,278],[640,309],[668,333],[695,348],[725,350]]},
+  {nome:'Acesso ao aeroporto · Curitiba',tipo:'rua',pontos:[[579,554],[609,555],[633,560],[658,564]]},
+  {nome:'Acesso à base militar · Serra Grande',tipo:'rua',pontos:[[260,761],[263,773],[273,787]]},
+  {nome:'Avenida da Guanabara · Centro–Botafogo',tipo:'rua',pontos:[[916,179],[933,180],[938,192],[937,206],[938,215],[935,225],[929,230]]},
+  {nome:'Avenida da orla · Copacabana e Ipanema',tipo:'rua',pontos:[[929,230],[929,240],[928,247],[925,256],[921,263],[916,267],[907,269],[898,269],[889,269],[877,267]]},
+  {nome:'Acesso de Copacabana pelo lado da Lagoa',tipo:'rua',pontos:[[925,256],[917,258],[908,261],[900,263],[891,262],[880,263],[877,267]]},
+  {nome:'Descida de São Paulo à Baixada Santista',tipo:'br',pontos:[[720,395],[749,400],[775,414],[800,438],[826,450],[850,448],[869,439],[886,443]]},
+  {nome:'Orla da Baixada Santista',tipo:'rua',pontos:[[886,443],[897,436],[896,423],[891,412],[874,404],[861,408],[850,421],[850,448],[871,465],[886,473],[900,462]]},
+  {nome:'Descida de Curitiba ao litoral paranaense',tipo:'br',pontos:[[565,592],[589,607],[609,628],[637,640],[669,632],[693,611],[711,594],[731,596]]},
+  {nome:'Orla do litoral paranaense',tipo:'rua',pontos:[[731,596],[740,610],[737,624],[730,637],[719,650],[705,644],[693,611]]},
+  {nome:'São Paulo · via expressa de contorno',tipo:'br',pontos:[[694,429],[659,440],[626,434],[608,406],[607,373],[625,348],[667,338],[701,342],[725,350],[770,350],[808,370],[824,399],[820,425],[800,438]]},
+  {nome:'São Paulo · avenida radial oeste–leste',tipo:'rua',pontos:[[607,373],[636,377],[660,384],[689,390],[720,395],[747,393],[772,391],[801,394],[824,399]]},
+  {nome:'São Paulo · corredor norte–sul',tipo:'rua',pontos:[[667,338],[665,366],[660,384],[663,407],[673,429],[679,450],[671,475]]},
+  {nome:'São Paulo · avenida Paulista',tipo:'rua',pontos:[[626,434],[648,426],[663,407],[690,405],[720,395],[744,413],[768,423],[800,438]]}
 ];
 function validRoute(route){
   return route && typeof route.nome === 'string' && route.nome.trim() && route.nome.length <= 100 &&
@@ -160,6 +175,10 @@ $('desfazer').onclick=()=>{
 };
 $('remover').onclick=()=>{
   remember();routes.splice(selected,1);selected=Math.max(0,selected-1);commit();
+};
+$('modelo').onclick=()=>{
+  if(!window.confirm('Carregar o modelo inicial no lugar deste rascunho? Você pode voltar usando Desfazer.')) return;
+  remember();routes=structuredClone(seed);selected=0;commit();
 };
 $('mapa').onpointerdown=event=>{
   const route=routes[selected];

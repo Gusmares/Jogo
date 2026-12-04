@@ -132,12 +132,12 @@ function animateActor(a, dt, mode, speed) {
 /* toca um clipe específico (por nome); loop=false mantém o último quadro */
 function playClip(a, name, loop, speed, opts) {       // opts: { sync: true } mantém a fase do ciclo atual (andar <-> correr), { fade }
   if (!a.ap || !findClip(name)) return false;
-  const o = opts || {}; a.ap.play(name, { loop: loop !== false, fade: o.fade === undefined ? 0.18 : o.fade, sync: o.sync }); a.ap.speed = speed || 1; a.ap.mix = null; return true;
+  const o = opts || {}; a.ap.play(name, { loop: loop !== false, fade: o.fade === undefined ? 0.18 : o.fade, sync: o.sync }); a.ap.speed = speed || 1; a.ap.mix = null; a.ap.warp = 1; return true;
 }
 /* locomoção do jogador (Locomotion.pose, gameplay/locomotion.js): o clipe principal toca na fase da passada (tempo posto a cada quadro, sem deriva), com o segundo
    clipe do blend space misturado na mesma fase. Trocar de clipe principal dentro da locomoção (walk -> run) é sem crossfade: o peso do mix chegou a 1, a pose é idêntica. */
 function playLoco(a, P) {
   const ap = a.ap; if (!ap || !findClip(P.clip)) return false;
   if (ap.name !== P.clip) { const was = a.locoClip && ap.name === a.locoClip; ap.play(P.clip, { loop: true, fade: was ? 0 : 0.2, start: P.t0 }); }
-  a.locoClip = P.clip; ap.time = P.t0; ap.speed = P.rate; ap.setMix(P.mix, P.w, P.mixOff); return true;
+  a.locoClip = P.clip; ap.time = P.t0; ap.speed = P.rate; ap.setMix(P.mix, P.w, P.mixOff); ap.warp = P.warp || 1; return true;
 }

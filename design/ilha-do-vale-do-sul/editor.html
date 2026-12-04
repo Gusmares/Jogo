@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Editor do mapa · Ilha do Vale do Sul</title>
+<style>
+:root{color-scheme:dark;background:#101f28;color:#eef5ef;font:15px/1.4 system-ui}
+*{box-sizing:border-box}body{margin:0;padding:16px}h1{font-size:22px;margin:0}p{margin:7px 0}a{color:#9fefdc}
+header,nav{display:flex;gap:8px;flex-wrap:wrap;align-items:center}header{justify-content:space-between;margin-bottom:12px}
+main{display:grid;grid-template-columns:minmax(0,1fr) 305px;gap:12px}
+section,aside{border:1px solid #526975;background:#172e3a;border-radius:8px;overflow:hidden}
+svg{width:100%;height:calc(100vh - 145px);min-height:430px;display:block;background:#092735;touch-action:none}
+aside{padding:12px}button,input,select{font:inherit;color:inherit;background:#223e4a;border:1px solid #6b8790;padding:5px 8px;border-radius:4px;min-width:0}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}button[aria-pressed=true]{background:#316052}
+label{display:grid;gap:3px;margin:7px 0}#props{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}#props .full{grid-column:1/-1}
+#status{min-height:2em;color:#b9d7d3}#status[data-error]{color:#ffb196}
+#mapa [data-index]{cursor:pointer}#mapa [data-ponto]{cursor:grab}
+@media(max-width:850px){main{grid-template-columns:1fr}svg{height:62vh}}
+</style>
+<header>
+<h1>Editor do mapa · Ilha do Vale do Sul</h1>
+<nav><button id="preview">Abrir prévia 3D</button><button id="exportar">Exportar blueprint</button><button id="importar">Abrir blueprint</button><input id="arquivo" type="file" accept=".json,application/json" hidden><a href="../plano-ilha-do-vale-do-sul.html">Plano</a></nav>
+</header>
+<main>
+<section aria-label="Planta">
+<svg id="mapa" viewBox="15 22 1000 929" aria-label="Planta editável da ilha">
+<image href="../ilha-do-vale-do-sul-conceito.png" width="1536" height="1024" pointer-events="none"></image>
+<rect x="15" y="22" width="1000" height="929" fill="#071d28" opacity=".47" pointer-events="none"></rect>
+<g id="desenho"></g>
+</svg>
+</section>
+<aside>
+<nav aria-label="Camadas" id="camadas">
+<button data-camada="vias">Vias</button><button data-camada="zonas">Construções</button><button data-camada="montanhas">Relevo</button><button data-camada="aguas">Água</button>
+</nav>
+<label>Elemento<select id="elementos"></select></label>
+<nav><button id="novo">Adicionar</button><button id="remover">Apagar</button><button id="desfazer">Desfazer</button><button id="enquadrar">Ver ilha</button></nav>
+<p id="ajuda"></p>
+<div id="props"></div>
+<p id="status" role="status"></p>
+</aside>
+</main>
+<script src="blueprint-base.js"></script>
+<script src="blueprint.js"></script>
+<script src="editor.js"></script>
+</html>

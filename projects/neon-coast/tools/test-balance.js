@@ -185,3 +185,99 @@ console.log('todos os testes do equilíbrio passaram');
   delete globalThis.NEON_GAME_CONFIG; ok('contato: esbarrar andando não dispara tropeço (limiar ' + (Math.max(5.6, walk * 1.2)).toFixed(1) + ' m/s, correndo = ' + sprint + ')');
 }
 console.log('contato jogador x pedestre ok');
+
+/* ---------- H) P6: contrato HTML<->código, variabilidade, brace só com superfície alcançável, histerese medida ---------- */
+{
+  const C = Balance.CONTRACT, P = Balance.PRIORITY;
+  // H1) mapa de nomes: cada estado do código tem nome do HTML, modo do rig e modo do CharTrace; prioridade e transições cobrem os mesmos estados
+  assert.deepStrictEqual(Object.keys(C.states).sort(), Object.keys(P).sort(), 'estados do contrato = estados da prioridade');
+  assert.deepStrictEqual(Object.keys(C.transitions).sort(), Object.keys(P).sort());
+  const htmlNames = new Set(Object.values(C.states).map(s => s.html)); for (const n of ['Stable', 'Perturbed', 'Recovery step', 'Brace', 'Falling', 'Grounded ragdoll', 'Recovery']) assert(htmlNames.has(n), 'nome do HTML presente: ' + n);
+  assert.strictEqual(Balance.htmlState('support'), 'Brace'); assert.deepStrictEqual(Balance.codeStates('Falling'), ['fall', 'impact']); assert.strictEqual(Balance.traceMode('fall'), 'Active');
+  const trK = require('../js/gameplay/char-trace.js').create({ cap: 20 });
+  for (const s in C.states) trK.claim('p:' + s, 'balance', { mode: C.states[s].trace, dt: 1 / 60, pos: [0, 0, 0] });
+  trK.endTick(); assert.strictEqual(trK.stats().violations, 0, 'modos do contrato aceitos pelo CharTrace: ' + JSON.stringify(trK.stats().byCode));
+  const ctl0 = Balance.create({ c: [0, 0], v: [0, 0], yaw: 0 }); for (const p of C.params) assert(p in ctl0.cfg, 'parâmetro do contrato existe no cfg: ' + p);
+  // o modo do rig reportado pelo controlador em cada estado bate com o contrato
+  for (const s in C.states) { ctl0.state = s; ctl0.fall = s === 'fall' ? { dir: [0, 1], t: 0 } : null; assert.strictEqual(ctl0._out().mode, C.states[s].mode, 'modo do rig em ' + s); }
+  ok('contrato: ' + Object.keys(C.states).length + ' estados do código <-> ' + htmlNames.size + ' nomes do HTML (Falling = fall+impact), modo do rig e do CharTrace por estado, ' + C.params.length + ' parâmetros no cfg');
+
+  // H2) variabilidade: 8 direções x 12 forças; classe do resultado = absorb < step < fall; nunca recupera "a qualquer custo"
+  const DIRS = 8, FORCES = [0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.5, 1.8, 2.2, 2.7, 3.2, 4.0], RANK = { absorb: 0, step: 1, support: 1, fall: 2 }, res = [], bad = [];
+  let maxTrans = 0;
+  for (let d = 0; d < DIRS; d++) {
+    const a = d * 2 * Math.PI / DIRS, dir = [Math.sin(a), Math.cos(a)], row = [];
+    for (const f of FORCES) {
+      const s = makeSim(); hit(s, f, dir); s.run(f > 1.4 ? 1.2 : 5);
+      const fell = s.ev('fall').length > 0, cls = fell ? 'fall' : s.ev('step').length ? 'step' : 'absorb'; row.push(cls);
+      const seq = s.log.filter(e => e.type === 'state'); maxTrans = Math.max(maxTrans, s.ctl.episode.transitions);
+      for (const e of seq) if (!C.transitions[e.from].includes(e.to)) bad.push(e.from + '>' + e.to + ' (dir ' + d + ', ' + f + ')');
+      if (fell) { assert.strictEqual(s.ev('recovered').length, 0, 'queda nunca vira "recuperado" sem get-up'); assert(!seq.some(e => e.from === 'fall' && e.to === 'stand'), 'fall não volta a stand'); }
+      else assert(['stand', 'absorb', 'step'].includes(s.ctl.state), 'sem queda termina de pé: ' + s.ctl.state);
+    }
+    res.push(row);
+  }
+  assert.deepStrictEqual(bad, [], 'transições fora do contrato: ' + bad.slice(0, 5));
+  for (const row of res) { assert.strictEqual(row[0], 'absorb', 'força mínima só absorve'); assert.strictEqual(row[row.length - 1], 'fall', 'força máxima sempre derruba'); for (let i = 1; i < row.length; i++) assert(RANK[row[i]] >= RANK[row[i - 1]], 'severidade monotônica na direção: ' + row.join(',')); }
+  const thr = res.map(row => FORCES[row.indexOf('fall')]), stepThr = res.map(row => row.indexOf('step') < 0 ? FORCES[row.indexOf('fall')] : FORCES[row.indexOf('step')]);
+  assert(Math.max(...thr) - Math.min(...thr) >= 0.3, 'o limiar de queda depende da direção (base de apoio não é isotrópica): ' + thr.join(','));
+  assert(new Set(res.flat()).size === 3, 'os três desfechos aparecem (absorve, passo, cai)'); assert(maxTrans <= 12, 'sem chatter de estado: máx ' + maxTrans + ' transições por episódio');
+  { const s = makeSim(); hit(s, 4.0, FWD); s.run(3); assert(['fall', 'impact', 'ground'].includes(s.ctl.state), 'sem get-up pedido fica no chão: ' + s.ctl.state); assert.strictEqual(s.ctl.push([-2, 0]), false, 'empurrão no chão não reanima'); }
+  ok('variabilidade: 8 direções x 12 forças (0,2–4 m/s): absorve < passo < cai, monotônico por direção; limiar de queda ' + Math.min(...thr) + '–' + Math.max(...thr) + ' m/s conforme a direção (passo a partir de ' + Math.min(...stepThr) + '); nenhuma transição ilegal, máx ' + maxTrans + ' transições/episódio; queda nunca vira "recuperado" sem impacto > repouso > get-up');
+}
+{
+  // H3) brace só com superfície alcançável: apoia só se perto, do lado da queda, alta o bastante e livre
+  const run = (surf, dv, dir) => { const s = makeSim(); s.ctl.setSurfaces(surf); hit(s, dv, dir || LEFT); s.run(6); return s; };
+  const W = (dist, extra) => [Object.assign({ p: [dist, 0], n: [-1, 0] }, extra || {})];
+  const base = run(W(0.55), 1.4), far = run(W(1.4), 1.4), wrong = run([{ p: [-0.55, 0], n: [1, 0] }], 1.4), busy = run(W(0.55, { clear: false }), 1.4), low = run(W(0.55, { h: 0.3 }), 1.4), high = run(W(0.55, { h: 2.4 }), 1.4);
+  assert(base.ev('support').length === 1 && base.ev('fall').length === 0, 'alcançável apoia'); assert(far.ev('support').length === 0 && far.ev('fall').length === 1, 'fora do alcance (1,4 m > ' + base.ctl.cfg.handReach + ') não apoia: cai');
+  assert(wrong.ev('support').length === 0 && wrong.ev('fall').length === 1, 'parede do lado oposto à queda não apoia'); assert(busy.ev('support').length === 0 && busy.ev('fall').length === 1, 'superfície ocupada (clear:false) não apoia');
+  assert(low.ev('support').length === 0 && low.ev('fall').length === 1, 'meio-fio baixo (0,3 m) não apoia'); assert(high.ev('support').length === 1, 'parede alta apoia');
+  const c = base.ctl.cfg; assert(c.handForce * c.handZ < 0.5, 'extensão do apoio limitada: ' + (c.handForce * c.handZ).toFixed(2) + ' m'); assert(base.ctl.hand === null && base.ctl.state === 'stand', 'solta a parede e volta a ficar de pé (não fica fixo)');
+  const big = run(W(0.55), 3.0); assert(big.ev('fall').length === 1, 'parede alcançável não salva qualquer empurrão (3 m/s cai)');
+  ok('brace: só com superfície a <= ' + c.handReach.toFixed(2) + ' m, do lado da queda, mais alta que ' + c.braceMinH + ' m e livre; longe/lado oposto/ocupada/meio-fio caem; empurrão grande cai mesmo com parede; solta a parede depois');
+}
+{
+  // H4) histerese medida: apoio entra com margem >= enterMargin e só sai com >= exitMargin depois de supportMinT; sem chatter com força no limiar; settle respeita settleT
+  const s = makeSim(); s.ctl.setSurfaces([{ p: [0.55, 0], n: [-1, 0] }]); hit(s, 1.4, LEFT); s.run(6); const c = s.ctl.cfg, sup = s.ev('support')[0], rel = s.ev('release')[0];
+  assert(sup && rel, 'entrou e saiu do apoio'); assert(sup.margin >= c.enterMargin - 1e-9, 'entra com margem ' + sup.margin.toFixed(3)); assert(rel.margin >= c.exitMargin - 1e-9, 'sai com margem ' + rel.margin.toFixed(3)); assert(c.exitMargin > c.enterMargin, 'banda de histerese > 0');
+  const dwell = rel.at - sup.at; assert(dwell >= c.supportMinT - 1 / 60, 'tempo mínimo no apoio ' + dwell.toFixed(2) + ' s');
+  let worst = 0, flips = 0;
+  for (const dir of [FWD, LEFT, [Math.SQRT1_2, Math.SQRT1_2]]) {
+    let lo = 0.2, hi = 4; for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2, q = makeSim(); hit(q, m, dir); q.run(1.2); if (q.ev('fall').length) hi = m; else lo = m; }
+    const thr = (lo + hi) / 2;
+    for (const k of [0.95, 1.0, 1.05]) { const q = makeSim(); hit(q, thr * k, dir); q.run(5); worst = Math.max(worst, q.ctl.episode.transitions); const tr = q.log.filter(e => e.type === 'state'); for (let i = 2; i < tr.length; i++) if (tr[i].to === tr[i - 2].to && tr[i].from === tr[i - 2].from && tr[i].at - tr[i - 2].at < 0.2) flips++; }
+  }
+  assert(worst <= 10 && flips === 0, 'no limiar: máx ' + worst + ' transições, ' + flips + ' ida-e-volta < 0,2 s');
+  const q = makeSim(); hit(q, 1.1, FWD); q.run(5); const lastLand = q.ev('land').pop(), sett = q.ev('settled')[0]; assert(sett.at - lastLand.at >= c.settleT - 1e-9, 'settle >= settleT depois do pouso: ' + (sett.at - lastLand.at).toFixed(2));
+  ok('histerese: apoio entra com margem ' + sup.margin.toFixed(3) + ' (>= ' + c.enterMargin + ') e sai com ' + rel.margin.toFixed(3) + ' (>= ' + c.exitMargin + ') após ' + dwell.toFixed(2) + ' s (mín ' + c.supportMinT + '); no limiar de queda (±5 %) máx ' + worst + ' transições, ' + flips + ' ida-e-volta; settle ' + (sett.at - lastLand.at).toFixed(2) + ' s >= ' + c.settleT);
+}
+{
+  // H5) flag 'balance' (CharTrace): desligada, as reações do jogo recusam
+  const { create } = require('../js/gameplay/char-trace.js'), tr = create({ cap: 10 }); globalThis.CharTrace = tr; globalThis.player = { actor: {}, dead: false }; globalThis.Ragdoll = {};
+  tr.setFlag('balance', false, { reason: 'teste' }); assert.strictEqual(Balance.game.playerHit([2, 0]), false, 'flag off: playerHit recusa'); assert.strictEqual(Balance.game.npcHit({}, [2, 0]), false, 'flag off: npcHit recusa'); assert.strictEqual(Balance.game.npcReact({}, [1, 0, 0]), false, 'flag off: npcReact recusa');
+  tr.setFlag('balance', true); delete globalThis.CharTrace; delete globalThis.player; delete globalThis.Ragdoll; ok('flag balance (CharTrace) desliga playerHit/npcHit/npcReact');
+}
+console.log('P6: contrato, variabilidade, brace e histerese ok');
+
+/* ---------- I) P6/P5: invariância de taxa do Balance (controlador + sense + pose + rig por tick fixo de 1/120 s) ---------- */
+{
+  // golpes agendados em ticks de 1/120 s (hook do Bc.frame roda antes de cada tick), pelve comparada com 120 Hz a cada 0,1 s; meta do plano: <= 3 cm
+  const run = (hz, hits, secs) => {
+    const s = makeSim(); s.bc.tickN = 0; const dt = 1 / hz, frames = Math.round(secs * hz), per = Math.round(0.1 * hz), tr = []; let pi = 0;
+    const hook = k => { while (pi < hits.length && hits[pi].k <= k) { const h = hits[pi++]; s.bc.hit([h.dir[0] * h.dv * s.rig.massTotal, 0, h.dir[1] * h.dv * s.rig.massTotal], [0, 1.3, 0], h.body); } };
+    for (let f = 1; f <= frames; f++) { s.bc.frame(dt, s.place(), hook); if (f % per === 0) { const p = s.rig.body('pelvis').p; tr.push([p[0], p[1], p[2]]); } }
+    return { tr, state: s.ctl.state };
+  };
+  const cases = [['golpe forte 1,4 m/s (peito, lado) + 0,8 m/s na cabeça', [{ k: 30, body: 'chest', dir: LEFT, dv: 1.4 }, { k: 90, body: 'head', dir: FWD, dv: 0.8 }], 3],
+    ['golpe leve 0,5 m/s (peito, frente)', [{ k: 30, body: 'chest', dir: FWD, dv: 0.5 }], 3], ['queda 3,5 m/s (peito, frente) até o chão', [{ k: 30, body: 'chest', dir: FWD, dv: 3.5 }], 3], ['golpe médio 1,1 m/s com passo (instante fora do quadro de 30 Hz)', [{ k: 31, body: 'abdomen', dir: [Math.SQRT1_2, Math.SQRT1_2], dv: 1.1 }], 3]];
+  const out = [];
+  for (const [label, hits, secs] of cases) {
+    const r120 = run(120, hits, secs), r60 = run(60, hits, secs), r30 = run(30, hits, secs), dd = r => { let m = 0; for (let i = 0; i < r120.tr.length; i++) m = Math.max(m, M.vlen(M.vsub(r.tr[i], r120.tr[i]))); return m; };
+    const d60 = dd(r60), d30 = dd(r30); assert(Number.isFinite(d60) && Number.isFinite(d30), label + ': NaN');
+    assert(d60 <= 0.03 && d30 <= 0.03, label + ': 30/60 Hz divergem de 120 Hz ' + (d30 * 100).toFixed(2) + '/' + (d60 * 100).toFixed(2) + ' cm (meta 3 cm)'); assert.strictEqual(r30.state, r120.state, label + ': estado final difere por taxa');
+    out.push(label.split(' (')[0] + ' 30 Hz ' + (d30 * 100).toFixed(2) + ' / 60 Hz ' + (d60 * 100).toFixed(2) + ' cm [' + r120.state + ']');
+  }
+  ok('invariância de taxa do Balance (pelve vs 120 Hz, <= 3 cm): ' + out.join(' | '));
+}
+console.log('P6: invariância de taxa ok');

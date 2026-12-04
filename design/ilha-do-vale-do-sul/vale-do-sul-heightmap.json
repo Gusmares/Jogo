@@ -1,0 +1,25 @@
+{
+  "versao": 1,
+  "formato": "PNG grayscale 16-bit linear, sem máscara ou sombreamento",
+  "largura": 1024,
+  "altura": 1024,
+  "escalaHorizontalMetrosPorPixel": 8,
+  "eixoColunas": "oeste → leste (+X)",
+  "eixoLinhas": "norte → sul (+Z)",
+  "origemPixelDoMundo": [
+    500,
+    525
+  ],
+  "faixaVerticalMetros": [
+    -64,
+    960
+  ],
+  "formula": "altura_m = -64 + pixel_uint16 * 1024 / 65535",
+  "nivelDoMarMetros": -0.5,
+  "nivelDoMarUint16": 4064,
+  "extremosObservadosMetros": [
+    -28,
+    617
+  ],
+  "observacao": "O PNG colorido é uma referência. Importe o PNG de 16 bits como elevação e o blueprint JSON para vias e zonas."
+}

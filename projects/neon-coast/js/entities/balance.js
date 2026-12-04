@@ -68,10 +68,34 @@
     stepTime: 0.30, stepHeight: 0.10, maxReach: 0.72, maxFoot: 1.0, minGap: 0.13, stepMargin: 0.05, crossPenalty: 0.5,
     maxSteps: 3, settleV: 0.12, settleX: 0.035, settleT: 0.3,
     handForce: 0.35, handZ: 1.1, handReach: 0.62, handClear: 0.30,   // apoio com a mão: força máx (x peso), altura da mão, alcance, folga do corpo à superfície
-    fallTimeMax: 1.8, ankleH: 0.08, desperate: 0.7, nomMax: 0.03
+    fallTimeMax: 1.8, ankleH: 0.08, desperate: 0.7, nomMax: 0.03,
+    supportMinT: 0.3, braceMinH: 0.8, enterMargin: 0.02, exitMargin: 0.03     // histerese do apoio: entra com margem >= enterMargin, só sai com >= exitMargin E depois de supportMinT s; superfície mais baixa que braceMinH (m) não serve de apoio
   };
   const PRIORITY = { stand: 0, absorb: 1, step: 2, support: 3, fall: 4, impact: 5, ground: 6, recover: 7 };
-  const IMPACT_BODIES = new Set(['lforearm', 'rforearm', 'lupperarm', 'rupperarm', 'chest', 'abdomen', 'pelvis', 'head', 'lthigh', 'rthigh']);
+  /* CONTRATO HTML <-> código (plano character_dynamics_v2_lab.html, seção 9 "Equilíbrio, tropeço e reação" e seção 4 "autoridade"). Fonte única dos nomes: o HTML descreve 6 estados + recovery,
+   o código tem 8 (impact separa "perdeu o equilíbrio" de "primeiro contato"; recover = get-up). `mode` = modo do rig físico (phys-rig); `trace` = vocabulário de CharTrace (controlMode do HTML).
+   Histerese/tempo mínimo por estado: ver cfg (supportMinT, enterMargin/exitMargin, settleT) e as medições em tools/test-balance.js (seção H). */
+const CONTRACT = {
+  states: {
+    stand:   { html: 'Stable',          mode: 'partial',  trace: 'Partial',  root: 'balance', desc: 'locomoção habitual; monitora contatos e previsão do CoM/ξ' },
+    absorb:  { html: 'Perturbed',       mode: 'partial',  trace: 'Partial',  root: 'balance', desc: 'reação localizada: tronco/braços cedem (ganho da região reduzido), tornozelo segura' },
+    step:    { html: 'Recovery step',   mode: 'partial',  trace: 'Partial',  root: 'balance', desc: 'passo(s) de recuperação (1–3) no pé escolhido pelo capture point' },
+    support: { html: 'Brace',           mode: 'partial',  trace: 'Partial',  root: 'balance', desc: 'apoio de mão em superfície alcançável, alta o bastante e livre; força limitada, não trava o corpo' },
+    fall:    { html: 'Falling',         mode: 'active',   trace: 'Active',   root: 'balance', desc: 'sem recuperação viável: rig Active (braços de proteção, cabeça encolhida), velocidades preservadas' },
+    impact:  { html: 'Falling',         mode: 'passive',  trace: 'Passive',  root: 'balance', desc: 'primeiro contato do corpo com o chão (transferência para o ragdoll passivo)' },
+    ground:  { html: 'Grounded ragdoll', mode: 'passive', trace: 'Passive',  root: 'ragdoll', desc: 'ragdoll passivo até o repouso' },
+    recover: { html: 'Recovery',        mode: 'recovery', trace: 'Recovery', root: 'ragdoll', desc: 'levantar (get-up de frente/costas) com checagem de espaço' }
+  },
+  // transições permitidas (de -> para); queda só volta a "stand" pelo caminho impact > ground > recover > stand (finishRecovery). Tudo fora disto é bug.
+  transitions: {
+    stand: ['absorb'], absorb: ['stand', 'step', 'support', 'fall'], step: ['absorb', 'fall'], support: ['absorb', 'step', 'fall'],
+    fall: ['impact'], impact: ['ground'], ground: ['recover'], recover: ['stand']
+  },
+  events: ['push', 'state', 'step', 'land', 'lift', 'support', 'release', 'fall', 'impact', 'rest', 'recover', 'recovered', 'settled'],
+  params: ['comH', 'ankleK', 'kb', 'stepTime', 'maxSteps', 'handForce', 'handReach', 'supportMinT', 'braceMinH', 'enterMargin', 'exitMargin', 'settleT', 'fallTimeMax'],
+  flag: 'balance'                                  // CharTrace.flag('balance') = false desliga as reações do jogo (npcHit/npcReact/playerHit retornam false)
+};
+const IMPACT_BODIES = new Set(['lforearm', 'rforearm', 'lupperarm', 'rupperarm', 'chest', 'abdomen', 'pelvis', 'head', 'lthigh', 'rthigh']);
 
   /* ---------------------------------------------------------------- controlador (puro) */
   class Ctl {
@@ -84,7 +108,7 @@
       this.c = (o.c || [0, 0]).slice(); this.v = (o.v || [0, 0]).slice(); this.om = Math.sqrt(G / cfg.comH);
       const fp = o.feet || [add2(this.c, mul2(this.side, cfg.stanceHalf)), sub2(this.c, mul2(this.side, cfg.stanceHalf))];
       this.feet = fp.map((p, i) => { const q = p.length === 3 ? p.slice() : [p[0], this.ground(p[0], p[1]) + cfg.ankleH, p[1]]; return { p: q, planted: !o.planted || o.planted[i] !== false, swing: null, lift: 0 }; });
-      this.state = 'stand'; this.stateT = 0; this.t = 0; this.steps = 0; this.lastSw = -1; this.episode = { steps: 0, falls: 0 }; this.acc = 0; this.settleT = 0; this.events = []; this.surfaces = []; this.hand = null; this.swing = null; this.fall = null;
+      this.state = 'stand'; this.stateT = 0; this.t = 0; this.steps = 0; this.lastSw = -1; this.episode = { steps: 0, falls: 0, transitions: 0 }; this.acc = 0; this.transitions = 0; this.settleT = 0; this.events = []; this.surfaces = []; this.hand = null; this.swing = null; this.fall = null;
       this.cop = this.c.slice(); this.xi = this.c.slice(); this.margin = 1; this.rest = false; this.restT = 0; this.impactT = 0; this.control = 1; this.pushT = 99; this.pushMag = 0; this.lastPlan = null;
       this.nomOff = [0, 0]; const base = this._base(false); this.nomOff = clamp2(sub2(this.c, centroid2(base.full)), cfg.nomMax);
       this.out = { state: 'stand', mode: 'partial', c: this.c, v: this.v, xi: this.xi, margin: 1, ref: this.c, poly: base.shr, steps: 0, feet: this.feet, lean: [0, 0], leanAng: 0, absorb: 0, brace: 0, tuck: 0, fallDir: this.fwd.slice(), hands: null, control: 1 };
@@ -107,7 +131,7 @@
     /* empurrão: delta de velocidade do CoM (m/s, [x,z]) */
     push(dv) {
       if (this.state === 'fall' || this.state === 'impact' || this.state === 'ground' || this.state === 'recover') return false;
-      if (this.state === 'stand') this.episode = { steps: 0, falls: 0 };
+      if (this.state === 'stand') this.episode = { steps: 0, falls: 0, transitions: 0 };
       this.v[0] += dv[0]; this.v[1] += dv[1]; this.pushT = 0; this.pushMag = Math.max(this.pushMag * 0.5, len2(dv)); this.rest = false;
       if (PRIORITY[this.state] < PRIORITY.absorb) this._enter('absorb');
       this.emit('push', { dv: dv.slice() }); return true;
@@ -120,7 +144,7 @@
     stability() { const b = this._base(this.state === 'support', null), xi = this.xcom(); return { xi, margin: signedDist(b.shr, xi), full: signedDist(b.full, xi), poly: b.shr, ref: b.ref }; }
     _enter(s) {
       if (s === this.state) return; if (PRIORITY[this.state] >= PRIORITY.fall && PRIORITY[s] < PRIORITY[this.state]) return;      // da queda para baixo só pelo caminho impact > ground > recover
-      const was = this.state; this.state = s; this.stateT = 0;
+      const was = this.state; this.state = s; this.stateT = 0; this.episode.transitions = (this.episode.transitions || 0) + 1; this.transitions = (this.transitions || 0) + 1;
       if (s === 'stand' || s === 'absorb') this.settleT = 0;
       this.emit('state', { from: was, to: s });
     }
@@ -168,12 +192,13 @@
       if (this.surfaces.length && !this.hand) {
         const dirF = norm2(sub2(xi, b.ref), this.fwd); let best = null;
         for (const s of this.surfaces) {
+          if (s.clear === false || (s.h !== undefined && s.h < cf.braceMinH)) continue;       // ocupada/baixa demais (meio-fio): não serve de apoio
           const toward = mul2(s.n, -1), d = dot2(sub2(this.c, s.p), s.n); if (d > cf.handReach || d < -0.1) continue;
           if (dot2(dirF, toward) < 0.45) continue;
           const m = signedDist(this._extend(b.shr, toward), xi);
-          if (m >= 0.02 && (!best || m > best.m)) best = { s, toward, m };
+          if (m >= cf.enterMargin && (!best || m > best.m)) best = { s, toward, m };
         }
-        if (best) { this.hand = { surf: best.s, toward: best.toward, t: 0 }; this._enter('support'); this.emit('support', { surface: best.s }); return true; }
+        if (best) { this.hand = { surf: best.s, toward: best.toward, t: 0 }; this._enter('support'); this.emit('support', { surface: best.s, margin: best.m }); return true; }
       }
       const feet2 = this.feet.map(f => [f.p[0], f.p[2]]), left = cf.maxSteps - this.steps;
       this._forcedSwing = !this.feet[0].planted ? 0 : !this.feet[1].planted ? 1 : undefined;      // um pé no ar já é o que dá o passo
@@ -229,7 +254,7 @@
       // estável ou não
       const bb = this._base(false), mFeet = signedDist(bb.shr, xi2);
       if (this.state === 'support') {
-        if (mFeet >= 0.03 && len2(this.v) < 0.5) { this.hand = null; this._enter('absorb'); this.emit('release', {}); }
+        if (mFeet >= cf.exitMargin && len2(this.v) < 0.5 && (!this.hand || this.hand.t >= cf.supportMinT)) { this.hand = null; this._enter('absorb'); this.emit('release', { margin: mFeet }); }
         else if (margin < 0) { const hs = this.hand; this.hand = null; this._enter('absorb'); this._decide(xi2); if (this.state === 'absorb' && hs) this.emit('release', {}); }
         else if (this.hand && this.hand.t > 4) { this.hand = null; this._enter('absorb'); }
         return;
@@ -349,7 +374,7 @@
       this.ctl = new Ctl({ c: o.c || [com.p[0], com.p[2]], v: o.v || [com.v[0], com.v[2]], yaw, feet: [[lf[0], gfn(lf[0], lf[2]) + ankleH, lf[2]], [rf[0], gfn(rf[0], rf[2]) + ankleH, rf[2]]], planted: o.planted, scale: rig.scale, mass: rig.massTotal, ground: gfn,
         cfg: Object.assign({ comH: Math.max(0.5, com.p[1] - gnd) / rig.scale, ankleH: ankleH / rig.scale }, o.cfg || {}) });
       this.pelvisFwdLocal = M.qrot(M.qconj(rig.body('pelvis').q), this.ref.fwd);
-      this.buf = {}; this.outPose = {}; this.frozen = null; this.phase = 'partial'; this.profile0 = rig.profileName; this.events = []; this.tgt = {};
+      this.buf = {}; this.buf2 = {}; this.relA = {}; this.relB = {}; this.hasRel = false; this.acc = 0; this.tickN = 0; this.outPose = {}; this.frozen = null; this.phase = 'partial'; this.profile0 = rig.profileName; this.events = []; this.tgt = {};
       this.rootOff = [0, 0];
       rig.setMode('partial', { pelvis: 0, legs: 0, spine: 1, head: 1, arms: 1 }); this._absorbK = -1; this.setAbsorb(0, true);
     }
@@ -373,26 +398,49 @@
       const com = rig.com(), cs = rig.contacts().map(k => ({ body: k.body, force: k.force, kind: FOOT_BODIES.has(k.body) ? 'foot' : 'body' }));
       return { com, contacts: cs, asleep: rig.state.asleep, speed: Math.hypot(com.v[0], com.v[1], com.v[2]) };
     }
-    /* um quadro. pose = pose da animação no mundo (já posicionada no CoM do modelo); devolve a pose final a escrever nos ossos (ou null se não há nada a escrever) */
-    frame(dt, pose) {
-      const ctl = this.ctl, rig = this.rig, PR = lazyPR(); let prev = ctl.state;
-      const out = ctl.update(dt, this.sense());
+    /* um quadro. pose = pose da animação no mundo (já posicionada no CoM do modelo); devolve a pose final a escrever nos ossos (ou null se não há nada a escrever).
+       TICK FIXO (invariância de taxa): o controlador, o `sense`, a pose-alvo e o PhysRig andam juntos em passos de 1/120 s (acumulador próprio, no máx. 12 por quadro). A pose do
+       quadro é guardada RELATIVA ao CoM do controlador e re-ancorada em cada tick (o CoM andou desde que a animação foi posicionada), interpolando da pose do quadro anterior
+       para a nova ao longo dos ticks; assim 30/60/120 Hz veem a mesma sequência de alvos. `hook` (opcional) roda antes de cada tick: laboratório/testes agendam impulsos em ticks. */
+    frame(dt, pose, hook) {
+      const ctl = this.ctl, rig = this.rig; this.acc += Math.min(dt, 0.1);
+      const n = Math.min(12, Math.floor((this.acc + 1e-9) / H));
+      if (n > 0) {
+        const cx = ctl.c[0], cz = ctl.c[1], A = this.relA, B = this.relB; this._rel(B, pose, cx, cz); if (!this.hasRel) { this._rel(A, pose, cx, cz); this.hasRel = true; }
+        for (let k = 1; k <= n; k++) { if (hook) hook(this.tickN); this._tick(k / n); this.tickN++; }
+        this.acc = Math.max(0, this.acc - n * H); this.relA = B; this.relB = A;
+      }
+      if (ctl.state === 'recover') return null;
+      rig.alpha = clamp(this.acc / H, 0, 1); rig.writePose(this.outPose, 1); return this.outPose;      // visual: interpola o último tick pelo resto do quadro
+    }
+    _rel(dst, src, cx, cz) { for (const n in src) { const e = dst[n] || (dst[n] = { p: [0, 0, 0], q: [0, 0, 0, 1] }), s = src[n]; e.p[0] = s.p[0] - cx; e.p[1] = s.p[1]; e.p[2] = s.p[2] - cz; e.q[0] = s.q[0]; e.q[1] = s.q[1]; e.q[2] = s.q[2]; e.q[3] = s.q[3]; } }
+    /* pose-alvo do tick: mistura (f) da pose relativa anterior com a nova, posta no CoM atual do controlador */
+    _anim(f, cx, cz) {
+      const A = this.relA, B = this.relB, dst = this.buf;
+      for (const n in B) {
+        const b = B[n], a = A[n] || b, e = dst[n] || (dst[n] = { p: [0, 0, 0], q: [0, 0, 0, 1] });
+        e.p[0] = a.p[0] + (b.p[0] - a.p[0]) * f + cx; e.p[1] = a.p[1] + (b.p[1] - a.p[1]) * f; e.p[2] = a.p[2] + (b.p[2] - a.p[2]) * f + cz;
+        if (f >= 1 || a === b) { e.q[0] = b.q[0]; e.q[1] = b.q[1]; e.q[2] = b.q[2]; e.q[3] = b.q[3]; continue; }
+        const d = a.q[0] * b.q[0] + a.q[1] * b.q[1] + a.q[2] * b.q[2] + a.q[3] * b.q[3], sg = d < 0 ? -1 : 1, x = a.q[0] + (sg * b.q[0] - a.q[0]) * f, y = a.q[1] + (sg * b.q[1] - a.q[1]) * f, z = a.q[2] + (sg * b.q[2] - a.q[2]) * f, w = a.q[3] + (sg * b.q[3] - a.q[3]) * f, l = Math.sqrt(x * x + y * y + z * z + w * w) || 1;
+        e.q[0] = x / l; e.q[1] = y / l; e.q[2] = z / l; e.q[3] = w / l;
+      }
+      return dst;
+    }
+    _tick(f) {
+      const ctl = this.ctl, rig = this.rig, prev = ctl.state, out = ctl.update(H, this.sense());       // sense por tick; ctl.update(1/120) = exatamente um passo do controlador
       for (const e of ctl.events) this.events.push(e);
       const st = ctl.state;
       if (st !== prev) this._enterState(prev, st, out);
-      if (ctl.state === 'stand' || ctl.state === 'absorb' || ctl.state === 'step' || ctl.state === 'support') {
-        const p = this._copyInto(this.buf, pose);
+      if (st === 'stand' || st === 'absorb' || st === 'step' || st === 'support') {
+        const p = this._anim(f, ctl.c[0], ctl.c[1]);                                                    // pose re-ancorada DEPOIS do passo do controlador
         if (out.hands) for (const h of out.hands) ikChain(p, ARM[h.side], h.target, [0, -1, 0], 1, false);
         stancePose(p, out, this.ref, 1); leanPose(p, out.lean, out.leanAng, this.ref);
         this.setAbsorb(out.absorb);
-        rig.setTargetPose(p, dt); rig.step(dt); rig.writePose(this.outPose, 1); this.lastTarget = p; return this.outPose;
-      }
-      if (ctl.state === 'fall') {
-        const p = this._copyInto(this.buf, this.frozen || pose); bracePose(p, out.fallDir, this.ref, out.brace, out.tuck);
-        rig.setTargetPose(p, dt); rig.step(dt); rig.writePose(this.outPose, 1); return this.outPose;
-      }
-      if (ctl.state === 'impact' || ctl.state === 'ground') { rig.step(dt); rig.writePose(this.outPose, 1); return this.outPose; }
-      return null;
+        rig.setTargetPose(p, H); rig.step(H); this.lastTarget = p;
+      } else if (st === 'fall') {
+        const p = this._copyInto(this.buf2, this.frozen || this._anim(f, ctl.c[0], ctl.c[1])); bracePose(p, out.fallDir, this.ref, out.brace, out.tuck);
+        rig.setTargetPose(p, H); rig.step(H);
+      } else if (st === 'impact' || st === 'ground') rig.step(H);
     }
     _enterState(prev, st, out) {
       const rig = this.rig;
@@ -408,7 +456,7 @@
     recoverFrame(dt, pose) { const rig = this.rig; rig.setTargetPose(pose, dt); rig.step(dt); rig.writePose(this.outPose, 1); return rig.state.done ? this.outPose : null; }
     isDone() { return !!this.rig.state.done; }
     /* depois do Recovery: de pé e parado (feet = [[x,y,z],[x,y,z]]) */
-    finish(feet, c) { this.ctl.finishRecovery(c, feet); this.rig.setMode('partial', { pelvis: 0, legs: 0, spine: 1, head: 1, arms: 1 }); this.setAbsorb(0, true); this.frozen = null; }
+    finish(feet, c) { this.ctl.finishRecovery(c, feet); this.rig.setMode('partial', { pelvis: 0, legs: 0, spine: 1, head: 1, arms: 1 }); this.setAbsorb(0, true); this.frozen = null; this.hasRel = false; this.acc = 0; }
     state() { return this.ctl.state; }
   }
   function PhysRigClone(p) { return lazyPR().clonePose(p); }
@@ -428,7 +476,8 @@
     },
     geom: { hull2, signedDist, closest2, scalePoly, centroid2 },
     poses: { ikChain, stancePose, leanPose, bracePose, refFromSkeleton },
-    facingOf
+    facingOf, CONTRACT,
+    htmlState: s => (CONTRACT.states[s] || {}).html, codeStates: html => Object.keys(CONTRACT.states).filter(k => CONTRACT.states[k].html === html), traceMode: s => (CONTRACT.states[s] || {}).trace
   };
 
   /* ================================================================ cola com o jogo (NPCs e jogador)
@@ -441,9 +490,10 @@
      Passive no impacto; daí o Ragdoll de ragdoll.js cuida do chão e do levantar, escolhendo frente/costas pela pelve). Personagem em movimento rápido: empurrão moderado vira só
      reação do tronco + velocidade extra (a marcha já o mantém de pé); só empurrão forte (>= BIG) ou velocidade final <= SPEED_MAX entra no modelo de passos. */
   const SPEED_MAX = 2.4, BIG = 2.2, REACT_T = 1.3, hyp = Math.hypot, gfn = (x, z) => carGroundHeight(x, z);
+  function flagOn() { const t = root.CharTrace; return !(t && typeof t.flag === 'function' && t.flag('balance') === false); }       // flag 'balance' (CharTrace/Character Studio/char-live)
   function surfacesAt(x, z, skipCar) {
     const out = [];
-    if (typeof nearby === 'function') for (const b of nearby(x, z)) { const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1), dx = x - cx, dz = z - cz, d = hyp(dx, dz); if (d > 1e-4 && d < 0.95) out.push({ p: [cx, cz], n: [dx / d, dz / d], d }); }
+    if (typeof nearby === 'function') for (const b of nearby(x, z)) { const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1), dx = x - cx, dz = z - cz, d = hyp(dx, dz); if (d > 1e-4 && d < 0.95) out.push({ p: [cx, cz], n: [dx / d, dz / d], d, h: b.y0 === undefined && b.h !== undefined ? b.h : undefined }); }
     if (typeof cars !== 'undefined' && typeof carCircles === 'function') for (const c of cars) {
       if (c === skipCar || Math.abs(c.speed || 0) > 2) continue; const dx0 = x - c.x, dz0 = z - c.z, reach = c.len * 0.5 + 2; if (dx0 * dx0 + dz0 * dz0 > reach * reach) continue;
       const cr = c.cr || 0.9;
@@ -474,7 +524,7 @@
   const canTake = n => !(n.bal || n.rag || n.anchored || n.dead || n.air || n.busy || n.carSeq || n.jack || n.pelvisAt || n.fixedY !== undefined || n.ph === 'hit' || n.ph === 'down' || n.ph === 'getup' || n.ph === 'dead' || n.ph === 'flinch' || n.ph === 'stumble');
   /* dv: delta de velocidade [x,z] (m/s). o: { pt:[x,y,z], body, car, frac, src }. true se tratou (senão o chamador segue o caminho de antes) */
   function npcHit(n, dv, o) {
-    o = o || {}; if (!canTake(n) || typeof Ragdoll === 'undefined' || !Ragdoll.canStart(n.x, n.z)) return false;
+    o = o || {}; if (!flagOn() || !canTake(n) || typeof Ragdoll === 'undefined' || !Ragdoll.canStart(n.x, n.z)) return false;
     const big = hyp(dv[0], dv[1]) >= BIG;
     if (hyp(n.vx + dv[0], n.vz + dv[1]) > SPEED_MAX && !big) { n.vx += dv[0]; n.vz += dv[1]; npcReact(n, [dv[0] * 72, 0, dv[1] * 72], o.pt, o.body); return true; }
     const a = n.actor, sc = a.group.scale.x || 1; a.group.rotation.y = n.h; a.group.position.set(n.x, n.y + a.footOffset * sc, n.z);
@@ -544,6 +594,7 @@
   }
   /* reação PARTIAL (sem passos): impulso localizado no corpo atingido; o resto segue a animação. true se tratou */
   function npcReact(n, J, pt, body) {
+    if (!flagOn()) return false;
     if (n.bal && n.bal.mode2 === 'stumble') { if (n.bal.bc) n.bal.bc.hit(J, pt, body); return true; }
     if (n.rag) return false;
     let h = n.bal;
@@ -586,7 +637,7 @@
   /* ---------------- jogador ---------------- */
   /* o jogador em reação: player.trans = { kind:'balance', h } (a máquina de transições já bloqueia entrar em carro, atirar, etc.); input volta quando estabiliza */
   function playerHit(dv, o) {
-    o = o || {}; const a = typeof player !== 'undefined' ? player.actor : null; if (!a || player.dead || player.car || player.trans || typeof Ragdoll === 'undefined') return false;
+    o = o || {}; const a = typeof player !== 'undefined' ? player.actor : null; if (!flagOn() || !a || player.dead || player.car || player.trans || typeof Ragdoll === 'undefined') return false;
     const vx = player.vx || 0, vz = player.vz || 0, big = hyp(dv[0], dv[1]) >= BIG;
     if (hyp(vx + dv[0], vz + dv[1]) > SPEED_MAX && !big) { player.vx += dv[0] * 0.5; player.vz += dv[1] * 0.5; if (typeof shake !== 'undefined') shake = Math.max(shake, Math.min(0.5, hyp(dv[0], dv[1]) * 0.2)); return true; }
     if (!Ragdoll.canStart(player.x, player.z)) return false;
@@ -618,6 +669,7 @@
     const tr = player.trans, a = player.actor; if (!tr || tr.kind !== 'balance') return false;
     const h = tr.h; if (!h || !h.bc || !a || player.dead) { if (h) Ragdoll.release(h); player.trans = null; player.stun = 0; return true; }
     const bc = h.bc, ctl = bc.ctl, sc = a.group.scale.x || 1, PR = root.PhysRig; tr.t += dt;
+    if (root.CharTrace) root.CharTrace.claim('player', 'balance', { mode: (CONTRACT.states[ctl.state] || CONTRACT.states.stand).trace, dt, pos: [player.x, player.y, player.z], locomotionState: ctl.state });   // trace/dono do root (char-trace.js)
     for (const e of bc.events.splice(0)) {
       if (e.type === 'impact') {                                       // vira ragdoll passivo do jogador (bike-crash.js updatePlayerThrown + Ragdoll.playerUpdate)
         h.mode = 'passive'; h.mode2 = 'ragdoll'; h.t = 0; h.air = true; h.bc = null; const v = h.rig.com().v, fr = Ragdoll.facing ? Ragdoll.facing(h) : 'front';

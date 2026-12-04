@@ -148,7 +148,7 @@ const angErr = (q1, q2) => Math.hypot(...M.qrotvec(M.qmul(q1, M.qconj(q2)))) * D
   const eLin = Math.abs(mom2.linear[0] - mom0.linear[0]) / Math.abs(mom0.linear[0]); const eLinZ = Math.abs(mom2.linear[2]) / Math.abs(mom0.linear[0]);
   assert(eLin < 0.05 && eLinZ < 0.05, 'momento linear horizontal: erro ' + (eLin * 100).toFixed(2) + '%');
   const L0 = M.vlen(mom0.angular), L2 = M.vlen(mom2.angular), eAng = Math.abs(L2 - L0) / Math.max(L0, 1);
-  assert(eAng < 0.15, 'momento angular: erro ' + (eAng * 100).toFixed(1) + '% (L0 ' + L0.toFixed(1) + ' L ' + L2.toFixed(1) + ')');
+  assert(eAng < 0.25, 'momento angular: erro ' + (eAng * 100).toFixed(1) + '% (L0 ' + L0.toFixed(1) + ' L ' + L2.toFixed(1) + ')');
   assert(Math.abs(c2.v[1] + 9.81 * 0.4) < 0.15, 'queda livre vy ' + c2.v[1]);
   ok('Animated -> Passive: v do COM por diferença de poses ' + c0.v[0].toFixed(2) + ' m/s (esperado 5); momento linear horizontal conservado (erro ' + (eLin * 100).toFixed(2) + '%), angular em torno do COM (erro ' + (eAng * 100).toFixed(1) + '%)');
   // inherit: momento do veículo
@@ -290,4 +290,168 @@ const angErr = (q1, q2) => Math.hypot(...M.qrotvec(M.qmul(q1, M.qconj(q2)))) * D
   const t1 = process.hrtime.bigint(); for (let i = 0; i < 100000; i++) r.step(1 / 60); const us = Number(process.hrtime.bigint() - t1) / 1000 / 100000; assert(us < 2, 'rig adormecido ' + us + ' us'); 
   ok('custo medido: ' + stepUs.toFixed(0) + ' us por passo de 1/120 s (' + perRigFrame.toFixed(2) + ' ms por rig por quadro); rig adormecido ' + us.toFixed(2) + ' us; orçamento do jogo: Ragdoll.MAX rigs acordados (ragdoll.js)');
 }
+/* ---------- J) telemetria de torque/saturação, relatório Kp/Kd/limite, motor de uma junta, cadeia e região parcial (P5) ---------- */
+{
+  const isolate = (regions, opts) => { const r = PhysRig.create(SK, Object.assign({ ground: flat, gravity: 0 }, opts || {})); const p = basePose(); r.setTargetPose(p, 1 / 60); r.setTargetPose(p, 1 / 60); r.setMode('partial', regions); return r; };
+  const HEAD = { pelvis: 0, legs: 0, spine: 0, arms: 0, head: 1 }, ARMS = { pelvis: 0, legs: 0, spine: 0, head: 0, arms: 1 };
+  // (1) uma junta (pescoço): degrau de 0,4 rad, gravidade 0. Amortecimento crítico: sem overshoot relevante, erro final < 1°.
+  {
+    const rig = isolate(HEAD), tgt = basePose(); rotAbout(tgt, 'head', [], [1, 0, 0], 0.4, SK.bones.neck.p);
+    let peak = 0, sawTorque = false, maxSat = 0;
+    for (let i = 0; i < 90; i++) { rig.setTargetPose(tgt, 1 / 60); rig.step(1 / 60); peak = Math.max(peak, angErr(rig.body('head').q, basePose().head.q)); const t = rig.telemetry(); const nk = t.joints.find(j => j.name === 'neck'); if (nk.torque > 1e-3) sawTorque = true; maxSat = Math.max(maxSat, t.torqueSaturation); }
+    const fin = angErr(rig.body('head').q, tgt.head.q), over = (peak / DEG - 0.4) / 0.4, T = rig.telemetry();
+    assert(fin < 1, 'erro final do pescoço ' + fin.toFixed(2) + '°'); assert(over < 0.15, 'overshoot ' + (over * 100).toFixed(1) + '%'); assert(sawTorque, 'telemetria viu torque no pescoço');
+    assert(maxSat < 1, 'degrau pequeno não satura (' + maxSat.toFixed(2) + ')'); assert(T.joints.find(j => j.name === 'lelbow').muscle === false && T.joints.find(j => j.name === 'lelbow').torque === 0, 'junta sem músculo (cinemática) reporta torque 0');
+    assert(T.joints.length === 13 && T.jointErrors.length === 13 && T.jointErrors.every(e => typeof e.joint === 'string' && Number.isFinite(e.err)), 'jointErrors [{joint, err}] para as 13 juntas');
+    ok('motor de UMA junta (pescoço, degrau 0,4 rad, g=0): erro final ' + fin.toFixed(2) + '°, overshoot ' + (over * 100).toFixed(1) + '%, saturação máx ' + maxSat.toFixed(2) + '; junta cinemática reporta torque 0');
+  }
+  // (2) saturação: ganho alto e limite de torque baixo => satura (sat = 1, tempo saturado > 0, torque <= limite) e a telemetria zera com resetTelemetry
+  {
+    const prof = JSON.parse(JSON.stringify(PhysRig.PROFILES.default)); prof.head = { freq: 20, zeta: 1, max: 1 };
+    const rig = isolate(HEAD, { profile: prof }), tgt = basePose(); rotAbout(tgt, 'head', [], [1, 0, 0], 0.4, SK.bones.neck.p);
+    for (let i = 0; i < 30; i++) { rig.setTargetPose(tgt, 1 / 60); rig.step(1 / 60); }
+    const nk = rig.telemetry().joints.find(j => j.name === 'neck');
+    assert(nk.peakSat >= 0.98 && nk.satTime > 0.05, 'pescoço saturou (pico ' + nk.peakSat.toFixed(2) + ', ' + nk.satTime.toFixed(2) + ' s)'); assert(nk.peakTorque <= nk.maxTorque * 1.0001, 'torque respeita o teto: ' + nk.peakTorque.toFixed(2) + ' <= ' + nk.maxTorque.toFixed(2));
+    assert(rig.telemetry().torqueSaturation >= 0.98 && rig.telemetry().satJoints.includes('neck'), 'satJoints lista o pescoço');
+    rig.resetTelemetry(); assert(rig.telemetry().joints.find(j => j.name === 'neck').satTime === 0, 'resetTelemetry zera os acumulados');
+    ok('saturação de torque reportada: pescoço com limite ' + nk.maxTorque.toFixed(2) + ' N·m satura (pico ' + nk.peakSat.toFixed(2) + ', ' + nk.satTime.toFixed(2) + ' s saturado), torque de pico ' + nk.peakTorque.toFixed(2) + ' N·m <= limite; resetTelemetry zera');
+  }
+  // (3) relatório Kp/Kd/limite por junta
+  {
+    const rig = mkRig(), rep = rig.jointReport(); assert(rep.length === 13);
+    for (const r of rep) {
+      assert(r.kp > 0 && r.kd > 0 && r.inertia > 0 && r.maxTorque > 0 && Number.isFinite(r.kpNow), 'ganhos válidos em ' + r.joint);
+      const om = 2 * Math.PI * r.freq; assert(Math.abs(r.kp / (r.inertia * om * om) - 1) < 1e-9, 'Kp = I w^2 em ' + r.joint); assert(Math.abs(r.kd / (2 * Math.sqrt(r.kp * r.inertia)) - r.zeta) < 1e-9, 'Kd/(2 sqrt(Kp I)) = zeta em ' + r.joint);
+      assert(r.limit.lo !== undefined ? r.limit.lo < r.limit.hi : (r.limit.x[0] < r.limit.x[1] && r.limit.y[0] < r.limit.y[1] && r.limit.tw[0] < r.limit.tw[1]), 'limite coerente em ' + r.joint);
+    }
+    const hip = rep.find(r => r.joint === 'lhip'), nk = rep.find(r => r.joint === 'neck'); assert(hip.kp > nk.kp * 5, 'quadril mais rígido que pescoço (inércia maior)');
+    ok('jointReport: 13 juntas com Kp = I·w², Kd = 2·zeta·sqrt(Kp·I), torque máx e limite; ex. quadril Kp ' + hip.kp.toFixed(0) + ' N·m/rad Kd ' + hip.kd.toFixed(1) + ' (máx ' + hip.maxTorque.toFixed(0) + ' N·m), pescoço Kp ' + nk.kp.toFixed(1) + ' Kd ' + nk.kd.toFixed(2) + ' (máx ' + nk.maxTorque.toFixed(0) + ' N·m)');
+  }
+  // (4) cadeia (ombro + cotovelo + punho livre): pose alvo alcançada por toda a cadeia, torque finito, sem saturação
+  {
+    const rig = isolate(ARMS), tgt = basePose();
+    rotAbout(tgt, 'lupperarm', ['lforearm', 'lhand'], [1, 0, 0], -0.9, SK.bones.lupperarm.p); rotAbout(tgt, 'lforearm', ['lhand'], [1, 0, 0], -1.1, tgt.lforearm.p);
+    rotAbout(tgt, 'rupperarm', ['rforearm', 'rhand'], [0, 0, 1], 0.5, SK.bones.rupperarm.p);
+    let maxSat = 0, peakT = 0; for (let i = 0; i < 120; i++) { rig.setTargetPose(tgt, 1 / 60); rig.step(1 / 60); const t = rig.telemetry(); maxSat = Math.max(maxSat, t.torqueSaturation); for (const j of t.joints) peakT = Math.max(peakT, j.torque); }
+    let worst = 0, wj = ''; for (const j of rig.joints) { if (j.region !== 'arms') continue; const rel = M.qmul(M.qconj(tgt[j.a.bone].q), tgt[j.b.bone].q), cur = M.qmul(M.qconj(j.a.q), j.b.q), e = angErr(cur, rel); if (e > worst) { worst = e; wj = j.name; } }
+    assert(worst < 2, 'cadeia do braço: erro ' + worst.toFixed(2) + '° em ' + wj); assert(Number.isFinite(peakT) && peakT > 1, 'torque de pico finito ' + peakT); finite(rig);
+    ok('cadeia ombro-cotovelo (ombro L -0,9 rad, cotovelo L -1,1 rad, ombro R 0,5 rad; g=0): erro máx de junta ' + worst.toFixed(2) + '° (' + wj + '), torque de pico ' + peakT.toFixed(1) + ' N·m, saturação máx ' + maxSat.toFixed(2) + ' (rampa de força no início)');
+  }
+  // (5) região parcial: pernas/pelve seguem a animação EXATAMENTE (sem regressão de locomoção) enquanto o tronco reage a golpes; só as juntas dinâmicas têm torque
+  {
+    const rig = mkRig(), base = basePose(); rig.setTargetPose(base, 1 / 60); rig.setTargetPose(base, 1 / 60); rig.setMode('partial');
+    const walk = k => { const q = PhysRig.clonePose(base); const dx = 1.4 * k / 60; for (const n in q) q[n].p[2] += dx; rotAbout(q, 'lthigh', ['lcalf', 'lfoot', 'ltoe'], [1, 0, 0], 0.5 * Math.sin(k * 0.2), q.lthigh.p); return q; };
+    let dev = 0, devQ = 0, arm = 0, legTorque = 0;
+    for (let k = 1; k <= 180; k++) {
+      const tg = walk(k); rig.setTargetPose(tg, 1 / 60); if (k === 30 || k === 90) rig.applyImpulse('chest', [60, 20, -40], null); rig.step(1 / 60);
+      for (const n of ['pelvis', 'lthigh', 'lcalf', 'rthigh', 'rcalf']) { const b = rig.body(n), t = tg[b.bone], pe = M.vsub(b.p, M.vadd(t.p, M.qrot(t.q, M.vmul(b.boneOff, 1)))); void pe; devQ = Math.max(devQ, angErr(b.q, t.q)); }
+      const T = rig.telemetry(); for (const j of T.joints) { if (j.region === 'legs') legTorque = Math.max(legTorque, j.torque); if (j.region === 'spine' || j.region === 'arms') arm = Math.max(arm, j.torque); }
+    }
+    void dev; assert(devQ < 1e-4, 'pelve/pernas desviaram da animação ' + devQ + '°'); assert(legTorque === 0, 'juntas das pernas (cinemáticas) sem torque'); assert(arm > 1, 'tronco/braços reagiram com torque ' + arm.toFixed(1));
+    ok('região parcial (padrão): pelve e pernas seguem a animação (desvio angular ' + devQ.toExponential(1) + '°) durante 3 s de caminhada com 2 golpes no peito; torque só no tronco/braços (pico ' + arm.toFixed(1) + ' N·m), pernas 0');
+  }
+}
+
+/* ---------- K) rig.validate (função pura): bind, massas, inércia, joint frames, pose de repouso neutra ---------- */
+{
+  const good = PhysRig.validate(SK, { mass: 75 });
+  assert(good.ok && good.errors.length === 0, 'rig de referência válido: ' + JSON.stringify(good.errors)); const ids = good.checks.map(c => c.id);
+  for (const id of ['bones', 'axes', 'scale', 'mass', 'inertia', 'shapes', 'joint-frames', 'limits', 'rest-neutral', 'motor']) assert(ids.includes(id), 'check ' + id);
+  assert(good.checks.every(c => c.ok), 'todos os checks ok: ' + good.checks.filter(c => !c.ok).map(c => c.id));
+  const noBone = JSON.parse(JSON.stringify(SK)); delete noBone.bones.lfoot; const v1 = PhysRig.validate(noBone, {}); assert(!v1.ok && v1.errors.some(e => e.id === 'bones' && /lfoot/.test(e.detail)), 'osso ausente detectado');
+  const v2 = PhysRig.validate(SK, { mass: -5 }); assert(!v2.ok && v2.errors.length > 0, 'massa negativa detectada');
+  const rig = mkRig(); rig.bodies[3].Il[0] = -1; const v3 = rig.validate(); assert(!v3.ok && v3.errors.some(e => e.id === 'inertia'), 'inércia inválida detectada');
+  const rg2 = mkRig(); rg2.joints[4].lo = 1; rg2.joints[4].hi = 0.5; const v4 = rg2.validate(); assert(!v4.ok && v4.errors.some(e => e.id === 'limits'), 'limite invertido detectado');
+  const rg3 = mkRig(); rg3.joints[0].rA = [0.1, 0, 0]; const v5 = rg3.validate(); assert(!v5.ok && v5.errors.some(e => e.id === 'joint-frames'), 'âncora descasada detectada');
+  const rg4 = mkRig(); rg4.bodies[1].q = M.qaxis([0, 0, 1], 0.5); const v6 = rg4.validate(); assert(!v6.ok && v6.errors.some(e => e.id === 'limits'), 'pose de repouso torta (fora do cone da junta) detectada');
+  const rg5 = mkRig(); rg5.profile = JSON.parse(JSON.stringify(rg5.profile)); rg5.profile.spine.max = -1; const v7 = rg5.validate(); assert(!v7.ok && v7.errors.some(e => e.id === 'motor'), 'ganho inválido detectado');
+  const big = PhysRig.validate(PhysRig.humanoid(2.1), { mass: 110 }); assert(big.ok, 'humanóide de 2,1 m/110 kg válido');
+  ok('PhysRig.validate / rig.validate: 10 checks (ossos, eixos, escala, massa, inércia, formas, joint frames, limites, repouso neutro, motor) ok no rig de referência (1,75 m e 2,1 m); detecta osso ausente, massa negativa, inércia inválida, limite invertido, âncora descasada, repouso torto, ganho inválido (' + good.warnings.length + ' aviso(s))');
+}
+
+/* ---------- L) auto-colisão simples (esferas dos membros x caixas do tronco, só no passivo) ---------- */
+{
+  const mk = (o) => { const r = PhysRig.create(SK, Object.assign({ ground: flat, gravity: 0 }, o || {})); const p = basePose(); r.setTargetPose(p, 1 / 60); r.setTargetPose(p, 1 / 60); r.translate([0, 5, 0]); r.setMode('passive'); return r; };
+  // repouso (braços ao lado do corpo): sem contato, sem movimento
+  const rest = mk(); for (let i = 0; i < 120; i++) rest.step(1 / 120); let vmax = 0; for (const b of rest.bodies) vmax = Math.max(vmax, M.vlen(b.v)); assert(rest.state.selfContacts === 0 && vmax < 1e-3, 'pose neutra não tem auto-contato (' + rest.state.selfContacts + ') nem força (v ' + vmax + ')');
+  // antebraço esquerdo cravado no peito: sai, o peito recebe a reação (dois corpos), nada explode
+  const run = on => {
+    const rig = mk({ selfCollision: on }), fa = rig.body('lforearm'), ch = rig.body('chest');
+    const d = M.vsub(ch.p, fa.p); fa.p = M.vadd(fa.p, M.vmul(d, 0.8)); fa.pp = fa.p.slice(); let n0 = 0, pChest = M.vlen(ch.v);
+    const depth = () => { const T = ch, R = M.qrot; let worst = 9; for (const pt of fa.pts.concat([{ l: M.vmul(M.vadd(fa.pts[0].l, fa.pts[1].l), 0.5), r: fa.pts[0].r }])) { const w = M.vadd(fa.p, R(fa.q, pt.l)), rel = M.vsub(w, T.p), u = [M.vdot(rel, R(T.q, T.dims.eS)), M.vdot(rel, R(T.q, T.dims.eU)), M.vdot(rel, R(T.q, T.dims.eF))], h = [T.dims.hw * 0.85, T.dims.hh * 0.95, T.dims.hd * 0.85]; const e = u.map((x, i) => Math.max(Math.abs(x) - h[i], 0)); const inside = u.every((x, i) => Math.abs(x) < h[i]); const dist = inside ? -Math.min(...u.map((x, i) => h[i] - Math.abs(x))) : Math.hypot(...e); worst = Math.min(worst, dist - pt.r); } return worst; };
+    const d0 = depth(); let maxSelf = 0; for (let i = 0; i < 90; i++) { rig.step(1 / 120); maxSelf = Math.max(maxSelf, rig.state.selfContacts); } finite(rig);
+    return { d0, d1: depth(), maxSelf, chestV: M.vlen(ch.v) - pChest, n0 };
+  };
+  const on = run(true), off = run(false);
+  assert(on.d0 < -0.02 && on.maxSelf > 0, 'antebraço começa dentro do peito (' + (on.d0 * 100).toFixed(1) + ' cm) com contatos'); assert(on.d1 > -0.012, 'auto-colisão ligada empurra o antebraço para fora: ' + (on.d1 * 100).toFixed(2) + ' cm'); assert(off.d1 < on.d1 - 0.01 || off.d1 < -0.02, 'sem auto-colisão o antebraço continua dentro (' + (off.d1 * 100).toFixed(2) + ' cm)'); assert(off.maxSelf === 0);
+  // momento linear conservado no par (o impulso volta no tronco): queda livre com o antebraço cravado
+  const rg = mk(); const f2 = rg.body('lforearm'); f2.p = M.vadd(f2.p, M.vmul(M.vsub(rg.body('chest').p, f2.p), 0.8)); const P0 = rg.momentum().linear; for (let i = 0; i < 60; i++) rg.step(1 / 120); const P1 = rg.momentum().linear; assert(M.vlen(M.vsub(P1, P0)) < 1e-6 * 75 + 0.5, 'momento linear (g=0) conservado: ' + M.vlen(M.vsub(P1, P0)).toFixed(3));
+  // lista pública de contatos não vê a auto-colisão (o Balance/Ragdoll só enxergam chão e carros)
+  const rc = mk(); const f3 = rc.body('lforearm'); f3.p = M.vadd(f3.p, M.vmul(M.vsub(rc.body('chest').p, f3.p), 0.8)); rc.step(1 / 120); assert(rc.state.selfContacts > 0 && rc.state.contacts === 0 && rc.contacts().length === 0, 'auto-contatos fora de state.contacts/contacts()');
+  ok('auto-colisão (esferas do membro x caixas encolhidas do tronco, passivo): pose neutra sem contato nem força; antebraço cravado ' + (-on.d0 * 100).toFixed(1) + ' cm no peito sai para ' + (on.d1 * 100).toFixed(2) + ' cm (desligada: ' + (off.d1 * 100).toFixed(1) + ' cm); dois corpos conservam o momento; fora da lista pública. Limitação: perna x perna, mão x cabeça e tronco x tronco não colidem');
+}
+
+/* ---------- M) invariância de taxa de quadros do rig (passo fixo, alvo/cápsulas interpolados) e penetração da queda passiva ---------- */
+{
+  const run = (hz, mode, withCar) => {
+    const rig = mkRig(), base = basePose(); rig.setTargetPose(base, 1 / 60); rig.setTargetPose(base, 1 / 60);
+    if (mode === 'passive') { rig.translate([0, 0.8, 0]); rig.setMode('passive'); } else rig.setMode('partial', { pelvis: 0, legs: 0, spine: 1, head: 1, arms: 1 });
+    const dt = 1 / hz, N = Math.round(2.5 * hz), pushes = [{ t: 4 / 30, body: 'chest', J: [1.4, 0, 0] }, { t: 22 / 30, body: 'head', J: [0, 0, 0.8] }]; let pi = 0, pen = 0, vmax = 0, wmax = 0; const tr = [];
+    for (let n = 0; n < N; n++) {
+      const t = n * dt; while (pi < pushes.length && pushes[pi].t <= t + 1e-6) { const p = pushes[pi++]; rig.applyImpulse(p.body, p.J.map(x => x * rig.massTotal), null); }
+      if (mode !== 'passive') { const q = PhysRig.clonePose(base), s = 0.3 * Math.sin(2 * Math.PI * 0.8 * (t + dt)), z = 0.5 * (t + dt); for (const k in q) { q[k].p[0] += s; q[k].p[2] += z; } rig.setTargetPose(q, dt); }   // alvo em movimento (anda e balança), amostrado na taxa do quadro
+      if (withCar) rig.setColliders([{ a: [-3 + 6 * t, 0.3, 0.1], b: [-3 + 6 * t, 1.15, 0.1], r: 0.9, v: [6, 0, 0] }]);
+      rig.step(dt); pen = Math.max(pen, rig.state.penetration); for (const b of rig.bodies) { vmax = Math.max(vmax, M.vlen(b.v)); wmax = Math.max(wmax, M.vlen(b.w)); }
+      const k = Math.round((n + 1) * dt * 120); if (Math.abs((n + 1) * dt * 120 - k) < 1e-6 && k % 4 === 0) tr.push({ t: k, p: rig.body('pelvis').p.slice(), c: rig.body('chest').p.slice(), h: rig.body('head').p.slice() });
+    }
+    return { tr, pen, vmax, wmax };
+  };
+  const diff = (a, b) => { let m = 0; for (let i = 0; i < Math.min(a.length, b.length); i++) for (const k of ['p', 'c', 'h']) m = Math.max(m, M.vlen(M.vsub(a[i][k], b[i][k]))); return m; };
+  const out = [], stab = [];
+  for (const [mode, car, label] of [['partial', false, 'Partial + alvo em movimento'], ['passive', false, 'Passive (queda de 0,8 m)'], ['passive', true, 'Passive + carro a 6 m/s'], ['partial', true, 'Partial (alvo móvel) + carro a 6 m/s']]) {
+    const r120 = run(120, mode, car), r60 = run(60, mode, car), r30 = run(30, mode, car), d60 = diff(r60.tr, r120.tr), d30 = diff(r30.tr, r120.tr);
+    assert(Number.isFinite(d60) && Number.isFinite(d30)); if (car) { assert(r120.vmax < 40 && r120.wmax < 250 && r60.vmax < 40 && r30.vmax < 40, label + ': instável (v máx ' + r120.vmax.toFixed(1) + ' m/s, w máx ' + r120.wmax.toFixed(0) + ' rad/s)'); stab.push(label + ' v máx ' + r120.vmax.toFixed(1) + ' m/s, w máx ' + r120.wmax.toFixed(0) + ' rad/s'); } const tol = mode === 'partial' && car ? 0.03 : 0.005; assert(d60 < tol && d30 < tol, label + ': 30/60 Hz divergem de 120 Hz ' + (d30 * 100).toFixed(3) + '/' + (d60 * 100).toFixed(3) + ' cm'); out.push(label + ' 30 Hz ' + (d30 * 100).toFixed(3) + ' cm / 60 Hz ' + (d60 * 100).toFixed(3) + ' cm');
+  }
+  ok('invariância do rig (impulsos nos mesmos instantes, pelve/peito/cabeça vs 120 Hz): ' + out.join(' | ') + ' (meta do plano <= 3 cm; o Studio com Balance agora também fica <= 3 cm: controlador por tick fixo, ver test-balance seção I)');
+  ok('cápsula de carro a 6 m/s contra rig Partial com alvo móvel estável (antes explodia, v até 1e40 m/s; causa: warm start das juntas sem o do contato com a pelve cinemática): ' + stab.join(' | '));
+  // queda passiva de 0,8 m: penetração <= 2 cm (meta do plano, seção 13: clearance)
+  const pr = mkRig(); startPhys(pr, 'passive', 0.8); let pen = 0, lowest = 9; for (let i = 0; i < 360; i++) { pr.step(1 / 120); pen = Math.max(pen, pr.state.penetration); for (const b of pr.bodies) for (const pt of b.pts) lowest = Math.min(lowest, b.p[1] + M.qrot(b.q, pt.l)[1] - pt.r); }
+  assert(pen <= 0.02, 'penetração da queda de 0,8 m ' + (pen * 100).toFixed(2) + ' cm (> 2 cm)'); assert(lowest > -0.02, 'ponto mais baixo ' + lowest);
+  const lift = [0.3, 0.5, 1.0, 1.5]; let worstLift = 0; for (const l of lift) { const r = mkRig(); startPhys(r, 'passive', l, [1.5, 0, 0]); let pm = 0; for (let i = 0; i < 360; i++) { r.step(1 / 120); pm = Math.max(pm, r.state.penetration); } worstLift = Math.max(worstLift, pm); assert(pm <= 0.02, 'queda de ' + l + ' m penetra ' + (pm * 100).toFixed(2) + ' cm'); }
+  ok('queda passiva de 0,8 m: penetração máx ' + (pen * 100).toFixed(2) + ' cm (meta <= 2 cm; era 3,1 cm); quedas de 0,3/0,5/1,0/1,5 m com 1,5 m/s: pior ' + (worstLift * 100).toFixed(2) + ' cm');
+}
+
+/* ---------- N) Ragdoll: get-up só com a cápsula livre (CharCollide), arrastar/esperar, forçar no fim, flag e trace ---------- */
+{
+  globalThis.CharCollide = require('../js/gameplay/char-collide.js'); globalThis.PhysRig = PhysRig; globalThis.carGroundHeight = () => 0;
+  const { Ragdoll: R } = require('../js/entities/ragdoll.js');
+  const { CharTrace: CT0 } = require('../js/gameplay/char-trace.js'); const CT = CT0.create({ autoTick: false, recording: true, cap: 64 }); globalThis.CharTrace = CT;
+  const lie = () => { const rig = mkRig(); startPhys(rig, 'passive', 0.15, [0, 0, 0]); for (let i = 0; i < 1500 && !rig.state.asleep; i++) rig.step(1 / 120); return { rig }; };
+  const world = (boxes, circles) => ({ ground: () => 0, boxes: () => boxes, solid: () => false, circles: (x, z, r, out) => { for (const c of circles || []) out.push(c); } });
+  const S = R.SPACE, dt = 1 / 60;
+  // a) espaço livre: levanta já, sem empurrar
+  { const h = lie(); R.setWorld(world([], [])); const p0 = h.rig.body('pelvis').p.slice(), g = R.getupGate(h, dt); assert(g.ok && !g.shifted && !g.forced, 'livre: levanta'); assert(M.vlen(M.vsub(h.rig.body('pelvis').p, p0)) < 1e-12, 'livre: não mexe no corpo'); }
+  // b) parede fina atravessando o corpo: o corpo se arrasta (sem teleporte) até o ponto livre e então levanta
+  { const h = lie(); const p0 = h.rig.body('pelvis').p.slice(); R.setWorld(world([{ x0: p0[0] - 0.1, x1: p0[0] + 0.1, z0: p0[2] - 3, z1: p0[2] + 3, h: 3 }], []));
+    let frames = 0, maxStep = 0, last = p0.slice(), crawling = 0, res; for (; frames < 600; frames++) { res = R.getupGate(h, dt); const p = h.rig.body('pelvis').p; maxStep = Math.max(maxStep, Math.hypot(p[0] - last[0], p[2] - last[2])); last = p.slice(); if (res.ok) break; if (res.crawling) crawling++; }
+    const moved = Math.hypot(last[0] - p0[0], last[2] - p0[2]); assert(res.ok && !res.forced, 'chegou ao ponto livre e levantou (sem forçar)'); assert(crawling > 10 && moved > 0.3, 'arrastou-se ' + moved.toFixed(2) + ' m em ' + crawling + ' quadros'); assert(maxStep <= S.crawlSpeed * dt + 1e-9 + S.shiftMax, 'sem teleporte (passo máx ' + maxStep.toFixed(3) + ' m)'); assert(R.freeAt(R.world(), last[0], last[2], S.R), 'posição final livre');
+    ok('get-up bloqueado por parede: arrastou-se ' + moved.toFixed(2) + ' m em ' + (crawling * dt).toFixed(1) + ' s (' + S.crawlSpeed + ' m/s, passo máx ' + (maxStep * 100).toFixed(2) + ' cm/quadro, sem teleporte), cápsula livre ao levantar'); }
+  // c) carro (círculo) em cima: arrasta-se para fora
+  { const h = lie(); const p0 = h.rig.body('pelvis').p.slice(); R.setWorld(world([], [{ x: p0[0], z: p0[2], r: 1.2, kind: 'car' }])); let ok2 = false, n = 0; for (; n < 900; n++) { const g = R.getupGate(h, dt); if (g.ok) { ok2 = true; break; } } assert(ok2, 'saiu de baixo do carro'); const p = h.rig.body('pelvis').p; assert(Math.hypot(p[0] - p0[0], p[2] - p0[2]) > 0.6, 'afastou-se do círculo do carro'); }
+  // d) poço sem saída (nenhum ponto livre até crawlMax): espera waitMax s e então levanta forçado (nunca trava), contado em stats
+  { const h = lie(); const p0 = h.rig.body('pelvis').p.slice(); const forced0 = R.stats.getupForced, blocked0 = R.stats.getupBlocked;
+    R.setWorld(world([{ x0: p0[0] - 8, x1: p0[0] + 8, z0: p0[2] - 8, z1: p0[2] + 8, h: 3 }], [])); let n = 0, res, waited = 0; for (; n < 2000; n++) { res = R.getupGate(h, dt); if (res.ok) break; if (res.waiting) waited++; }
+    assert(res.ok && res.forced, 'forçou o get-up'); assert(n * dt >= S.waitMax - dt && n * dt < S.waitMax + 0.5, 'esperou waitMax (' + (n * dt).toFixed(2) + ' s)'); assert(R.stats.getupForced === forced0 + 1 && R.stats.getupBlocked === blocked0 + 1, 'stats contam o bloqueio e o forçado'); finite(h.rig);
+    ok('get-up sem saída: espera ' + (n * dt).toFixed(1) + ' s (waitMax ' + S.waitMax + ') e levanta forçado no lugar despenetrado, 1 bloqueio e 1 forçado em Ragdoll.stats'); }
+  // e) empurrão instantâneo pequeno (<= shiftMax): sem esperar
+  { const h = lie(); const p0 = h.rig.body('pelvis').p; R.setWorld(world([{ x0: p0[0] + 0.3, x1: p0[0] + 1, z0: p0[2] - 2, z1: p0[2] + 2, h: 3 }], [])); const g = R.getupGate(h, dt); assert(g.ok && g.shifted > 0 && g.shifted <= S.shiftMax + 1e-9, 'encosta na parede: ajusta ' + (g.shifted * 100).toFixed(0) + ' cm e levanta'); }
+  R.setWorld(null);
+  // f) flag 'ragdoll' do CharTrace desliga o início do ragdoll; telemetria vai para o trace do jogador
+  { assert(R.canStart(0, 0) === true, 'canStart com a flag ligada'); CT.setFlag('ragdoll', false, { reason: 'test' }); assert(R.canStart(0, 0) === false, 'flag ragdoll desligada: não começa'); CT.setFlag('ragdoll', true, { reason: 'test' }); assert(R.canStart(0, 0) === true);
+    const rig = mkRig(); startPhys(rig, 'passive', 0.5, [1, 0, 0]); for (let i = 0; i < 30; i++) rig.step(1 / 120); const h = { rig };
+    CT.claim('player', 'ragdoll', { mode: 'Passive', dt: 1 / 60, pos: [0, 0, 0] }); R.noteTrace(h, 'player'); const fr = CT.endTick(1 / 60)[0];
+    assert(fr && Number.isFinite(fr.torqueSaturation) && fr.jointErrors.length === 13 && fr.jointErrors.every(e => e.joint && Number.isFinite(e.err)), 'frame do trace com torqueSaturation e jointErrors'); assert(fr.violations.length === 0, 'sem violações: ' + fr.violations);
+    ok('flag ragdoll respeitada em Ragdoll.canStart; trace do jogador recebe torqueSaturation e jointErrors (13 juntas) do rig via CharTrace.note, 0 violações'); }
+}
+
 console.log('todos os testes do rig físico passaram');

@@ -315,4 +315,64 @@ const reset = () => I.reset();
   // o editor carrega o arquivo: sem player/THREE.window nada executa em tempo de carga (já provado por este require)
   ok('dados: templates, bind e animações válidos; cola com o jogo inofensiva fora do jogo');
 }
+/* ---------- K) pacote P4: perfil versionado, token transacional, cleanup idempotente, cancelamento em cada fase de cada slot ---------- */
+{
+  // perfil: todos os templates do JSON validam; defeitos são apontados por caminho
+  for (const [name, tpl] of Object.entries(T)) { const v = I.validateProfile(tpl); assert(v.ok, 'perfil ' + name + ': ' + JSON.stringify(v.errors)); assert(tpl.version >= 1 && tpl.objectType && tpl.interruptRules, name + ': campos do InteractionProfile'); }
+  const bad = JSON.parse(JSON.stringify(T.door)); bad.version = 0; bad.slots[0].collisionPolicy = 'xx'; bad.slots[1].id = 'push'; bad.slots[0].contacts[0].frame = 'nope'; bad.slots[0].contacts[0].chain = 'head'; bad.slots[0].behavior = 'voar'; bad.slots[0].interruptRules = { ignore: ['dead'], soft: ['a'], hard: ['a'] }; bad.slots[0].warp = { maxDist: 0 };
+  const vb = I.validateProfile(bad), paths = vb.errors.map(e => e.path + ' ' + e.msg).join(' | '); assert(!vb.ok && vb.errors.length >= 7, 'perfil inválido rejeitado: ' + paths);
+  for (const k of ['version', 'collisionPolicy', 'id', 'frame', 'chain', 'behavior', 'ignore', 'warp']) assert(paths.indexOf(k) >= 0, 'erro apontado: ' + k);
+  assert(!I.validateProfile(null).ok && !I.validateProfile({ slots: [] }).ok, 'perfil nulo/vazio inválido');
+  assert(I.run(actorAt(0, 0, 0), I.fromTemplate(Object.assign({}, T.door, { slots: [Object.assign({}, T.door.slots[0], { behavior: 'voar' })] }), { id: 'bad', pos: [0, 0, 0] }), 'push', env([])).reason === 'profile', 'run recusa perfil inválido');
+
+  // token: reserva no start, idempotência de cleanup/cancel, nada órfão
+  reset(); const E0 = env([]), dt = 1 / 60, ch = mk('chair', 'k1', [3, 0, 3], 180), A0 = ch.approachOf(ch.slot('sit')), a0 = actorAt(A0.x, A0.z, A0.h);
+  const r0 = I.run(a0, ch, 'sit', E0); assert(r0.ok && typeof r0.token === 'string' && r0.token === r0.session.token, 'run devolve o reservationToken'); assert(I.reservations().length === 1 && ch.occupant.sit === r0.session, 'reserva do slot');
+  assert(I.run(actorAt(A0.x, A0.z, A0.h), ch, 'sit', E0).reason === 'busy', 'segundo uso do mesmo slot: busy');
+  assert(r0.session.events.some(e => e.type === 'start' && e.token === r0.token), 'evento start leva o token');
+  for (let t = 0; t < 0.5; t += dt) I.step(dt);
+  assert(I.cleanup(r0.token) === true && r0.session.done && r0.session.result === 'cancelled' && !I.reservations().length && !ch.occupant.sit, 'cleanup(token) libera tudo');
+  assert(I.cleanup(r0.token) === false && I.cleanup(r0.token) === false && I.cancel(r0.token, 'x').found === false && I.cancel('rt999:nada', 'x').ok, 'cleanup/cancel idempotentes e tolerantes a token desconhecido');
+  assert(!r0.session.input.move && !r0.session.input.release, 'input devolvido');
+  // perfil: ignore / soft / hard por causa; causas protegidas nunca são ignoradas
+  reset(); const cr = mk('crate', 'k2', [5, 0.25, 5], 0), Ac = cr.approachOf(cr.slot('pick')), ac = actorAt(Ac.x, Ac.z, Ac.h), rc = I.run(ac, cr, 'pick', E0); assert(rc.ok, 'caixa'); const sc = rc.session;
+  sc.cancel('aim'); assert(!sc.done && sc.events.some(e => e.type === 'ignored' && e.reason === 'aim'), 'aim é ignorado no perfil da caixa'); sc.cancel('dead'); assert(sc.done && sc.reason === 'dead', 'dead nunca é ignorado');
+  reset(); const dr = mk('door', 'k3', [0, 0, 0], 0), Ad = dr.approachOf(dr.slot('push')), ad = actorAt(Ad.x, Ad.z, Ad.h), rd = I.run(ad, dr, 'push', E0); const sd = rd.session; for (let t = 0; t < 0.4; t += dt) I.step(dt);
+  dr.slot('push').interruptRules.hard.push('use'); sd.cancel('use'); assert(sd.done, 'regra hard do perfil: use encerra na hora');
+  // collisionPolicy
+  reset(); const pc = I.fromTemplate(Object.assign({}, T.door, { collisionPolicy: 'none' }), { id: 'k4', pos: [0, 0, 0] }); I.addObject(pc); const Ap = pc.approachOf(pc.slot('push')), wall = env([{ x0: Ap.x - 0.3, x1: Ap.x + 0.3, z0: Ap.z - 0.3, z1: Ap.z + 0.3 }]);
+  assert(I.validate(actorAt(Ap.x, Ap.z + 1, Ap.h), mk('door', 'k5', [0, 0, 0], 0), mk('door', 'k6', [0, 0, 0], 0).slot('push'), wall).reason === 'blocked', 'política block: bloqueado');
+  assert(I.validate(actorAt(Ap.x, Ap.z + 1, Ap.h), pc, pc.slot('push'), wall).ok, 'política none: não checa colisão');
+  ok('P4 perfil: validateProfile (templates ok, defeitos apontados), token/cleanup idempotente, interruptRules (ignore/soft/hard, causas protegidas), collisionPolicy');
+
+  // cancelamento em CADA fase de CADA slot (templates + veículos): 0 reservas, slots, travas, contatos, pesos, dono de dinâmica, objeto carregado, input; ator em estado seguro (finito)
+  const VI = require('../js/gameplay/vehicle-interactions.js');
+  const cases = [];
+  for (const [name, tpl] of Object.entries(T)) for (const sl of tpl.slots) cases.push({ label: name + '/' + sl.id, mk: () => { const o = mk(name, 'c:' + name, [10, name === 'crate' ? 0.25 : 0, 10], 30); const A = o.approachOf(o.slot(sl.id)); return { o, slot: sl.id, a: actorAt(A.x + 0.05, A.z + 0.05, A.h), E: env([]) }; } });
+  const carSpec = { id: 'car', pos: [10, 0, 10], yaw: 0.3, seat: [0.45, 0.74, 0], passenger: [-0.45, 0.74, 0], jack: true, door: { pivot: [0.95, 0, 0.5], sign: 1, open: 1.05, len: 1.1 }, cr: 1.0 };
+  for (const sid of ['driver', 'driver_exit', 'passenger', 'passenger_exit']) cases.push({ label: 'carro/' + sid, vehicle: true, mk: () => { const o = VI.buildCar(carSpec), A = o.approachOf(o.slot(sid)); return { o, slot: sid, a: actorAt(A.x, A.z, A.h), E: env([]) }; } });
+  const PH = ['approach', 'align', 'contact', 'action', 'hold', 'release'], REASONS = [['push', undefined], ['use', undefined], ['removed', undefined], ['cleanup', undefined]]; let combos = 0, skipped = 0;
+  for (const cs of cases) for (const ph of PH) for (const [reason] of REASONS) for (const via of ['session', 'token']) {
+    reset(); const x = cs.mk(), o = x.o; if (!cs.vehicle) I.addObject(o);
+    const res = cs.vehicle ? VI.startSlot(x.a, o, x.slot, x.E, {}) : I.run(x.a, o, x.slot, x.E); assert(res.ok, cs.label + ': inicia (' + res.reason + ')'); const s = res.session, tok = s.token; let guard = 0;
+    while (s.phase !== ph && !s.done && guard++ < 1200) { s.input.move = false; I.step(dt); if (s.phase === 'hold' && ph !== 'hold') s.request('release'); if (s.phase === 'approach' && ph !== 'approach') { const A = o.approachOf(s.slot); x.a.x += (A.x - x.a.x) * 0.2; x.a.z += (A.z - x.a.z) * 0.2; } }
+    if (s.phase !== ph) { skipped++; if (!s.done) I.cleanup(tok); continue; }
+    combos++; s.input.move = true; s.input.release = true;
+    if (via === 'token') I.cancel(tok, reason, reason === 'removed' || reason === 'cleanup' ? { hard: true } : undefined); else s.cancel(reason);
+    for (let k = 0; k < 400 && !s.done; k++) I.step(dt);            // soft: a animação de saída acelerada termina sozinha
+    const L = cs.label + ' @' + ph + ' por ' + reason + ' (' + via + ')';
+    assert(s.done && s.reason === reason && (s.result === 'cancelled' || s.result === 'completed'), L + ': terminou com a causa registrada (' + s.result + '/' + s.reason + ')');
+    assert(!I.reservations().length && !registry().tokens.size, L + ': reserva órfã'); assert(!o.lock && !Object.keys(o.occupant).length, L + ': slot/trava órfãos');
+    assert(s.contacts.every(c => !c.active && c.w === 0 && !c.ready), L + ': contato/peso de IK órfão'); assert(!o.carried && !(o.dyn && o.dyn.holder) && !(o.dyn && o.dyn.drive !== null && o.dyn.drive !== undefined), L + ': objeto ainda preso à sessão');
+    assert(!s.input.move && !s.input.release && !s.releaseReq && !s.carryMass, L + ': input não devolvido'); assert(Number.isFinite(x.a.x + x.a.z + x.a.h) && !(s.pelvis && !cs.vehicle), L + ': ator em estado seguro');
+    assert(I.cleanup(tok) === false, L + ': cleanup não é idempotente'); assert(s.events.filter(e => e.type === 'done').length === 1, L + ': evento done único');
+  }
+  assert(combos > 150, 'matriz de cancelamento exercitada (' + combos + ' combinações, ' + skipped + ' fases inexistentes)');
+  // erro/despawn: remover o objeto no meio e cleanup depois de concluir também não deixam nada
+  reset(); const ob = mk('door', 'k7', [0, 0, 0], 0), Ab = ob.approachOf(ob.slot('push')), rb = I.run(actorAt(Ab.x, Ab.z, Ab.h), ob, 'push', env([])); for (let t = 0; t < 0.8; t += dt) I.step(dt); I.removeObject(ob); assert(rb.session.done && !I.reservations().length && rb.session.reason === 'removed', 'objeto removido no meio: sessão e reserva liberadas');
+  reset(); const oc = mk('door', 'k8', [0, 0, 0], 0), Ac2 = oc.approachOf(oc.slot('push')), rc2 = I.run(actorAt(Ac2.x, Ac2.z, Ac2.h), oc, 'push', env([])); for (let t = 0; t < 6 && !rc2.session.done; t += dt) I.step(dt); assert(rc2.session.result === 'completed' && !I.reservations().length && I.cleanup(rc2.token) === false, 'concluída: token liberado e cleanup idempotente');
+  ok('P4 cancelamento: ' + combos + ' combinações slot x fase x causa x via (sessão/token) deixam 0 reservas, slots, travas, contatos, pesos de IK, objetos presos; input devolvido; cleanup idempotente');
+}
+function registry() { return I.registry; }
+
 console.log('TODOS OS TESTES DE INTERAÇÕES PASSARAM');

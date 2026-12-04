@@ -1,0 +1,421 @@
+{
+ "format": "neon-char-baseline",
+ "version": 1,
+ "date": "2026-12-04",
+ "note": "Medido no Electron (headless/GPU do PC do dono, relogio de 0,1 ms; cada cenario = 360 quadros a 1/60 s, governador desligado salvo N100_gov). npm run perf:char refaz. Tempos em ms.",
+ "frameMs": 16.667,
+ "runs": {
+  "N0": {
+   "N": 0,
+   "loop": {
+    "mean": 0.0381,
+    "p50": 0,
+    "p95": 0.1,
+    "p99": 0.2,
+    "max": 0.2
+   },
+   "perNpcP95": 0,
+   "subs": {
+    "anim": {
+     "frameMean": 0,
+     "frameP95": 0
+    },
+    "ik": {
+     "frameMean": 0.0761,
+     "frameP95": 0.2
+    },
+    "contact": {
+     "frameMean": 0.0242,
+     "frameP95": 0.1
+    },
+    "physics": {
+     "frameMean": 0.0022,
+     "frameP95": 0
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2697,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N1": {
+   "N": 1,
+   "loop": {
+    "mean": 0.1833,
+    "p50": 0.2,
+    "p95": 0.3,
+    "p99": 0.4,
+    "max": 1.1
+   },
+   "perNpcP95": 0.3,
+   "subs": {
+    "anim": {
+     "frameMean": 0.0181,
+     "frameP95": 0.1
+    },
+    "ik": {
+     "frameMean": 0.1006,
+     "frameP95": 0.2
+    },
+    "contact": {
+     "frameMean": 0.0403,
+     "frameP95": 0.1
+    },
+    "physics": {
+     "frameMean": 0.0014,
+     "frameP95": 0
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.258,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N10": {
+   "N": 10,
+   "loop": {
+    "mean": 0.8,
+    "p50": 0.8,
+    "p95": 1.105,
+    "p99": 1.3,
+    "max": 1.5
+   },
+   "perNpcP95": 0.1105,
+   "subs": {
+    "anim": {
+     "frameMean": 0.2014,
+     "frameP95": 0.4
+    },
+    "ik": {
+     "frameMean": 0.2883,
+     "frameP95": 0.5
+    },
+    "contact": {
+     "frameMean": 0.1189,
+     "frameP95": 0.3
+    },
+    "physics": {
+     "frameMean": 0.0036,
+     "frameP95": 0
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2527,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N30": {
+   "N": 30,
+   "loop": {
+    "mean": 1.6022,
+    "p50": 1.5,
+    "p95": 2.1,
+    "p99": 2.5,
+    "max": 2.8
+   },
+   "perNpcP95": 0.07,
+   "subs": {
+    "anim": {
+     "frameMean": 0.5306,
+     "frameP95": 0.9
+    },
+    "ik": {
+     "frameMean": 0.3161,
+     "frameP95": 0.6
+    },
+    "contact": {
+     "frameMean": 0.2878,
+     "frameP95": 0.5
+    },
+    "physics": {
+     "frameMean": 0.0044,
+     "frameP95": 0
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2437,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N30_far": {
+   "N": 30,
+   "loop": {
+    "mean": 0.7797,
+    "p50": 0.7,
+    "p95": 1.3,
+    "p99": 1.741,
+    "max": 2.1
+   },
+   "perNpcP95": 0.0433,
+   "subs": {
+    "anim": {
+     "frameMean": 0.1431,
+     "frameP95": 0.5
+    },
+    "ik": {
+     "frameMean": 0.0689,
+     "frameP95": 0.2
+    },
+    "contact": {
+     "frameMean": 0.1053,
+     "frameP95": 0.3
+    },
+    "physics": {
+     "frameMean": 0.005,
+     "frameP95": 0.005
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2433,
+    "p95": 0.305
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N30_mid": {
+   "N": 30,
+   "loop": {
+    "mean": 0.8908,
+    "p50": 0.7,
+    "p95": 1.7,
+    "p99": 2.1,
+    "max": 2.4
+   },
+   "perNpcP95": 0.0567,
+   "subs": {
+    "anim": {
+     "frameMean": 0.1994,
+     "frameP95": 0.7
+    },
+    "ik": {
+     "frameMean": 0.0683,
+     "frameP95": 0.2
+    },
+    "contact": {
+     "frameMean": 0.1439,
+     "frameP95": 0.4
+    },
+    "physics": {
+     "frameMean": 0.0025,
+     "frameP95": 0
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2427,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "rag6": {
+   "N": 6,
+   "loop": {
+    "mean": 1.7817,
+    "p50": 1.7,
+    "p95": 2.5,
+    "p99": 2.862,
+    "max": 4
+   },
+   "perNpcP95": 0.4167,
+   "subs": {
+    "anim": {
+     "frameMean": 0.0175,
+     "frameP95": 0.1
+    },
+    "ik": {
+     "frameMean": 0.0692,
+     "frameP95": 0.2
+    },
+    "contact": {
+     "frameMean": 0.0258,
+     "frameP95": 0.1
+    },
+    "physics": {
+     "frameMean": 1.6108,
+     "frameP95": 2.2
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.243,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "bal6": {
+   "N": 6,
+   "loop": {
+    "mean": 1.8411,
+    "p50": 1.7,
+    "p95": 2.355,
+    "p99": 2.711,
+    "max": 2.8
+   },
+   "perNpcP95": 0.3925,
+   "subs": {
+    "anim": {
+     "frameMean": 0.0256,
+     "frameP95": 0.1
+    },
+    "ik": {
+     "frameMean": 0.1256,
+     "frameP95": 0.3
+    },
+    "contact": {
+     "frameMean": 0.0511,
+     "frameP95": 0.2
+    },
+    "physics": {
+     "frameMean": 1.5578,
+     "frameP95": 2.2
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2587,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N100": {
+   "N": 100,
+   "loop": {
+    "mean": 3.6258,
+    "p50": 3.6,
+    "p95": 4.4,
+    "p99": 4.861,
+    "max": 5.5
+   },
+   "perNpcP95": 0.044,
+   "subs": {
+    "anim": {
+     "frameMean": 1.27,
+     "frameP95": 1.905
+    },
+    "ik": {
+     "frameMean": 0.3108,
+     "frameP95": 0.6
+    },
+    "contact": {
+     "frameMean": 0.9292,
+     "frameP95": 1.5
+    },
+    "physics": {
+     "frameMean": 0.0067,
+     "frameP95": 0.1
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2527,
+    "p95": 0.4
+   },
+   "gov": false,
+   "scaleEnd": 1
+  },
+  "N100_gov": {
+   "N": 100,
+   "loop": {
+    "mean": 3.2582,
+    "p50": 3.1,
+    "p95": 4.1,
+    "p99": 4.5,
+    "max": 5.5
+   },
+   "perNpcP95": 0.041,
+   "subs": {
+    "anim": {
+     "frameMean": 1.0425,
+     "frameP95": 1.6
+    },
+    "ik": {
+     "frameMean": 0.2565,
+     "frameP95": 0.5
+    },
+    "contact": {
+     "frameMean": 0.7096,
+     "frameP95": 1.2
+    },
+    "physics": {
+     "frameMean": 0.0079,
+     "frameP95": 0.1
+    },
+    "other": {
+     "frameMean": 0,
+     "frameP95": 0
+    }
+   },
+   "playerCpu": {
+    "mean": 0.2427,
+    "p95": 0.4
+   },
+   "gov": true,
+   "scaleEnd": 1
+  }
+ },
+ "microUs": {
+  "anim": "9.5 us",
+  "ik": "18.2 us",
+  "contactPlant": "3 us",
+  "contactPose": "0.5 us",
+  "matrices": "3 us"
+ },
+ "perNpcMs": {
+  "anim": 0.01769,
+  "ik": 0.008,
+  "contact": 0.00879,
+  "physics": 0.00007,
+  "other": 0.01759
+ },
+ "derived": {
+  "ms": 4.166666666666667,
+  "ikCap": 60,
+  "fullNpcs": 79,
+  "perNpcFull": 0.05214,
+  "frameMs": 16.666666666666668,
+  "share": 0.25
+ }
+}

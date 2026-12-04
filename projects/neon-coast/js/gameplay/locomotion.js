@@ -26,6 +26,13 @@
     SHARP_ANGLE: 2.3, SHARP_SPEED: 3.6, SKID_TIME: 0.45, STOP_SPEED: 4.2, STOP_TIME: 0.55,
     MOVE_ON: 0.6, MOVE_OFF: 0.4,     // histerese parado <-> andando (m/s)
     RATE_MIN: 0.3, RATE_MAX: 2.2,    // limites de segurança da taxa do clipe
+    WARP_MAX: 0,             // stride warping: encurtar o passo pelas pernas (k >= 1 - WARP_MAX; implementado em anim.js strideWarp, 0 = desligado: com 0,18 o deslize medido subiu e o lock falhou na arrancada). Valor testado: 0,18
+    WARP_UP: 0,              // alongar (k > 1) fica em 0: a perna já está quase esticada no apoio (anim.js strideWarp limita pelo alcance), alongar só piorou o deslize medido
+    BLEND_WIN: false,        // com perfil de pé: true = mistura entre gaits só numa janela curta (blendW); false = linear de um nó ao outro (mediu melhor: a janela deixou o deslize maior)
+    FOOT_MATCH: true,        // false = passada uniforme da raiz do clipe (comparação antes/depois)
+    CAD_MIN: 0.6, CAD_MAX: 1.6,   // cadência alvo = cadência do clipe x raiz(velocidade / velocidade do clipe), entre estes fatores
+    CAD_UP: 1.25, CAD_DN: 0.8, BLEND_HW: 0.3,   // janela de mistura entre gaits (ver blendW)
+    STRIDE_STEP: 0.04,       // passo máximo (m) da integração da fase por distância
     PREDICT: [0.2, 0.4, 0.6, 0.8, 1.0]
   };
 
@@ -134,26 +141,54 @@
     if (typeof scope.findClip === 'function') { const c = scope.findClip(name); if (c && c.duration > 0) { const m = measure(c); if (m.speed > 0.05) return m; } }
     return TABLE[name.toLowerCase()] || null;
   }
-  const _L = { move: false, clip: '', mix: '', w: 0, rate: 1, t0: 0, mixOff: 0, phase: 0, speed: 0, stride: 0 };
+  const _L = { move: false, clip: '', mix: '', w: 0, rate: 1, t0: 0, mixOff: 0, phase: 0, speed: 0, stride: 0, warp: 1 };
+  /* perfil de passada do PÉ do clipe (anim.js clipFootProfile; st.profiles[nome] injeta um, nos testes): P(fase) = m por ciclo com que o pé de apoio recua no espaço do modelo.
+     Sem ator/perfil (Node, ossos ausentes, clipe que não é passo) devolve null e a passada é a da raiz do clipe, uniforme. */
+  function footProf(st, name) {
+    if (st.profiles && st.profiles[name]) return st.profiles[name];
+    return st.actor && typeof scope.clipFootProfile === 'function' ? scope.clipFootProfile(st.actor, name) : null;
+  }
+  /* peso do mix entre dois gaits vizinhos com perfil de pé: o gait lento chega a up = passo*(1+WARP_MAX)*cadência*CAD_UP e o rápido começa em dn = passo*(1-WARP_MAX)*cadência*CAD_DN;
+     a mistura (smoothstep) fica numa janela de largura >= 2*BLEND_HW em torno do meio, dentro de [a.s, b.s]. Misturar dois ciclos de apoios diferentes deixa o pé escorregando, então a janela é curta. */
+  function blendW(a, b, spd) {
+    const up = (a.F.mH + a.F.mR * (1 + CFG.WARP_MAX)) / a.d * CFG.CAD_UP, dn = (b.F.mH + b.F.mR * (1 - CFG.WARP_MAX)) / b.d * CFG.CAD_DN, hw = Math.max(CFG.BLEND_HW, 0.5 * Math.abs(dn - up));
+    const lo = Math.max(a.s, (up + dn) / 2 - hw), hi = Math.min(b.s, (up + dn) / 2 + hw); if (!(hi - lo > 0.2)) return clamp((spd - a.s) / (b.s - a.s), 0, 1);
+    return smooth(lo, hi, spd);
+  }
   /* clips: lista de clipes de locomoção em ordem crescente de velocidade; spd: velocidade física (m/s); dist: deslocamento real do quadro (m);
      force: já está andando (mirando) -> ignora a histerese. Devolve (objeto reutilizado):
        clip/mix/w  clipe principal, clipe misturado e peso do mix (0..1)   t0  tempo do clipe principal no INÍCIO do quadro
        rate        taxa efetiva do clipe principal (avança a fase exatamente pela distância)   mixOff  deslocamento de fase do mix
-       stride      comprimento da passada misturada (m/ciclo)   phase  fase após o quadro */
+       stride      comprimento da passada efetiva (m/ciclo) na fase final   phase  fase após o quadro
+       warp        k do stride warping (escala do passo pelas pernas, anim.js strideWarp); 1 sem perfil de pé
+     Stride/distance matching pelo pé de apoio: a fase anda dFase = distância / (k * P(fase)), com P do pé do clipe (misturado entre os dois gaits com o peso do mix) e k limitado a
+     1 +- WARP_MAX para que a cadência siga a do passo da raiz do clipe (S) mesmo quando o passo do pé é diferente. */
   function pose(st, clips, spd, dist, dt, force) {
-    init(st); const L = _L; L.move = false; L.mix = ''; L.w = 0;
+    init(st); const L = _L; L.move = false; L.mix = ''; L.w = 0; L.warp = 1;
     const was = st.moving; st.moving = force ? spd > 0.05 : spd > (was ? CFG.MOVE_OFF : CFG.MOVE_ON);
     if (!st.moving) return L;
-    const nodes = []; for (const n of clips) { const i = clipInfo(n); if (i) nodes.push({ n, d: i.dur, s: i.speed, pk: i.pk, S: i.speed * i.dur }); }
+    const nodes = []; for (const n of clips) { const i = clipInfo(n); if (i) nodes.push({ n, d: i.dur, s: i.speed, pk: i.pk, S: i.speed * i.dur, F: footProf(st, n) }); }
     if (!nodes.length) { st.moving = false; return L; }
     if (!was) st.sph = 0.25;                                     // saindo do parado: a perna começa passando (não no extremo)
     let a = nodes[0], b = null, w = 0;
     if (spd >= nodes[nodes.length - 1].s) a = nodes[nodes.length - 1];
     else if (spd > nodes[0].s) { let i = 0; while (i < nodes.length - 2 && spd >= nodes[i + 1].s) i++; a = nodes[i]; b = nodes[i + 1]; w = (spd - a.s) / (b.s - a.s); }
-    const S = b ? lerp(a.S, b.S, w) : a.S, adv = Math.max(0, dist) / S, ph0 = st.sph;
-    st.sph = frac(ph0 + adv);
+    const prof = CFG.FOOT_MATCH && a.F && (!b || b.F);
+    if (b && prof && CFG.BLEND_WIN) { w = blendW(a, b, spd); if (w >= 1) { a = b; b = null; w = 0; } }   // com perfil de pé: a mistura só ocorre onde nenhum dos dois gaits alcança o passo (janela estreita); o resto é um clipe puro (o apoio do foot-ik/ do clipe é coerente)
+    const S = b ? lerp(a.S, b.S, w) : a.S, ds = Math.max(0, dist), ph0 = st.sph;
+    let adv, stride = S, warp = 1;
+    if (prof) {
+      const mR = b ? lerp(a.F.mR, b.F.mR, w) : a.F.mR, mH = b ? lerp(a.F.mH, b.F.mH, w) : a.F.mH, sa = a.pk, sb = b ? b.pk : 0;
+      const vclip = b ? lerp(a.s, b.s, w) : a.s, cnat = b ? lerp(1 / a.d, 1 / b.d, w) : 1 / a.d;
+      const ct = cnat * clamp(Math.sqrt(spd / vclip), CFG.CAD_MIN, CFG.CAD_MAX);        // cadência alvo: sobe com a raiz da velocidade (passo e cadência dividem a diferença)
+      warp = clamp((spd / ct - mH) / mR, 1 - CFG.WARP_MAX, 1 + CFG.WARP_UP);              // passo alvo / passo do pé do clipe (só a parte pé-quadril escala), limitado
+      const Sf = ph => b ? lerp(a.F.at(ph + sa, warp), b.F.at(ph + sb, warp), w) : a.F.at(ph + sa, warp);        // m por ciclo de fase comum (já com o warp)
+      const n = Math.max(1, Math.min(16, Math.ceil(ds / CFG.STRIDE_STEP))), d = ds / n; let ph = ph0;
+      for (let i = 0; i < n; i++) { const s0 = Sf(ph); ph += d / Sf(ph + 0.5 * d / s0); }
+      adv = ph - ph0; st.sph = frac(ph); stride = Sf(st.sph);
+    } else { adv = ds / S; st.sph = frac(ph0 + adv); }
     L.move = true; L.clip = a.n; L.mix = b ? b.n : ''; L.w = b ? w : 0; L.mixOff = b ? b.pk - a.pk : 0;
-    L.t0 = frac(ph0 + a.pk) * a.d; L.stride = S; L.phase = st.sph; L.speed = spd;
+    L.t0 = frac(ph0 + a.pk) * a.d; L.stride = stride; L.warp = warp; L.phase = st.sph; L.speed = spd;
     L.rate = dt > 0 ? clamp(adv / dt * a.d, CFG.RATE_MIN, CFG.RATE_MAX) : 1;
     return L;
   }

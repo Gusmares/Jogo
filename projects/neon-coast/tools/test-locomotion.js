@@ -167,6 +167,31 @@ const sumPhase = (a, b) => { let d = b - a; if (d < -0.5) d += 1; return d; };
   ok('taxa = velocidade real / velocidade do clipe (nós: ' + [w, r, s].map(x => x.toFixed(2)).join(' / ') + ' m/s)');
 }
 
+{ // stride/distance matching pelo PÉ do clipe (perfil injetado em st.profiles): a fase anda dFase = distância / P(fase), com janela curta de mistura entre gaits e warp só encurtando
+  const mkP = (mean, ripple) => { const N = 96, PR = new Float32Array(N), PH = new Float32Array(N); for (let k = 0; k < N; k++) PR[k] = mean * (1 + ripple * Math.sin(2 * Math.PI * k / N)); const at = A => ph => { const u = (ph - Math.floor(ph)) * N, i = Math.floor(u), f = u - i; return A[i % N] * (1 - f) + A[(i + 1) % N] * f; }; const aR = at(PR); return { n: N, mean, mR: mean, mH: 0, at: (ph, k) => (k === undefined ? 1 : k) * aR(ph) }; };
+  L.CFG.WARP_MAX = 0.18; const profiles = { [UN[0]]: mkP(1.9, 0.15), [UN[1]]: mkP(2.85, 0.15), [UN[2]]: mkP(4.66, 0.1) };
+  let worst = 0, cases = 0, wMax = 0;
+  for (const fps of [30, 60, 144]) for (let v = 0.8; v <= 11; v += 0.1) {
+    const st = mk({ profiles }), dt = 1 / fps; let err = 0, tot = 0;
+    for (let f = 0; f < fps * 2; f++) {                                                 // o pé do clipe (recuo = P(fase) * dFase/dt * warp) tem que andar com o corpo
+      const was = st.moving, ph0 = st.sph, p = L.pose(st, UN, v, v * dt, dt, false); if (!p.move || !was) continue;      // 1o quadro: a fase é reiniciada (saindo do parado)
+      assert(p.warp >= 1 - L.CFG.WARP_MAX - 1e-9 && p.warp <= 1 + L.CFG.WARP_UP + 1e-9, 'warp fora do limite ' + p.warp); wMax = Math.max(wMax, 1 - p.warp);
+      let d = sumPhase(ph0, p.phase); const pr = profiles[p.clip]; const phm = ph0 + d / 2, a = p.mix ? profiles[p.mix] : null;
+      const S1 = a ? (1 - p.w) * pr.at(phm + info(p.clip).pk, p.warp) + p.w * a.at(phm + info(p.mix).pk, p.warp) : pr.at(phm + info(p.clip).pk, p.warp);
+      err += Math.abs(d * S1 - v * dt); tot += v * dt;
+    }
+    worst = Math.max(worst, err / tot); cases++;
+  }
+  assert(worst < 0.03, 'o pé do clipe não acompanha o corpo: erro relativo ' + worst);
+  ok('distance matching pelo pé (' + cases + ' casos, 30/60/144 fps): erro relativo máx de deslocamento do pé ' + (worst * 100).toFixed(2) + '%, warp máx de encurtamento ' + (wMax * 100).toFixed(0) + '%');
+  // janela de mistura (opcional, CFG.BLEND_WIN): contínua, uma troca de principal por par, e fora dela clipe puro
+  L.CFG.BLEND_WIN = true;
+  const st = mk({ profiles }), dt = 1 / 60; let prevW = null, sw = 0, prevClip = null, pure = 0, tot = 0;
+  for (let v = 0.7; v <= 11; v += 0.005) { const s0 = st.sph; const p = L.pose(st, UN, v, 0, dt, false); st.sph = s0; const wEff = p.clip === UN[0] ? p.w : p.clip === UN[1] ? 1 + p.w : 2 + p.w; if (prevW !== null) assert(Math.abs(wEff - prevW) < 0.03, 'peso salta em v=' + v); if (prevClip && prevClip !== p.clip) sw++; prevW = wEff; prevClip = p.clip; tot++; if (!p.mix || p.w < 1e-6) pure++; }
+  assert.strictEqual(sw, 2); assert(pure / tot > 0.85, 'a janela de mistura devia ser curta: clipe puro em ' + pure / tot);
+  L.CFG.BLEND_WIN = false; L.CFG.WARP_MAX = 0; ok('mistura entre gaits só numa janela curta (clipe puro em ' + (pure / tot * 100).toFixed(0) + '% das velocidades), peso contínuo, 2 trocas de clipe principal');
+}
+
 /* ---------- D) trajetória prevista ---------- */
 {
   const st = mk({ x: 3, z: 4 }), I = {}, c = ctxOf({ sp: 4.8, camA: 0 }); L.intent(I, 1, 0, 0);

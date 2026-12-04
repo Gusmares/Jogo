@@ -377,11 +377,12 @@ function avoid(n) {
 
 /* ---------- apresentação: posição, animação (com nível de detalhe) ---------- */
 function drawNpc(n, dt, dcam) {
-  const a = n.actor, vis = dcam < 175; a.group.visible = vis; if (!vis) return;
-  a.mesh.castShadow = dcam < 30; a.setLod(dcam < 24 ? 1 : 2);
+  const L = typeof CharPerf !== 'undefined' ? CharPerf.lod(dcam) : null;       // P9: LOD por subsistema (anim/ik/contato/física) com orçamento medido (char-perf.js); sem o módulo valem as distâncias de antes
+  const a = n.actor, vis = L ? L.visible : dcam < 175; a.group.visible = vis; if (!vis) return;
+  a.mesh.castShadow = L ? L.shadow : dcam < 30; a.setLod(L ? L.mesh : dcam < 24 ? 1 : 2);
   if (n.rag && Ragdoll.npcDraw(n, dt)) return;                      // ragdoll/recovery: a pose vem do rig físico
   if (n.bal && Balance.npcDraw(n, dt)) return;                      // tropeço: pose do controlador de equilíbrio + rig físico
-  n.animAcc += dt; const interval = dcam < 28 ? 0 : dcam < 65 ? 1 / 30 : dcam < 115 ? 1 / 15 : 1 / 8;
+  n.animAcc += dt; const interval = L ? L.interval : dcam < 28 ? 0 : dcam < 65 ? 1 / 30 : dcam < 115 ? 1 / 15 : 1 / 8;
   const sc = a.group.scale.x, stuck = n.ph === 'down' || n.ph === 'dead';
   let updated = false;
   if (n.pelvisAt) n.animAcc = Math.max(n.animAcc, interval);         // sequência de carro: anima todo quadro, para o corpo seguir o caminho
@@ -389,15 +390,15 @@ function drawNpc(n, dt, dcam) {
   if (n.animAcc >= interval && !(stuck && n.animStopped)) { a.ap.update(Math.min(n.animAcc, 0.25)); n.animAcc = 0; updated = true; if (stuck && n.t > (n.stillAfter || 3)) n.animStopped = true; } else if (stuck) { /* deitado: não precisa animar */ }
   if (!stuck) n.animStopped = false;
   a.group.rotation.y = n.h;
-  if (typeof pedPose === 'function' && dcam < 60) pedPose(n, a, dt, updated);   // cabeça olhando + inclinação nas curvas
+  if (typeof pedPose === 'function' && (L ? L.pose : dcam < 60)) pedPose(n, a, dt, updated);   // cabeça olhando + inclinação nas curvas
   if (n.pelvisAt) { const P = n.pelvisAt; placeByPelvis(a, P.x, P.y, P.z, n.h, sc); }
   else if (n.anchored && (n.sitH || n.layH)) {
     placeByPelvis(a, n.x, (n.sitH ? n.seatY + SIT_PELVIS : npcGround(n) + (n.fixedY !== undefined ? 0 : 0) + 0.2), n.z, n.h, sc);
   } else {
     a.group.position.set(n.x, n.y + a.footOffset * sc, n.z);
-    if ((updated || n.plantD === undefined) && dcam < 90 && !(n.ph === 'hit' && n.air)) { n.plantD = plantActor(a, n.y); a.group.position.x = n.x; a.group.position.z = n.z; }       // agachado/deitado/inclinado: o corpo encosta no chão
+    if ((updated || n.plantD === undefined) && (L ? L.plant : dcam < 90) && !(n.ph === 'hit' && n.air)) { n.plantD = plantActor(a, n.y); a.group.position.x = n.x; a.group.position.z = n.z; }       // agachado/deitado/inclinado: o corpo encosta no chão
     else a.group.position.y += (n.ph === 'hit' && n.air) ? 0 : (n.plantD || 0);
-    if (dcam < 24 && typeof NeonCharIK !== 'undefined') NeonCharIK.npc(n, a, dt, updated);       // foot IK/pelve só no LOD 1 (hand-ik.js); quadro sem pose nova só repõe a altura da pelve
+    if ((L ? L.ik : dcam < 24) && typeof NeonCharIK !== 'undefined') NeonCharIK.npc(n, a, dt, updated);       // foot IK/pelve só no LOD 1 (hand-ik.js); quadro sem pose nova só repõe a altura da pelve
   }
   if (n.bal) Balance.npcPost(n, dt);                                // reação PARTIAL (tiro/empurrão leve): tronco/braços/cabeça por cima da animação
 }
@@ -468,10 +469,12 @@ function updateNpcs(dt) {
   if (!npcsReady || paused) return;
   npcFrame++; const cam = camera.position;
   if (typeof Balance !== 'undefined') Balance.tick(dt);
+  if (typeof CharPerf !== 'undefined') CharPerf.frameBegin();                 // P9: mede o laço de NPCs (governador de LOD, char-perf.js)
   manageNpcs(dt); buildNpcGrid(); markPedsAhead(); if (typeof updatePedAI === 'function') updatePedAI(dt);
   for (const n of peds.slice()) {
     updateNpc(n, dt, cam);
     drawNpc(n, dt, Math.hypot(n.x - cam.x, n.z - cam.z));
   }
+  if (typeof CharPerf !== 'undefined') CharPerf.frameEnd(dt, peds.length);
 }
 window.__npcApi = { get peds() { return peds; }, npcPanic, knock, spawnSpot, npcSpots };

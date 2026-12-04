@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ilha do Vale do Sul · Protótipo 3D</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#18334a;color:#eff4e9;font:15px system-ui;overflow:hidden}
+canvas{display:block;touch-action:none}canvas[data-mapa]{cursor:grab}canvas[data-arraste]{cursor:grabbing}aside{position:fixed;top:16px;left:16px;padding:12px 15px;background:#112a37ed;border:1px solid #82a7ab;border-radius:9px;max-width:calc(100% - 32px)}
+h1{font-size:18px;margin:0}p{margin:5px 0 10px}button,a{font:inherit;color:#c8fff2}
+button,select{padding:5px 8px;background:#1e4352;color:#c8fff2;border:1px solid #689799;border-radius:5px;font:inherit}
+button{cursor:pointer}.controles{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px}.controles[hidden]{display:none}
+#status{margin:8px 0 0;color:#ffe2a9}a{display:inline-block;margin-top:6px}
+</style>
+<aside><h1>Ilha do Vale do Sul</h1><p>Teste de traçado e escala</p>
+<div class="controles"><button id="mapa">Visão da ilha</button> <button id="dirigir">Dirigir de Mandirituba</button></div>
+<div class="controles" id="navegacao">
+<button id="menos" aria-label="Afastar mapa">−</button><button id="mais" aria-label="Aproximar mapa">+</button>
+<select id="destino" aria-label="Ir para região">
+<option value="">Ir para região…</option><option value="sp">São Paulo</option><option value="santos">Litoral paulista</option>
+<option value="curitiba">Curitiba</option><option value="parana">Litoral paranaense</option>
+<option value="rio">Rio de Janeiro</option><option value="guanabara">Baía de Guanabara</option>
+<option value="copacabana">Copacabana</option><option value="ipanema">Ipanema</option>
+<option value="mandirituba">Mandirituba</option><option value="ilhas">Arquipélagos do Pantanal</option>
+</select></div>
+<p id="status" role="status">Carregando cenário…</p><span id="erro" role="alert"></span><a href="editor.html">Editor do mapa</a></aside>
+<script src="../../projects/neon-coast/vendor/three.min.js"></script>
+<script src="blueprint-base.js"></script>
+<script src="blueprint.js"></script>
+<script src="elevacao-mandirituba.js"></script>
+<script src="elevacao-rio.js"></script>
+<script src="prototipo.js"></script>
+</html>

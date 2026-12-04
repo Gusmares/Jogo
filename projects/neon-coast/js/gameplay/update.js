@@ -3,19 +3,28 @@
 /* ============================ ATUALIZAÇÃO ============================ */
 /* chão do jogador: terreno + calçadas (lajes das quadras), ponte etc. — o mesmo chão dos pedestres e dos carros */
 const footGround=(x,z)=>carGroundHeight(x,z);
-const STEP_UP=0.45;                                                   // sobe meio-fio/degrau sem pular
+/* degraus, slope limit e colisão com paredes: char-collide.js (CharCollide.CFG.STEP_UP = 0,45 m) */
 /* fração da penetração jogador x pedestre que o JOGADOR resolve (o pedestre resolve o resto em moveNpc): parado (esperando/conversando/em tropeço) = parede (1, sem atravessar nem empurrar devagar);
    andando = divide 50/50 (ele sai do caminho). Correndo contra ele (>= Balance.shoveMin) o empurrão/tropeço dispara aqui, no contato (o pedestre parado não chama moveNpc). Antes era sempre 0,5 e correndo contra um parado o corpo entrava 30 cm no outro. */
 function charPushW(o){const v=Math.hypot(o.vx||0,o.vz||0);return 1-0.5*Math.min(1,Math.max(0,(v-0.2)/0.6));}
+/* ORDEM DO FRAME (char-runtime.js, plano V2 seção 4): intent > [planner > motor > physics por tick físico] > base > targets > pose. Um dono de root por quadro (CharTrace). */
 function updateFoot(dt){
-  const gy0=footGround(player.x,player.z),wasGround=player.y<=gy0+0.04;
-  if(player.dead){player.vx=player.vz=0;player.mesh.rotation.x=-1.45;player.mesh.position.set(player.x,player.y+0.25,player.z);if(typeof updatePlayerActor==='function')updatePlayerActor(dt,0,true,gy0);return;}
+  const rt=player.rt||(player.rt=CharacterRuntime.create('player',{world:CharCollide.gameWorld}));
+  rt.begin(dt);
+  try{updateFootBody(dt,rt);}finally{rt.end();}
+}
+function updateFootBody(dt,rt){
+  const gy0=footGround(player.x,player.z),wasGround=CharCollide.groundedNow(CharCollide.gameWorld,player);
+  if(player.dead){rt.claim('dead','Animated',{dt,pos:[player.x,player.y,player.z]});player.vx=player.vz=0;player.mesh.rotation.x=-1.45;player.mesh.position.set(player.x,player.y+0.25,player.z);if(typeof updatePlayerActor==='function')updatePlayerActor(dt,0,true,gy0);return;}
   const stunned=player.stun>0;
-  /* 1) intenção: teclas + câmera -> direção desejada (sem filtro de entrada) */
+  /* 1) INTENT: teclas + câmera -> direção desejada (sem filtro de entrada) */
+  rt.enter('intent');
   const I=Locomotion.intent(player.intent||(player.intent={}),stunned?0:(keys.KeyW?1:0)-(keys.KeyS?1:0),stunned?0:(keys.KeyD?1:0)-(keys.KeyA?1:0),cam.a);
   /* interações contextuais (interactions.js): andando até o objeto a intenção é trocada; usando o objeto ela cuida do quadro inteiro; carregando peso, escala a velocidade */
   const IA=typeof Interactions!=='undefined'&&Interactions.game?Interactions.game.frame(dt,I):null;
   if(IA&&IA.own)return;
+  /* P7: travessia (vault/mantle, Espaço perto de obstáculo) e cobertura (C) assumem o quadro inteiro: um dono de root por quadro (char-traversal.js / char-cover.js) */
+  if((typeof CharTraversal!=='undefined'&&CharTraversal.game.frame(dt,I,rt))||(typeof CharCover!=='undefined'&&CharCover.game.frame(dt,I,rt)))return;
   const l=I.l;
   const aimingNow=typeof weaponAim==='function'&&weaponAim();
   const wantSprint=!aimingNow&&!(IA&&(IA.walking||(IA.scale&&!IA.scale.sprint)))&&(keys.ShiftLeft||keys.ShiftRight)&&!player.exhausted&&l>0;
@@ -25,28 +34,23 @@ function updateFoot(dt){
   const wade=Hq(player.x,player.z)<WL;
   /* 2) velocidade desejada */
   const sp=IA&&IA.walking?IA.speed:(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*(wade?0.6:1)*(IA&&IA.scale?IA.scale.speed:1);
-  /* 3) física (locomotion.js): movimento com inércia (estilo GTA IV) — acelera aos poucos, faz a curva com raio (quanto mais rápido, mais aberta),
-     freia escorregando ao soltar e, numa virada brusca correndo, freia antes de virar. Mirando (ou no ar) a velocidade segue a entrada. Subpassos
-     fixos e suavizações 1-exp(-k·dt): mesma trajetória em qualquer FPS. */
-  const lc=player.locoCtx||(player.locoCtx={});lc.sp=sp;lc.sprint=wantSprint;lc.aiming=!!aimingNow;lc.air=player.y>gy0+0.1;lc.stunned=stunned;lc.camA=cam.a;
+  const lc=player.locoCtx||(player.locoCtx={});lc.sp=sp;lc.sprint=wantSprint;lc.aiming=!!aimingNow;lc.air=!wasGround;lc.stunned=stunned;lc.camA=cam.a;
+  rt.claim('locomotion','Animated',{dt,input:{l:I.l,mag:I.mag,dx:I.dx,dz:I.dz,sprint:wantSprint,aim:!!aimingNow,jump:!!keys.Space}});   // dono do root (char-trace.js)
   if(player.mv===undefined)Locomotion.init(player);
   const ox=player.x,oz=player.z;
-  Locomotion.step(player,I,dt,lc);
-  let nx=ox+player.dX,nz=oz+player.dZ;
-  const step=Math.hypot(nx-ox,nz-oz);
-  if(step>1e-5&&wasGround){const rise=footGround(nx,nz)-gy0;if(rise>STEP_UP&&rise>0.95*step){nx=ox;nz=oz;player.vx=player.vz=0;}}
-  if(Hq(nx,nz)<-1.6){nx=ox;nz=oz;}
-  const p={x:nx,z:nz};pushOut(p,0.5,nearby(p.x,p.z));
-  for(const c of cars)for(const[cx,cz]of carCircles(c)){const ddx=p.x-cx,ddz=p.z-cz,d=Math.hypot(ddx,ddz),rr_=0.5+c.cr;if(d<rr_&&d>1e-4){p.x+=ddx/d*(rr_-d);p.z+=ddz/d*(rr_-d);}}
+  /* 3) PLANNER + MOTOR + PHYSICS por tick físico (<= 1/120 s, char-runtime.js): locomotion.js (inércia estilo GTA IV: acelera aos poucos, curva com raio, freia escorregando,
+     meia-volta brusca freia antes de virar; mirando/no ar a velocidade segue a entrada) -> char-collide.js (sweep de cápsula contra prédios/props/carros/personagens fixos com slide,
+     step-up/step-down, slope limit e teto; água funda barra) -> gravidade. Mesma trajetória em qualquer FPS. */
+  const R=rt.locomote(player,I,lc,dt,{jump:!!keys.Space&&!stunned,jumpSpeed:cfg.jumpSpeed,onLand:v=>v.landVy<=-10&&typeof Balance!=='undefined'&&Balance.playerLand(v.landVy)});   // queda forte: tropeça/cai (balance.js)
+  if(R.interrupted)return;
+  const p={x:player.x,z:player.z};
   if(typeof forNear==='function')forNear(p.x,p.z,1.2,o=>{if(o.ph==='hit'||o.ph==='dead'||o.ph==='down')return;const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),min=0.5+(o.r||0.34);if(d<min&&d>1e-4){if(!(o.fixed||o.anchored)&&typeof Balance!=='undefined'&&Balance.npcShove(o,p.x,p.z,player.vx,player.vz))return;const w=(o.fixed||o.anchored)?1:charPushW(o);p.x+=dx/d*(min-d)*w;p.z+=dz/d*(min-d)*w;}});
-  if(!aimingNow&&dt>0)Locomotion.collided(player,Math.hypot(p.x-ox,p.z-oz)/dt);   // bateu na parede: perde a velocidade
-  player.x=p.x;player.z=p.z;
+  player.x=p.x;player.z=p.z;CharCollide.resolve(CharCollide.gameWorld,player);   // empurrão de NPC não pode enfiar o corpo na parede
+  if(!aimingNow&&dt>0)Locomotion.collided(player,Math.hypot(player.x-ox,player.z-oz)/dt);   // bateu na parede: perde a velocidade
+  rt.adjustResolved(player.x-ox,player.z-oz);
   const moved=Math.hypot(player.x-ox,player.z-oz);                      // deslocamento real: a fase da passada anda por ele (stride matching)
   player.traj=Locomotion.predict(player,I,lc,player.traj,player.x,player.z);   // trajetória prevista (posições futuras, sem colisão) para motion matching
-  const gy=footGround(player.x,player.z);let jumped=false;
-  if(keys.Space&&wasGround&&!stunned){player.vy=cfg.jumpSpeed;jumped=true;}
-  player.y+=player.vy*dt-12*dt*dt;player.vy-=24*dt;                     // queda livre exata (independe do dt)
-  if(player.y<gy||(wasGround&&!jumped&&player.vy<=0&&player.y-gy<0.5)){const landVy=player.vy;player.y=gy;player.vy=0;if(!wasGround&&landVy<=-10&&typeof Balance!=='undefined'&&Balance.playerLand(landVy))return;}       // queda forte: tropeça/cai (balance.js)
+  const gy=footGround(player.x,player.z);
   const spd=Math.hypot(player.vx,player.vz);
   if(typeof Balance!=='undefined'&&Balance.playerTerrain(dt,spd))return;      // ladeira muito íngreme em velocidade: tropeça (balance.js)
   if(stunned&&player.grabbedBy)player.h=Locomotion.turnTo(player.h,Math.atan2(player.grabbedBy.x-player.x,player.grabbedBy.z-player.z),8,dt);
@@ -55,6 +59,7 @@ function updateFoot(dt){
   const jit=stunned?(Math.random()-0.5)*0.18:0;
   player.mesh.rotation.x=0;player.mesh.position.set(player.x+jit,player.y-wy,player.z+jit);player.mesh.rotation.y=player.h;
   if(IA&&!IA.walking&&Interactions.game.session)Interactions.game.post(dt);          // objeto carregado acompanha a posição nova (interactions.js)
+  /* 4) base > targets > pose (player-model.js: clipe de locomoção, IK de pés/mãos/olhar, render) */
   if(typeof updatePlayerActor==='function')updatePlayerActor(dt,spd,wasGround,gy,moved);
 }
 function driveCar(c,dt){

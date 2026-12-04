@@ -1,9 +1,9 @@
 {
   "version": 1,
-  "_doc": "Interações contextuais (js/gameplay/interactions.js; contrato em engine/docs/character-dynamics-fase3.md). 'templates' = SmartObjects (frames articulados, slots, contatos LOCAIS); 'bind' liga um template a objetos do mapa por tipo/modelo (sem editar maps/world.json); 'demo' = pátio de exemplo construído por código perto do ponto de partida (enabled:false desliga). yaw em graus; posições locais do objeto (frente do objeto = +z).",
+  "_doc": "InteractionProfile por template (plano V2): version, objectType, collisionPolicy (block|path|none), interruptRules { hard, soft, ignore: causas de cancelamento; dead/removed/cleanup/flag/despawn nunca são ignoradas }; validado por Interactions.validateProfile (test:interactions). Interações contextuais (js/gameplay/interactions.js; contrato em engine/docs/character-dynamics-fase3.md). 'templates' = SmartObjects (frames articulados, slots, contatos LOCAIS); 'bind' liga um template a objetos do mapa por tipo/modelo (sem editar maps/world.json); 'demo' = pátio de exemplo construído por código perto do ponto de partida (enabled:false desliga). yaw em graus; posições locais do objeto (frente do objeto = +z).",
   "templates": {
     "door": {
-      "type": "door", "radius": 1.8,
+      "type": "door", "radius": 1.8, "version": 1, "objectType": "door", "collisionPolicy": "block", "interruptRules": { "soft": ["aim", "use"] },
       "frames": { "leaf": { "pivot": [-0.45, 0, 0], "key": "angle" } },
       "state": { "angle": 0 },
       "dyn": { "key": "angle", "min": 0, "maxDeg": 100, "k": 140, "c": 21, "friction": 2.2, "closer": { "delay": 4, "k": 3, "c": 3.4 } },
@@ -25,7 +25,7 @@
       ]
     },
     "chair": {
-      "type": "chair", "radius": 1.2,
+      "type": "chair", "radius": 1.2, "version": 1, "objectType": "chair", "collisionPolicy": "block", "interruptRules": { "soft": ["aim", "use"] },
       "slots": [
         { "id": "sit", "prompt": "Sentar", "anim": "sit", "behavior": "sit", "hold": true, "owns": true, "useRadius": 2.0,
           "approach": { "pos": [0, 0, 0.62], "yawDeg": 0 }, "warp": { "maxDist": 0.7, "maxAngleDeg": 190 },
@@ -34,7 +34,7 @@
       ]
     },
     "bench": {
-      "type": "bench", "radius": 1.8,
+      "type": "bench", "radius": 1.8, "version": 1, "objectType": "bench", "collisionPolicy": "block", "interruptRules": { "soft": ["aim", "use"] },
       "slots": [
         { "id": "sit", "prompt": "Sentar", "anim": "sit", "behavior": "sit", "hold": true, "owns": true, "useRadius": 2.4,
           "approach": { "pos": [0, 0, 0.72], "yawDeg": 0 }, "warp": { "maxDist": 0.7, "maxAngleDeg": 190 },
@@ -43,7 +43,7 @@
       ]
     },
     "crate": {
-      "type": "crate", "radius": 1.4,
+      "type": "crate", "radius": 1.4, "version": 1, "objectType": "crate", "collisionPolicy": "block", "interruptRules": { "soft": ["use"], "ignore": ["aim"] },
       "manip": { "mass": 8, "anchor": [0, 1.12, 0.34], "putDist": 0.6, "restY": 0.25 },
       "slots": [
         { "id": "pick", "prompt": "Pegar caixa", "anim": "pickup", "behavior": "carry", "hold": true, "owns": false, "needHands": true, "useRadius": 2.0,
@@ -55,7 +55,7 @@
     },
     "cover": {
       "_doc": "caçamba/mureta: duas faces (z = +0,41 e −0,41), mão na lateral; frente do objeto = +z",
-      "type": "cover", "radius": 1.8,
+      "type": "cover", "radius": 1.8, "version": 1, "objectType": "cover", "collisionPolicy": "block", "interruptRules": { "soft": ["aim", "use"] },
       "slots": [
         { "id": "lean_a", "prompt": "Encostar", "anim": "lean", "behavior": "lean", "hold": true, "owns": true, "useRadius": 1.8,
           "approach": { "pos": [0, 0, 0.84], "yawDeg": 180 }, "warp": { "maxDist": 0.6, "maxAngleDeg": 70 }, "lean": { "angleDeg": 9 },
@@ -68,7 +68,7 @@
       ]
     },
     "wall": {
-      "type": "wall", "radius": 1.6,
+      "type": "wall", "radius": 1.6, "version": 1, "objectType": "wall", "collisionPolicy": "block", "interruptRules": { "soft": ["aim", "use"] },
       "slots": [
         { "id": "lean", "prompt": "Encostar", "anim": "lean", "behavior": "lean", "hold": true, "owns": true, "useRadius": 1.8,
           "approach": { "pos": [0, 0, 0.42], "yawDeg": 180 }, "warp": { "maxDist": 0.6, "maxAngleDeg": 70 },

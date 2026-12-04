@@ -30,7 +30,9 @@
     TIMING: { contact: 0.3, action: 1.2, release: 0.3 }, FADE_IN: 0.2, FADE_OUT: 0.15,
     APPROACH: { speedMin: 1.0, speedMax: 2.4, gain: 1.6, timeout: 6, stuckT: 1.3, stuckD: 0.08, turnRate: 5 },
     PICK: { gaze: 1.5, minCos: 0.2, near: 0.8, car: 4.8 },    // custo = distância + gaze·(1−cosθ); só olhando para o objeto (cosθ ≥ minCos) a menos que esteja a < near
-    HARD: ['push', 'shot', 'fall', 'hurt', 'dead', 'car', 'stun', 'trans']   // causas que devolvem o personagem ao estado seguro NA HORA (sem animação de saída)
+    HARD: ['push', 'shot', 'fall', 'hurt', 'dead', 'car', 'stun', 'trans'],   // causas que devolvem o personagem ao estado seguro NA HORA (sem animação de saída)
+    PROTECTED: ['dead', 'removed', 'cleanup', 'flag', 'despawn'],            // causas que NENHUM perfil pode ignorar (morte, objeto removido, limpeza do token, flag desligada)
+    POLICIES: ['block', 'path', 'none']                                       // collisionPolicy: block = aproximação e caminho livres; path = só o caminho do warp; none = ator já está no lugar (sem checagem)
   };
 
   /* ---------------------------------------------------------------- animações-base genéricas
@@ -49,7 +51,7 @@
     constructor(def) {
       this.id = def.id; this.type = def.type || 'generic'; this.pos = (def.pos || [0, 0, 0]).slice(); this.yaw = def.yaw !== undefined ? def.yaw : (def.yawDeg || 0) * DEG;
       this.frames = def.frames || {}; this.state = Object.assign({}, def.state);
-      this.slots = (def.slots || []).map(normalizeSlot); this.dyn = def.dyn ? Object.assign({ vel: 0, drive: null, idleT: 0, key: 'angle' }, def.dyn) : null;
+      this.version = def.version || 1; this.objectType = def.objectType || this.type; this.slots = (def.slots || []).map(sl => normalizeSlot(sl, def)); this.dyn = def.dyn ? Object.assign({ vel: 0, drive: null, idleT: 0, key: 'angle' }, def.dyn) : null;
       if (this.dyn && this.state[this.dyn.key] === undefined) this.state[this.dyn.key] = 0;
       this.radius = def.radius || 1.6; this.manip = def.manip || null; this.cond = def.cond || null; this.meta = def.meta || {};
       this.occupant = {}; this.lock = null; this.carried = null; this.mesh = null; this.onTransform = null;
@@ -73,12 +75,17 @@
     /* pose de aproximação do slot no mundo (acompanha o objeto se ele se move) */
     approachOf(slot) { const l = slot.approach.pos, w = this.toWorld('root', [l[0], l[1] || 0, l[2]]); return { x: w[0], z: w[2], yAbs: slot.approach.y !== undefined ? this.pos[1] + slot.approach.y : undefined, h: this.yaw + slot.approach.yaw }; }
   }
-  function normalizeSlot(s) {
+  /* InteractionProfile (plano V2, seção 7) = SmartObject + slot: version, objectType, approachSlots[] = slots[], gripSockets = contacts[], seatSockets (slot.seat), allowedActions, reachLimits (REACH_OK/OUT), warpLimits (slot.warp),
+     collisionPolicy ('block'|'path'|'none'; padrão do objeto, depois 'block'), animationPhases (ANIMS[slot.anim]) e interruptRules { hard:[causas], soft:[causas], ignore:[causas] } (o padrão do objeto vale para o slot que não declara). */
+  function normalizeRules(r) { r = r || {}; return { hard: (r.hard || []).slice(), soft: (r.soft || []).slice(), ignore: (r.ignore || []).slice() }; }
+  function normalizeSlot(s, parent) {
+    parent = parent || {};
     const o = Object.assign({}, s), ap = Object.assign({ pos: [0, 0, 0.5], yaw: 0, tol: 0.15, tolYaw: 0.25 }, s.approach || {});
     if (ap.pos.length === 2) ap.pos = [ap.pos[0], 0, ap.pos[1]];
     if (s.approach && s.approach.yawDeg !== undefined) ap.yaw = s.approach.yawDeg * DEG;
     o.approach = ap; o.warp = Object.assign({}, CFG.WARP, s.warp); if (o.warp.maxAngleDeg !== undefined) o.warp.maxAngle = o.warp.maxAngleDeg * DEG;
     o.timing = Object.assign({}, CFG.TIMING, s.timing); o.useRadius = s.useRadius || CFG.USE_RADIUS; o.contacts = (s.contacts || []).map(c => Object.assign({ frame: 'root', on: 'contact', off: null, optional: false }, c));
+    o.version = s.version || parent.version || 1; o.collisionPolicy = s.collisionPolicy || parent.collisionPolicy || 'block'; o.interruptRules = normalizeRules(s.interruptRules || parent.interruptRules); o.allowedActions = (s.allowedActions || parent.allowedActions || [s.behavior || 'door']).slice(); o.reachLimits = Object.assign({ ok: CFG.REACH_OK, out: CFG.REACH_OUT }, s.reachLimits);
     o.anim = s.anim || 'push_door'; o.behavior = s.behavior || 'door'; o.hold = !!s.hold; o.owns = s.owns !== false; o.lock = !!s.lock; o.posture = s.posture || null; o.prompt = s.prompt || 'Usar';
     return o;
   }
@@ -120,13 +127,14 @@
     const gy = A.yAbs !== undefined ? A.yAbs : env.ground ? env.ground(A.x, A.z) : a.y || 0;
     if (Math.abs(gy - (a.y || 0)) > CFG.STEP_UP) { res.reason = 'level'; return res; }
     if (slot.needHands && env.handsFree === false) { res.reason = 'hands'; return res; }
-    if (env.blocked && env.blocked(A.x, A.z, bodyOf(a).radius, obj)) { res.reason = 'blocked'; return res; }
-    if (env.blocked && !Warp.sweepFree({ x: a.x, z: a.z }, A, bodyOf(a).radius, env, obj)) { res.reason = 'blocked'; return res; }
+    const pol = slot.collisionPolicy;
+    if (pol === 'block' && env.blocked && env.blocked(A.x, A.z, bodyOf(a).radius, obj)) { res.reason = 'blocked'; return res; }
+    if (pol !== 'none' && env.blocked && !Warp.sweepFree({ x: a.x, z: a.z }, A, bodyOf(a).radius, env, obj)) { res.reason = 'blocked'; return res; }
     /* alcance dos braços: da pose de aproximação até cada contato obrigatório (no estado de início) */
     const pa = { x: A.x, y: gy, z: A.z, h: A.h, body: a.body };
     for (const c of slot.contacts) {
       if (c.optional) continue; const w = obj.toWorld(c.frame, c.local), sh = shoulderOf(pa, c.chain, c.posture || slot.posture), d = dist(sh, w); res.worstReach = Math.max(res.worstReach, d);
-      if (d > armReach(a) * CFG.REACH_OK) { res.reason = 'unreachable'; return res; }
+      if (d > armReach(a) * slot.reachLimits.ok) { res.reason = 'unreachable'; return res; }
     }
     const w = Warp.plan({ x: a.x, z: a.z, h: a.h }, A, slot.warp); res.walk = res.dist > slot.warp.maxDist || w.reason === 'angle'; res.ok = true; return res;
   }
@@ -225,7 +233,7 @@
 
   /* ---------------------------------------------------------------- sessão */
   const ORDER = ['approach', 'align', 'contact', 'action', 'hold', 'release', 'done'];
-  const registry = { objects: [], sessions: new Set() };
+  const registry = { objects: [], sessions: new Set(), tokens: new Map(), seq: 0 };     // tokens: reservationToken -> sessão viva (reserva transacional; vazio = nenhuma reserva órfã)
   class Session {
     constructor(a, obj, slot, env, opt) {
       this.a = a; this.obj = obj; this.slot = slot; this.env = env || {}; this.opt = opt || {}; this.B = behaviors[slot.behavior] || {};
@@ -233,7 +241,8 @@
       this.ctx = {}; this.pelvis = null; this.lean = 0; this.carryMass = 0; this.fast = 1; this.rootSpeed = 0; this.releaseReq = false; this.warp = null; this.from = null;
       this.contacts = slot.contacts.map(c => Object.assign({}, c, { w: 0, active: false, d: 0, ready: false, lost: false })); this.pose = { clip: 'IDLE_stance', loop: true, u: 0 };
       this.hasHold = slot.hold; this.stuck = { t: 0, x: a.x, z: a.z }; this.stepDist = 0;
-      obj.occupant[slot.id] = this; if (slot.lock) obj.lock = this; registry.sessions.add(this);
+      this.token = 'rt' + (++registry.seq) + ':' + obj.id + '/' + slot.id; this.input = { move: false, release: false }; this.cleaned = false;
+      obj.occupant[slot.id] = this; if (slot.lock) obj.lock = this; registry.sessions.add(this); registry.tokens.set(this.token, this);          // RESERVA: slot + trava + token
     }
     on(fn) { this.opt.onEvent = fn; return this; }
     emit(ev) { ev.session = this; this.events.push(ev); if (this.opt.onEvent) this.opt.onEvent(ev); }
@@ -241,7 +250,7 @@
     start() {
       this.B.begin && this.B.begin(this);
       const A = this.obj.approachOf(this.slot), w = Warp.plan({ x: this.a.x, z: this.a.z, h: this.a.h }, A, this.slot.warp);
-      this.emit({ type: 'start' }); this.goto(this.slot.startPhase || (w.ok ? 'align' : 'approach')); return this;      // startPhase: o personagem já está no ponto (sair do carro)
+      this.emit({ type: 'start', token: this.token }); this.goto(this.slot.startPhase || (w.ok ? 'align' : 'approach')); return this;      // startPhase: o personagem já está no ponto (sair do carro)
     }
     goto(ph) {
       const from = this.phase; if (ph === 'hold' && !this.hasHold) ph = 'release';
@@ -249,7 +258,7 @@
       if (ph === 'align') {
         const A = this.obj.approachOf(this.slot); this.from = { x: this.a.x, z: this.a.z, h: this.a.h }; this.warp = Warp.plan(this.from, A, this.slot.warp);
         if (!this.warp.ok && this.opt.strict !== false && (this.warp.reason === 'dist')) { this.cancel('warp-limit', { hard: true }); return; }
-        if (!Warp.sweepFree(this.from, A, bodyOf(this.a).radius, this.env, this.obj)) { this.cancel('blocked', { hard: true }); return; }
+        if (this.slot.collisionPolicy !== 'none' && !Warp.sweepFree(this.from, A, bodyOf(this.a).radius, this.env, this.obj)) { this.cancel('blocked', { hard: true }); return; }
       }
       if (ph === 'done') { this.finish('completed'); return; }
       this.B.enter && this.B.enter(this, ph);
@@ -339,17 +348,23 @@
     request(what) { if (what === 'release') this.releaseReq = true; }
     /* cancelamento: hard = estado seguro imediato; soft = animação de saída acelerada */
     cancel(reason, o) {
-      if (this.done) return; const hard = o && o.hard !== undefined ? o.hard : CFG.HARD.indexOf(reason) >= 0; this.reason = reason; this.emit({ type: 'cancel', reason, hard });
+      if (this.done) return; const R = this.slot.interruptRules, force = !!(o && o.force) || CFG.PROTECTED.indexOf(reason) >= 0;
+      if (!force && R.ignore.indexOf(reason) >= 0) { this.emit({ type: 'ignored', reason }); return; }                               // o perfil ignora esta causa
+      const hard = o && o.hard !== undefined ? o.hard : R.hard.indexOf(reason) >= 0 ? true : R.soft.indexOf(reason) >= 0 ? false : CFG.HARD.indexOf(reason) >= 0; this.reason = reason; this.emit({ type: 'cancel', reason, hard });
       if (hard || this.phase === 'approach' || this.phase === 'align' || this.phase === 'contact') { this.finish('cancelled', hard); return; }
       if (this.phase === 'release') return;
       this.fast = 2; this.goto('release');
     }
     finish(how, hard) {
       if (this.done) return; this.B.finish && this.B.finish(this, how, hard); this.done = true; this.result = how; this.phase = 'done';
-      for (const c of this.contacts) { c.active = false; if (hard) c.w = 0; }
+      this.cleanup(); this.pose = { clip: 'IDLE_stance', loop: true, u: 0 }; this.emit({ type: 'done', result: how, reason: this.reason });
+    }
+    /* cleanup(token) idempotente: solta contatos (peso 0), slot, trava, dono da dinâmica, input e a reserva. Chamado por TODA saída (concluir, cancelar, erro, remoção do objeto). */
+    cleanup() {
+      for (const c of this.contacts) { c.active = false; c.w = 0; c.ready = false; }
       if (this.obj.occupant[this.slot.id] === this) delete this.obj.occupant[this.slot.id]; if (this.obj.lock === this) this.obj.lock = null;
-      if (this.obj.dyn && this.obj.dyn.holder === this) this.obj.dyn.holder = null; registry.sessions.delete(this);
-      this.pose = { clip: 'IDLE_stance', loop: true, u: 0 }; this.emit({ type: 'done', result: how, reason: this.reason });
+      if (this.obj.dyn && this.obj.dyn.holder === this) this.obj.dyn.holder = null; if (this.obj.carried === this) this.obj.carried = null;
+      this.input.move = false; this.input.release = false; this.releaseReq = false; this.carryMass = 0; registry.sessions.delete(this); const had = registry.tokens.delete(this.token); const first = !this.cleaned; this.cleaned = true; return had || first;
     }
     poseOut() {
       const sp = ANIMS[this.slot.anim] || {}, ph = this.phase === 'approach' ? 'align' : this.phase === 'done' ? 'release' : this.phase, e = sp[ph] || sp.align || { clip: 'IDLE_stance', loop: true }, p = this.pose;
@@ -410,6 +425,67 @@
     }
     return best;
   }
+
+  /* ---------------------------------------------------------------- API pura do plano V2: validateProfile / run / cancel / cleanup (engine: interaction.validate / run / cancel) */
+  const fin3 = v => Array.isArray(v) && v.length === 3 && v.every(Number.isFinite);
+  /* valida um perfil (template do JSON, def de SmartObject ou SmartObject). -> { ok, errors:[{path,msg}], warnings:[{path,msg}] }. Não executa nada nem toca o registro. */
+  function validateProfile(def) {
+    const errors = [], warnings = [], E = (path, msg) => errors.push({ path, msg }), W = (path, msg) => warnings.push({ path, msg });
+    if (!def || typeof def !== 'object') { E('', 'perfil ausente'); return { ok: false, errors, warnings }; }
+    const frames = def.frames || {}, slots = def.slots || [];
+    if (def.version !== undefined && !(Number.isInteger(def.version) && def.version >= 1)) E('version', 'version deve ser inteiro >= 1'); else if (def.version === undefined) W('version', 'sem version (assume 1)');
+    if (def.collisionPolicy !== undefined && CFG.POLICIES.indexOf(def.collisionPolicy) < 0) E('collisionPolicy', 'política desconhecida: ' + def.collisionPolicy);
+    for (const k in frames) { const f = frames[k]; if (!fin3(f.pivot)) E('frames.' + k + '.pivot', 'pivot deve ter 3 números'); if (f.parent && f.parent !== 'root' && !frames[f.parent]) E('frames.' + k + '.parent', 'quadro pai inexistente: ' + f.parent); let g = f, n = 0; while (g && g.parent && g.parent !== 'root' && n++ < 16) g = frames[g.parent]; if (n >= 16) E('frames.' + k, 'ciclo de quadros'); }
+    if (!Array.isArray(slots) || !slots.length) E('slots', 'o perfil precisa de ao menos um slot');
+    const ids = new Set(), checkRules = (path, r) => {
+      if (r === undefined) return; if (typeof r !== 'object' || !r) { E(path, 'interruptRules deve ser objeto'); return; } const seen = {};
+      for (const kind of ['hard', 'soft', 'ignore']) { const l = r[kind]; if (l === undefined) continue; if (!Array.isArray(l) || l.some(x => typeof x !== 'string')) { E(path + '.' + kind, 'lista de causas (strings)'); continue; }
+        for (const c of l) { if (seen[c] && seen[c] !== kind) E(path, 'causa "' + c + '" em ' + seen[c] + ' e ' + kind); seen[c] = kind; if (kind === 'ignore' && CFG.PROTECTED.indexOf(c) >= 0) E(path + '.ignore', 'causa protegida não pode ser ignorada: ' + c); } }
+    };
+    checkRules('interruptRules', def.interruptRules);
+    const body = Object.assign({}, CFG.BODY, def.body);
+    for (let i = 0; i < slots.length; i++) {
+      const raw = slots[i], P = 'slots[' + i + ']'; if (!raw || typeof raw.id !== 'string' || !raw.id) { E(P + '.id', 'slot sem id'); continue; }
+      if (ids.has(raw.id)) E(P + '.id', 'id duplicado: ' + raw.id); ids.add(raw.id); let sl; try { sl = normalizeSlot(raw, def); } catch (e) { E(P, 'slot inválido: ' + e.message); continue; }
+      const pos = sl.approach.pos; if (!fin3(pos)) E(P + '.approach.pos', 'aproximação deve ter 2 ou 3 números'); if (!Number.isFinite(sl.approach.yaw)) E(P + '.approach.yaw', 'yaw inválido');
+      if (!behaviors[sl.behavior]) E(P + '.behavior', 'comportamento desconhecido: ' + sl.behavior); if (!ANIMS[sl.anim]) E(P + '.anim', 'animação-base desconhecida: ' + sl.anim);
+      if (CFG.POLICIES.indexOf(sl.collisionPolicy) < 0) E(P + '.collisionPolicy', 'política desconhecida: ' + sl.collisionPolicy);
+      if (!Number.isInteger(sl.version) || sl.version < 1) E(P + '.version', 'version inválida'); checkRules(P + '.interruptRules', raw.interruptRules);
+      for (const k of ['maxDist', 'maxAngle', 'speed', 'turn', 'minDur']) if (!(sl.warp[k] > 0)) E(P + '.warp.' + k, 'limite do warp deve ser > 0');
+      for (const k of ['contact', 'action', 'release']) if (!(sl.timing[k] >= 0)) E(P + '.timing.' + k, 'duração inválida');
+      if (!(sl.reachLimits.ok > 0 && sl.reachLimits.out >= sl.reachLimits.ok)) E(P + '.reachLimits', 'precisa 0 < ok <= out');
+      if (sl.behavior === 'door' && !(def.dyn)) E(P, 'comportamento door exige dyn no objeto');
+      if (sl.behavior === 'sit' && !sl.hold) W(P + '.hold', 'sentar sem hold: levanta sozinho'); if ((sl.behavior === 'carry' || sl.behavior === 'lean') && !sl.hold) W(P + '.hold', sl.behavior + ' sem hold');
+      const tmpObj = new SmartObject({ id: 'v', pos: [0, 0, 0], yaw: 0, frames, state: Object.assign({}, def.state), slots: [], dyn: null });
+      sl.contacts.forEach((c, j) => {
+        const C = P + '.contacts[' + j + ']'; if (c.chain !== 'lhand' && c.chain !== 'rhand') E(C + '.chain', 'cadeia deve ser lhand/rhand'); if (c.frame !== 'root' && !frames[c.frame]) E(C + '.frame', 'quadro inexistente: ' + c.frame); if (!fin3(c.local)) E(C + '.local', 'local deve ter 3 números');
+        for (const k of ['on', 'off']) if (c[k] && parsePh(c[k], 0).i < 0) E(C + '.' + k, 'fase inválida: ' + c[k]);
+        if (!c.optional && fin3(c.local) && fin3(pos) && (c.frame === 'root' || frames[c.frame]) && (c.chain === 'lhand' || c.chain === 'rhand')) {
+          const w = tmpObj.toWorld(c.frame, c.local), pa = { x: pos[0], y: 0, z: pos[2], h: sl.approach.yaw, body }, d = dist(shoulderOf(pa, c.chain, c.posture || sl.posture), w);
+          if (d > (body.L1 + body.L2) * sl.reachLimits.ok) W(C, 'alvo fora do alcance a partir da aproximação (' + d.toFixed(2) + ' m)');
+        }
+      });
+    }
+    return { ok: errors.length === 0, errors, warnings };
+  }
+  /* inicia (valida o perfil uma vez por slot, reserva, devolve o token). -> { ok, token, session, reason, validation } */
+  function run(a, obj, slotId, env, opt) {
+    const slot = typeof slotId === 'string' ? obj.slot(slotId) : slotId; if (!slot) return { ok: false, reason: 'noslot' };
+    if (!slot._profileOk) { const v = validateProfile({ id: obj.id, version: obj.version, frames: obj.frames, state: obj.state, dyn: obj.dyn, slots: [slot], body: a && a.body }); if (!v.ok) return { ok: false, reason: 'profile', errors: v.errors }; slot._profileOk = true; }
+    const r = startSession(a, obj, slot, env, opt); if (r.ok) r.token = r.session.token; return r;
+  }
+  const bySession = x => typeof x === 'string' ? registry.tokens.get(x) || null : x && x.token ? x : null;
+  /* cancela pela reserva (token ou sessão). Idempotente: token já liberado/desconhecido => { ok:true, found:false }. */
+  function cancel(ref, reason, o) {
+    const s = bySession(ref); if (!s) return { ok: true, found: false }; if (!s.done) s.cancel(reason || 'cancel', o);
+    return { ok: true, found: true, done: s.done, phase: s.phase, reason: s.reason };
+  }
+  /* cleanup(token): estado seguro NA HORA e libera tudo (contatos, slot, trava, token). Idempotente; devolve true se havia algo a limpar. */
+  function cleanup(ref, reason) {
+    const s = bySession(ref); if (!s) return false; if (!s.done) { s.cancel(reason || 'cleanup', { hard: true, force: true }); return true; } return s.cleanup();
+  }
+  /* reservas vivas (inspeção e testes: vazio = nada órfão) */
+  const reservations = () => Array.from(registry.tokens.values()).map(s => ({ token: s.token, object: s.obj.id, slot: s.slot.id, phase: s.phase }));
 
   /* ---------------------------------------------------------------- registro e passo global */
   function addObject(def) { const o = def instanceof SmartObject ? def : new SmartObject(def); registry.objects.push(o); return o; }
@@ -550,14 +626,14 @@
     const s = G.session;
     if (s) { if (s.phase === 'hold') s.request('release'); else if (s.phase !== 'release') s.cancel('use'); return true; }
     const car = typeof nearestCar === 'function' ? nearestCar() : null, t = G.best(car); if (!t || t.kind !== 'object') return false;
-    const r = startSession(player, t.obj, t.slot, G.env, { onEvent: G.onEvent });
+    const r = run(player, t.obj, t.slot, G.env, { onEvent: G.onEvent });
     if (!r.ok) { if (r.reason === 'hands' && typeof toast === 'function') { toast('Guarde a arma para usar as mãos', 1400); return true; } return false; }
     G.session = r.session; G.hp = player.hp; G.moveEdge = false; player.vx = player.vz = 0; return true;
   };
   G.onEvent = function (ev) { if (ev.type === 'done') G.end(ev.session); };
   G.cancel = function (reason, hard) { const s = G.session; if (s) s.cancel(reason, hard === undefined ? undefined : { hard }); };
   G.end = function (s) {
-    if (G.session === s) G.session = null; const a = player.actor;
+    if (G.session === s) G.session = null; const a = player.actor; cleanup(s);                                  // reserva liberada (idempotente)
     if (a && a._hik && typeof NeonHandIK !== 'undefined') for (const c of ['lhand', 'rhand']) if (a._hik[c] && a._hik[c].prio === 5) NeonHandIK.clear(a, c, 0.1);
     player.ia = null; if (player.mv !== undefined) { player.vx = player.vz = player.mv = 0; }
   };
@@ -579,27 +655,36 @@
   function feedHands(s) {
     const a = player.actor; if (!a || typeof NeonHandIK === 'undefined') return;
     const t = s.contactTargets(_tmp), seen = {};
-    for (const c of t) { seen[c.chain] = 1; NeonHandIK.set(a, c.chain, { pos: c.pos, hint: c.hint || null, weight: c.weight, fade: 0.04, prio: 5 }); }
+    for (const c of t) { seen[c.chain] = 1; NeonHandIK.set(a, c.chain, { pos: c.pos, hint: c.hint || null, weight: c.weight, fade: 0.008, prio: 5 }); }
     for (const ch of ['lhand', 'rhand']) if (!seen[ch] && a._hik && a._hik[ch] && a._hik[ch].prio === 5 && a._hik[ch].active) NeonHandIK.clear(a, ch, 0.1);
   }
   function applyOwned(s, dt) {
     const p = s.pose, a = player.actor, gy = player.y;
+    if (typeof CharTrace !== 'undefined') CharTrace.claim('player', 'interaction', { mode: s.slot && s.slot.behavior === 'sit' ? 'Seated' : 'Attached', dt, pos: [player.x, gy, player.z], phase: s.phase, token: s.token });   // trace/dono do root (char-trace.js)
     player.vx = player.vz = player.vy = 0; player.mv = 0; player.lean = player.pitchLean = 0; player.moving = false;
     player.mesh.position.set(player.x, gy, player.z); player.mesh.rotation.y = player.h;
     const ia = player.ia || (player.ia = {}); ia.clip = p.clip; ia.loop = p.loop; ia.fit = p.fit; ia.fitFrom = p.fitFrom; ia.fitTo = p.fitTo; ia.u = p.u; ia.gait = p.gait; ia.speed = p.speed; ia.noFoot = p.noFoot; ia.lean = p.lean;
     if (p.look) { const dx = p.look[0] - player.x, dz = p.look[2] - player.z; ia.lookYaw = clamp(wrap(Math.atan2(dx, dz) - player.h), -1.5, 1.5); ia.lookPitch = clamp(-(p.look[1] - (gy + 1.62)) / Math.max(0.5, Math.hypot(dx, dz)), -0.5, 0.5); } else { ia.lookYaw = undefined; ia.lookPitch = undefined; }
     feedHands(s);
     if (typeof updatePlayerActor === 'function') updatePlayerActor(dt, 0, true, gy, 0);
+    traceHands(s, a);
     if (a && p.pelvis && typeof placeByPelvis === 'function') placeByPelvis(a, p.pelvis[0], p.pelvis[1], p.pelvis[2], player.h, a.group.scale.x || 1);
+  }
+  /* trace (char-trace.js): erro de cada mão com contato (m) e peso dos contatos; o erro vem do IK real (NeonHandIK: a._hik[cadeia].err) */
+  function traceHands(s, a) {
+    if (typeof CharTrace === 'undefined' || !a || !a._hik) return; const je = [], ct = [];
+    for (const c of s.contacts) { const e = a._hik[c.chain]; if (e && e.active) { je.push({ joint: c.chain, err: e.err || 0, spine: e.spineBend || 0 }); ct.push({ chain: c.chain, w: +c.w.toFixed(3) }); } }
+    CharTrace.note('player', { interactionPhase: s.phase, interactionToken: s.token, jointErrors: je, contacts: ct });
   }
   /* início do quadro do jogador a pé. Devolve null (segue normal), { own:true } (a interação cuida do quadro inteiro) ou { own:false, walking, speed | scale } */
   G.frame = function (dt, I) {
     G.ensure(); if (!inGame()) return null; worldTick(dt);
+    if (typeof CharTrace !== 'undefined' && !CharTrace.flag('interactions')) { if (G.session) G.cancel('flag', true); return null; }   // flag por módulo (char-trace.js)
     const s = G.session; if (!s) { if (player.ia) player.ia = null; return null; }
     if (s.phase === 'hold' && !s.owns()) { player.ia = null; return { own: false, scale: s.locoScale() }; }     // carregando: anda normal (com peso); o objeto segue em post()
     s.input.move = G.moveEdge; G.moveEdge = false; s.update(dt);
     if (s.done || G.session !== s) { player.ia = null; return null; }
-    if (s.phase === 'approach') { player.ia = null; const it = s.intent(G.intent); I.l = it.l; I.mag = it.mag; I.dx = it.dx; I.dz = it.dz; I.heading = it.heading; return { own: false, walking: true, speed: it.speed }; }
+    if (s.phase === 'approach') { player.ia = null; if (typeof CharTrace !== 'undefined') CharTrace.note('player', { interactionPhase: s.phase, interactionToken: s.token }); const it = s.intent(G.intent); I.l = it.l; I.mag = it.mag; I.dx = it.dx; I.dz = it.dz; I.heading = it.heading; return { own: false, walking: true, speed: it.speed }; }
     if (s.owns()) { applyOwned(s, dt); return { own: true }; }
     player.ia = null; return { own: false, scale: s.locoScale() };
   };
@@ -609,7 +694,7 @@
     s.input.move = false; s.update(dt); if (!s.done) feedHands(s);
   };
 
-  const api = { CFG, ANIMS, defineAnim, SmartObject, Session, Warp, behaviors, registry, validate, startSession, tickObject, choose, pickObject, addObject, removeObject, reset, step, fromTemplate,
+  const api = { CFG, ANIMS, validateProfile, run, cancel, cleanup, reservations, normalizeSlot, defineAnim, SmartObject, Session, Warp, behaviors, registry, validate, startSession, tickObject, choose, pickObject, addObject, removeObject, reset, step, fromTemplate,
     shoulderOf, armReach, bodyOf, game: G, math: { rotY, wrap, smooth, lerp, clamp, polyAt, add, sub, dist, DEG } };
   root.Interactions = Object.assign(root.Interactions || {}, api);
   if (typeof module === 'object' && module.exports) module.exports = root.Interactions;

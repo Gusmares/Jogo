@@ -62,10 +62,13 @@
       useRadius: 8, behavior: 'vehicle_out', anim: bike ? 'bike_out' : 'vehicle_out', startPhase: 'action',
       timing: { contact: 0, action: dur.exit, release: 0 }, vehicle, lock: true
     }];
-    if (o.passenger && !bike) {
-      const px = o.passenger, v2 = Object.assign({}, vehicle, { seat: px, hasDoor: false, door: null, jack: false, pull: null, durOpen: 0, durPull: 0 });
-      slots.push({ id: 'passenger', prompt: 'Entrar (passageiro)', approach: { pos: [-exitPos[0], px[2]], yaw: out * Math.PI / 2, tol: 0.2 }, warp: { maxDist: 0.9, maxAngle: Math.PI }, useRadius: 8, behavior: 'vehicle_in', anim: 'vehicle_in',
-        timing: { contact: 0, action: dur.enter, release: 0 }, vehicle: v2, lock: true, require: { locked: { max: 0 } } });
+    if (o.passenger && !bike) {             // passageiro JOGÁVEL: entra/sai pelo lado direito (-x) com os clipes RHS, sem a trava do carro (motorista e passageiro são reservas independentes)
+      const px = o.passenger, pc = Object.assign({ enter: 'CAR_getin_RHS', exit: 'CAR_getout_RHS' }, o.passengerClips), pd = Object.assign({ enter: dur.enter, exit: dur.exit }, o.passengerDur), pAp = [-exitPos[0], px[2]];
+      const v2 = Object.assign({}, vehicle, { seat: px, hasDoor: false, door: null, jack: false, pull: null, durOpen: 0, durPull: 0, clips: Object.assign({}, clips, pc), dur: Object.assign({}, dur, pd), enterPos: pAp, exitPos: pAp, side: -1 });
+      slots.push({ id: 'passenger', prompt: 'Entrar (passageiro)', approach: { pos: pAp, yaw: out * Math.PI / 2, tol: 0.2 }, warp: { maxDist: 0.9, maxAngle: Math.PI }, useRadius: 8, behavior: 'vehicle_in', anim: 'vehicle_in',
+        timing: { contact: 0, action: pd.enter, release: 0 }, vehicle: v2, lock: false, require: { locked: { max: 0 } }, collisionPolicy: 'path' },
+      { id: 'passenger_exit', prompt: 'Sair (passageiro)', approach: { pos: pAp, yaw: -out * Math.PI / 2, tol: 0.3 }, warp: { maxDist: 99, maxAngle: Math.PI },
+        useRadius: 8, behavior: 'vehicle_out', anim: 'vehicle_out', startPhase: 'action', timing: { contact: 0, action: pd.exit, release: 0 }, vehicle: v2, lock: false, collisionPolicy: 'none' });
     }
     const obj = new I.SmartObject({ id: o.id, type: bike ? 'bike' : 'car', pos: o.pos, yaw: o.yaw, frames, slots, state: { angle: 0, locked: o.locked ? 1 : 0 }, radius: Math.max(2.5, o.cr * 2) });
     obj.meta.vehicle = vehicle; obj.meta.handle = handle; return obj;
@@ -169,7 +172,7 @@
   function startSlot(a, obj, slotId, env, opt) {
     const slot = obj.slot(slotId); if (!slot) return { ok: false, reason: 'noslot' };
     for (const k in slot.require || {}) { const r = slot.require[k], val = obj.state[k]; if (r.max !== undefined && !(val <= r.max)) return { ok: false, reason: 'state' }; }
-    if (obj.occupant[slot.id] || obj.lock) return { ok: false, reason: 'busy' };
+    if (obj.occupant[slot.id] || (slot.lock && obj.lock)) return { ok: false, reason: 'busy' };
     const A = obj.approachOf(slot), d = hyp(A.x - a.x, A.z - a.z); if (d > slot.useRadius) return { ok: false, reason: 'far' };
     return { ok: true, session: new I.Session(a, obj, slot, env, opt).start(), distance: d };
   }
@@ -249,7 +252,7 @@
     const clips = { open: 'car_open_lhs', pull: 'CAR_pullout_LHS', enter: cl.enter, exit: cl.exit };
     return { id: 'car:' + (c.id || c.modelId || ''), kind: bike ? 'bike' : 'car', pos: [c.mesh.position.x, c.mesh.position.y, c.mesh.position.z], yaw: c.mesh.rotation.y, seat: vehicleSeat(c), passenger: pass || (vehicleHasPassengerSeat(c) ? man.seats && man.seats.passenger : null),
       cr: c.cr, width: (c.dims && c.dims.width) || 2, scale: cl.scale || 1, standH: opt.standH || 1.05, door: doorOk ? { pivot: d.hinge.position.toArray(), sign: d.sign, open: d.open, len: d.len, gone: false } : null, entry: entry || null,
-      jack: !!opt.jack, locked: !!c.locked, clips, dur: { open: clipLen(clips.open, 0.7), pull: clipLen(clips.pull, 2.3), enter: clipLen(clips.enter, 0.933), exit: clipLen(clips.exit, 0.933) } };
+      jack: !!opt.jack, locked: !!c.locked, clips, passengerClips: { enter: 'CAR_getin_RHS', exit: 'CAR_getout_RHS' }, passengerDur: { enter: clipLen('CAR_getin_RHS', 0.933), exit: clipLen('CAR_getout_RHS', 0.933) }, dur: { open: clipLen(clips.open, 0.7), pull: clipLen(clips.pull, 2.3), enter: clipLen(clips.enter, 0.933), exit: clipLen(clips.exit, 0.933) } };
   };
   const _v = [];
   function syncCar(c, obj) {
@@ -281,8 +284,9 @@
       if (ev.type === 'door') doorTo(c, ev.target, ev.rate);
       else if (ev.type === 'carjack') { tr.jacked = true; if (tr.jack && typeof aiCarjacked === 'function') aiCarjacked(c); }
     };
-    if (kind === 'out') { const A = obj.approachOf(obj.slot('driver_exit')); a.x = A.x; a.z = A.z; a.y = Hq(A.x, A.z); a.h = c.h; }
-    const r = V.startSlot(a, obj, kind === 'in' ? 'driver' : 'driver_exit', env, { onEvent });
+    const pax = !!opt.passenger && !!obj.slot('passenger'), sid = kind === 'in' ? (pax ? 'passenger' : 'driver') : (pax ? 'passenger_exit' : 'driver_exit'); tr.passenger = pax;
+    if (kind === 'out') { const A = obj.approachOf(obj.slot(sid)); a.x = A.x; a.z = A.z; a.y = Hq(A.x, A.z); a.h = c.h + (pax ? -Math.PI / 2 : 0); }
+    const r = V.startSlot(a, obj, sid, env, { onEvent });
     if (!r.ok) return null; tr.vs = r.session; tr.obj = obj; return r.session;
   };
 
@@ -299,7 +303,7 @@
   }
   function feedHands(s, a, dt) {
     if (typeof NeonHandIK === 'undefined') return; const seen = {};
-    for (const c of s.contactTargets([])) { seen[c.chain] = 1; NeonHandIK.set(a, c.chain, { pos: c.pos, hint: c.hint || null, weight: c.weight, fade: 0.04, prio: 5 }); }
+    for (const c of s.contactTargets([])) { seen[c.chain] = 1; NeonHandIK.set(a, c.chain, { pos: c.pos, hint: c.hint || null, weight: c.weight, fade: 0.008, prio: 5 }); }
     for (const ch of ['lhand', 'rhand']) if (!seen[ch] && a._hik && a._hik[ch] && a._hik[ch].prio === 5 && a._hik[ch].active) NeonHandIK.clear(a, ch, 0.1);
     if (a._hik) NeonHandIK.update(a, { dt, busy: {}, disabled: false });
   }
@@ -314,6 +318,11 @@
     if (p.pelvis) placeByPelvis(a, p.pelvis[0], p.pelvis[1], p.pelvis[2], player.h, sc);
     else { a.group.position.set(player.x, player.y + a.footOffset * sc, player.z); plantOnGround(a, player.y); }
     feedHands(s, a, dt);
+    if (typeof CharTrace !== 'undefined') {                                         // trace/dono do root (char-trace.js): a sessão de veículo é dona do personagem enquanto dura
+      CharTrace.claim('player', 'interaction', { mode: s.phase === 'action' || s.phase === 'release' ? 'Seated' : 'Attached', dt, pos: [player.x, player.y, player.z], phase: s.phase, token: s.token });
+      const je = [], ct = []; for (const c of s.contacts) { const e = a._hik && a._hik[c.chain]; if (e && e.active) { je.push({ joint: c.chain, err: e.err || 0, spine: e.spineBend || 0 }); ct.push({ chain: c.chain, w: +c.w.toFixed(3) }); } }
+      CharTrace.note('player', { interactionPhase: s.phase, interactionToken: s.token, jointErrors: je, contacts: ct });
+    }
     player.mesh.position.set(p.pelvis ? a.group.position.x : player.x, player.y, p.pelvis ? a.group.position.z : player.z); player.mesh.rotation.y = player.h;
   }
   function cleanHands(a) { if (!a) return; if (a._hik && typeof NeonHandIK !== 'undefined') for (const ch of ['lhand', 'rhand']) if (a._hik[ch] && a._hik[ch].prio === 5) { NeonHandIK.clear(a, ch, 0.05); delete a._hik[ch]; } }
@@ -325,7 +334,7 @@
   }
   /* sessão terminou: estado final seguro */
   function finalize(tr, s) {
-    const c = tr.c, a = player.actor, out = s.outcome, why = s.reason; cleanHands(a); tr.vs = null; tr.obj = null;
+    const c = tr.c, a = player.actor, out = s.outcome, why = s.reason; cleanHands(a); I.cleanup(s); tr.vs = null; tr.obj = null;
     if (tr.kind === 'in') {
       if (out === 'inside') { finishEnter(c); if (why === 'vhit') shake = Math.max(shake, 0.4); return; }
       if (typeof revertEnter === 'function') revertEnter(tr);

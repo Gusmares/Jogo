@@ -3,6 +3,7 @@
 //   B) Foot Lock (apoio fixo no mundo, deriva < 1 cm) com a velocidade do corpo diferente da do clipe, e perna sempre alcançando o alvo;
 //   C) pelve em degrau de 20 cm, rampa suave do STEP_UP, plataforma móvel (contato em coordenadas locais), independência de FPS (30/60/144);
 //   D) Look At (limites por osso, soma, mola sem ultrapassar, FPS), Hand IK (peso/prioridade);
+//   G) P3: calcanhar/ponta, fase de apoio por eventos/curva de clipe, p95 de deriva e penetração de pé, subida de degrau suavizada, clamp/joelho;
 //   E) cola com ossos THREE (esqueleto sintético): pé no alvo sem esticar osso, pelve, inclinação em rampa, olhar, mão e prioridade.
 'use strict';
 const assert = require('assert');
@@ -66,7 +67,7 @@ function simulate(opt) {
     for (let i = 0; i < 2; i++) {
       const o = out.feet[i], hip = [i ? -HIP_X : HIP_X, HIP_H + out.pelvis + gy, gz];
       const knee0 = [hip[0], hip[1] - 0.42, hip[2] + 0.2], r = NeonIK.twoBone(hip, knee0, V.add(hip, [0, -0.84, 0]), o.target, [0, 0, 1], { L1: LEG1, L2: LEG2 });
-      if (V.dist(hip, o.target) < 0.99 * (LEG1 + LEG2)) solverErr.push(r.err); else unreachable++;
+      if (V.dist(hip, o.target) < 0.995 * (LEG1 + LEG2)) solverErr.push(r.err); else unreachable++;   // alcançável = até 99,5% da perna (o solver prende em L-1 mm)
       if (o.locked && o.lockW >= 0.999) { const p = opt.platform ? NeonIK.platToLocal(opt.platform(t), o.target) : o.target; if (!cur[i]) { cur[i] = { first: p, max: 0 }; segs[i].push(cur[i]); } cur[i].max = Math.max(cur[i].max, Math.hypot(p[0] - cur[i].first[0], p[2] - cur[i].first[2])); }   // deriva horizontal (o calcanhar pode subir antes de soltar)
       else cur[i] = null;
     }
@@ -80,7 +81,7 @@ function simulate(opt) {
     const all = r.segs[0].concat(r.segs[1]); assert(all.length >= 8, 'apoios travados: ' + all.length);
     const worst = Math.max(...all.map(s => s.max)); assert(worst < 0.01, name + ': deriva ' + worst);
     const se = Math.max(...r.solverErr); assert(se < 1e-3, 'solver deixou o pé ' + se + ' m do alvo');
-    assert(r.unreachable / r.frames < 0.02, 'alvos fora de alcance: ' + r.unreachable); ok('foot lock, ' + name + ': ' + all.length + ' apoios, deriva horizontal máx ' + (worst * 1000).toFixed(2) + ' mm, erro do solver ' + (se * 1000).toFixed(3) + ' mm, ' + (100 * r.unreachable / r.frames).toFixed(1) + '% dos quadros com alvo no limite da perna');
+    assert(r.unreachable / r.frames < 0.08, 'alvos fora de alcance: ' + r.unreachable);   // reachRelease 0,995 (clipes reais chegam ao apoio com a perna quase esticada): o alvo pode ficar no limite da perna por parte do apoio ok('foot lock, ' + name + ': ' + all.length + ' apoios, deriva horizontal máx ' + (worst * 1000).toFixed(2) + ' mm, erro do solver ' + (se * 1000).toFixed(3) + ' mm, ' + (100 * r.unreachable / r.frames).toFixed(1) + '% dos quadros com alvo no limite da perna');
   }
   // sem lock o pé deslizaria: com o corpo 14% mais rápido o pé animado anda ~0,07 m/s sobre o chão durante o apoio (referência do que o lock corrige)
   const slide = 1.6 - 1.4; assert(slide * 0.54 > 0.05); ok('referência: sem lock o pé deslizaria ' + (slide * 0.54 * 100).toFixed(0) + ' cm por apoio');
@@ -287,6 +288,132 @@ const angleAt = (a, t, c, f) => { const k = wp(a.bones[a.index[c]]), u = wp(a.bo
   r = run(0.5, (x, z) => z < 0 ? 0 : 0.5, 1.5, [HIP_X, 0.5 + ANKLE, 0.05], [-HIP_X, 0.5 + ANKLE, -0.05]); assert(r.out.pelvis >= -NeonIK.FOOT_DEFAULTS.bendMax - 1e-3, 'agachada limitada: ' + r.out.pelvis);
   assert(NeonIK.edgeStepAt(curb, 0, 0.02, 0.12) === true && NeonIK.edgeStepAt((x, z) => 0.268 * z, 0, 0, 0.12) === false && NeonIK.edgeStepAt(() => 0, 0, 0, 0.12) === false, 'borda detectada só no degrau (rampa de 15 graus não)');
   ok('meio-fio de 24 cm entre os pés: pelve ' + (p1 * 100).toFixed(1) + ' cm, ambos os pés no seu nível dentro do alcance; pelve sobe só ' + (p2 * 100).toFixed(1) + ' cm (limite 10) para o pé baixo alcançar; agachada limitada a ' + NeonIK.FOOT_DEFAULTS.bendMax * 100 + ' cm; sola plana na borda');
+}
+
+/* ---------- G) P3 (Character Dynamics V2, seção 6): calcanhar/ponta, fase de apoio por clipe, p95 de erro de pé, joelho, subida de degrau ---------- */
+const p95 = a => NeonIK.percentile(a, 0.95);
+const stanceTruth = (t, i, T0 = 0.9, sf = 0.6) => ((((t / T0 + (i ? 0.5 : 0)) % 1) + 1) % 1) < sf;            // apoio do gerador de marcha (verdade)
+{ // G1) sondagem calcanhar+ponta: borda sob a ponta, rampa pela linha calcanhar-ponta, normal lateral
+  const curb = (x, z) => z < 0 ? 0 : 0.24, P = [0.1, ANKLE, -0.01], pr = { heel: [0.1, -0.08], toe: [0.1, 0.14] };
+  const sgPt = NeonIK.soleGround(curb, P, null, 0.12), sgHT = NeonIK.soleGround(curb, P, pr, 0.12);
+  assert(sgHT.edge && Math.abs(sgHT.g - 0.24) < 1e-9 && sgHT.n[1] === 1, 'ponta sobre o meio-fio: sola plana no ponto mais alto (' + sgHT.g + ')');
+  const flat = NeonIK.soleGround(() => 0, P, pr, 0.12); assert(!flat.edge && flat.g === 0 && Math.abs(flat.n[1] - 1) < 1e-9);
+  const slope = (x, z) => 0.268 * z, sl = NeonIK.soleGround(slope, [0, 0.1, 0], { heel: [0, -0.07], toe: [0, 0.15] }, 0.12), want = NeonIK.normalAt(slope, 0, 0);
+  assert(!sl.edge && Math.abs(sl.n[1] - want[1]) < 1e-6 && Math.abs(sl.n[2] - want[2]) < 1e-6, 'normal da rampa por calcanhar-ponta');
+  const side = (x, z) => 0.2 * x, sd = NeonIK.soleGround(side, [0, 0.1, 0], { heel: [0, -0.07], toe: [0, 0.15] }, 0.12); assert(Math.abs(sd.n[0] + 0.2 / Math.hypot(0.2, 1)) < 1e-6, 'inclinação lateral');
+  ok('sondagem calcanhar/ponta: ponta no meio-fio de 24 cm -> sola plana a ' + (sgHT.g * 100).toFixed(0) + ' cm (só o tornozelo viu ' + (sgPt.g * 100).toFixed(0) + ' cm); normal de rampa (15 graus) e lateral conferem com a diferença finita');
+}
+{ // G2) fase de apoio por eventos do clipe (footL/footR, _plant/_lift) e por curva de contato
+  const ev = [{ t: 0, name: 'footL' }, { t: 0.54, name: 'footL_lift' }, { t: 0.45, name: 'footR' }, { t: 0.99, name: 'footR_lift' }];     // L apoia [0,0.54), R apoia [0.45,0.99) em T = 1 s
+  const S = (t, f) => NeonIK.stanceFromEvents(ev, t, 1, f);
+  assert(S(0.2, 'L') === true && S(0.7, 'L') === false && S(0.2, 'R') === false && S(0.6, 'R') === true && S(1.2, 'L') === true && S(0.995, 'R') === false && S(-0.5, 'L') === true && S(-0.1, 'L') === false, 'eventos');
+  assert(NeonIK.stanceFromEvents([], 0.3, 1, 'L') === null && NeonIK.stanceFromEvents([{ t: 0.1, name: 'passo' }], 0.3, 1, 'L') === null && NeonIK.stanceFromEvents(ev, 0.3, 1, 'X') === null, 'sem eventos do pé = null');
+  // curva aprendida da altura do pé: ciclos de marcha, contra a verdade do gerador
+  const cvs = [NeonIK.createCurve(), NeonIK.createCurve()]; let agree = 0, n = 0, early = 0, missed = 0; const T0 = 0.9, dt = 1 / 60;
+  for (let k = 0; k < Math.round(8 / dt); k++) {
+    const t = k * dt; for (let i = 0; i < 2; i++) {
+      const h = gait(t, 1.4, 1.4, i)[1] - ANKLE, cph = ((t / T0) % 1);
+      NeonIK.curveObserve(cvs[i], cph, h); const st = NeonIK.curveStance(cvs[i], cph, 0.04, 0.07);
+      if (st === null) { early++; continue; } if (t > 3) { n++; if (st === stanceTruth(t, i)) agree++; else if (!st) missed++; }
+    }
+  }
+  assert(early > 0 && early < 140, 'curva confiável depois de ~1 ciclo (quadros sem curva: ' + early + ')'); assert(agree / n > 0.8 && missed / n < 0.02, 'curva x verdade ' + agree / n + ' (apoio perdido ' + missed / n + ')');   // a curva por altura só diverge no início/fim do balanço (pé ainda a < 4-7 cm do chão), nunca solta um apoio
+  ok('curva de contato: eventos footL/footR (plant/lift, ciclo contínuo) corretos; curva aprendida do clipe concorda com a fase de apoio ideal em ' + (100 * agree / n).toFixed(1) + '% dos quadros (o resto é o início/fim do balanço com o pé a menos de 4-7 cm; apoio perdido: ' + (100 * missed / n).toFixed(2) + '%) (confiável após ' + (early / 2 / 60).toFixed(2) + ' s; antes disso vale a altura)');
+}
+/* simulação com fase de apoio por evento + p95 por fase de apoio (drift) e de penetração */
+function simulateP3(opt) {
+  const rig = NeonIK.createFootRig(), dt = opt.dt, steps = Math.round(opt.secs / dt), segs = [[], []], cur = [null, null], clear = [], solverErr = []; const ground = opt.ground || flatG;
+  for (let k = 0; k < steps; k++) {
+    const t = k * dt, gz = opt.v * t, gy = ground(0, gz), feet = [0, 1].map(i => { const p = gait(t, opt.v, opt.vc, i); return [p[0], p[1] + gy, p[2]]; }), hips = [[HIP_X, HIP_H + gy, gz], [-HIP_X, HIP_H + gy, gz]];
+    const probe = feet.map(p => ({ heel: [p[0], p[2] - 0.07], toe: [p[0], p[2] + 0.15] }));
+    const out = NeonIK.stepFootRig(rig, dt, { enabled: true, gy, ankleH: ANKLE, ground, feet, hips, legMax: LEG1 + LEG2, probe, stance: opt.stance ? [opt.stance(t, 0), opt.stance(t, 1)] : null });
+    for (let i = 0; i < 2; i++) {
+      const o = out.feet[i], hip = [hips[i][0], hips[i][1] + out.pelvis, gz], knee0 = [hip[0], hip[1] - 0.42, hip[2] + 0.2], r = NeonIK.twoBone(hip, knee0, V.add(hip, [0, -0.84, 0]), o.target, [0, 0, 1], { L1: LEG1, L2: LEG2 });
+      const firm = o.locked && o.lockW >= 0.999;
+      if (V.dist(hip, o.target) < 0.99 * (LEG1 + LEG2)) solverErr.push(r.err);
+      if (firm) { clear.push(Math.max(0, ground(r.tip[0], r.tip[2]) + ANKLE - r.tip[1])); if (!cur[i]) { cur[i] = { first: o.lockPt, max: 0 }; segs[i].push(cur[i]); } cur[i].max = Math.max(cur[i].max, Math.hypot(r.tip[0] - cur[i].first[0], r.tip[2] - cur[i].first[2])); } else cur[i] = null;
+    }
+  }
+  const all = segs[0].concat(segs[1]).map(s => s.max); return { all, p95: p95(all), max: Math.max(...all), clearP95: p95(clear), clearMax: Math.max(0, ...clear), solverMax: Math.max(0, ...solverErr) };
+}
+{ // G3) foot drift p95 por fase de apoio (<= 2 cm) e penetração (<= 2 cm): por altura (sem eventos) e por evento, com o corpo 14% mais rápido e mais lento que o clipe, em 30/60/144 fps
+  const rows = [];
+  for (const [mode, st] of [['altura', null], ['evento', stanceTruth]]) for (const [v, name] of [[1.4, 'v=clipe'], [1.6, '+14%'], [1.2, '-14%']]) for (const fps of [30, 60, 144]) {
+    const r = simulateP3({ dt: 1 / fps, secs: 8, v, vc: 1.4, stance: st });
+    assert(r.all.length >= 14, mode + ' ' + name + ' ' + fps + ': apoios ' + r.all.length); assert(r.p95 <= 0.02, mode + ' ' + name + ' ' + fps + ' fps: drift p95 ' + r.p95); assert(r.clearMax <= 0.02, mode + ' ' + name + ' ' + fps + ' fps: penetração ' + r.clearMax); assert(r.solverMax < 1e-3, 'solver ' + r.solverMax);
+    rows.push({ mode, name, fps, p95: r.p95, max: r.max, clear: r.clearMax, n: r.all.length });
+  }
+  const worst = rows.reduce((m, r) => Math.max(m, r.p95), 0), worstMax = rows.reduce((m, r) => Math.max(m, r.max), 0), clr = rows.reduce((m, r) => Math.max(m, r.clear), 0);
+  ok('foot drift por fase de apoio em piso plano (altura e evento x v = 1,0/1,14/0,86 do clipe x 30/60/144 fps, ' + rows.reduce((s, r) => s + r.n, 0) + ' apoios): p95 ' + (worst * 1000).toFixed(2) + ' mm, máx ' + (worstMax * 1000).toFixed(2) + ' mm (meta p95 <= 20 mm); penetração máx ' + (clr * 1000).toFixed(2) + ' mm (meta <= 20 mm)');
+  // a fase do clipe manda: com os eventos invertidos o pé só trava onde a altura também permite
+  const inv = simulateP3({ dt: 1 / 60, secs: 8, v: 1.4, vc: 1.4, stance: (t, i) => !stanceTruth(t, i) });
+  assert(inv.clearMax <= 0.02 && inv.p95 <= 0.02, 'fase invertida não pode travar pé em balanço'); ok('fase de apoio manda: com os eventos invertidos o pé só trava onde a altura também permite (penetração máx ' + (inv.clearMax * 1000).toFixed(1) + ' mm, drift p95 ' + (inv.p95 * 1000).toFixed(1) + ' mm)');
+  // escada de 3 degraus de 15 cm andando (raiz instantânea): drift e penetração continuam dentro da meta
+  const stairs = (x, z) => z < 3 ? 0 : z < 4.2 ? 0.15 : z < 5.4 ? 0.30 : 0.45, sr = simulateP3({ dt: 1 / 60, secs: 6, v: 1.4, vc: 1.4, ground: stairs, stance: stanceTruth });
+  assert(sr.p95 <= 0.02 && sr.clearMax <= 0.02, 'escada: p95 ' + sr.p95 + ' pen ' + sr.clearMax); ok('escada (3 degraus de 15 cm) andando: drift p95 ' + (sr.p95 * 1000).toFixed(2) + ' mm, penetração máx ' + (sr.clearMax * 1000).toFixed(2) + ' mm');
+}
+{ // G4) subida de degrau: a raiz do motor sobe de uma vez (30 cm) andando; a altura visual dos quadris sobe como rampa (<= visRise) em vez do tranco
+  const run = vr => {
+    const H = 0.3, ZS = 3, ground = (x, z) => z < ZS ? 0 : H, rig = NeonIK.createFootRig(vr === null ? {} : { visRise: vr }), dt = 1 / 60; let prev = null, maxUp = 0, top = 0;
+    for (let k = 0; k < Math.round(6 / dt); k++) {
+      const t = k * dt, gz = 1.4 * t, gy = ground(0, gz), feet = [0, 1].map(i => { const p = gait(t, 1.4, 1.4, i); return [p[0], p[1] + gy, p[2]]; }), hips = [[HIP_X, HIP_H + gy, gz], [-HIP_X, HIP_H + gy, gz]];
+      const out = NeonIK.stepFootRig(rig, dt, { enabled: true, gy, ankleH: ANKLE, ground, feet, hips, legMax: LEG1 + LEG2 }), abs = gy + out.pelvis;
+      if (prev !== null) maxUp = Math.max(maxUp, abs - prev); prev = abs; if (t > 4.5) top = abs;
+    }
+    return { maxUp, top };
+  };
+  const smooth = run(null), raw = run(Infinity), lim = NeonIK.FOOT_DEFAULTS.visRise / 60;
+  assert(smooth.maxUp <= lim + 1e-6, 'subida visual ' + smooth.maxUp + ' > ' + lim); assert(raw.maxUp > smooth.maxUp * 1.5, 'referência sem limite deveria ter tranco maior (' + raw.maxUp + ')'); assert(Math.abs(smooth.top - 0.3) < 0.02, 'a altura final volta à raiz (' + smooth.top + ')');
+  ok('subida de degrau de 30 cm andando (raiz instantânea): quadris sobem no máx ' + (smooth.maxUp * 100).toFixed(2) + ' cm/quadro a 60 fps (' + (smooth.maxUp * 60).toFixed(2) + ' m/s, limite ' + NeonIK.FOOT_DEFAULTS.visRise + ') contra ' + (raw.maxUp * 100).toFixed(2) + ' cm sem a suavização; altura final ' + (smooth.top * 100).toFixed(1) + ' cm = a da raiz');
+}
+{ // G5) clamp [|L1-L2|+eps, L1+L2-eps], sem alongamento > 1%, joelho nunca invertido ao varrer o alvo por toda a extensão (inclusive passando pelo colinear) com o plano anterior
+  const root = [0, 0.94, 0], knee0 = [0, 0.5, 0.2], tip0 = [0, 0.1, 0], eps = 0.001; let worstStretch = 0, flips = 0, maxJump = 0, prev = null, prevPole = null, minReach = 9, maxReach = 0, n = 0;
+  const lenA = V.dist(root, knee0), lenB = V.dist(knee0, tip0);
+  for (const dir of [[0, -1, 0], [0.05, -1, 0.02], [0.3, -0.95, 0.1], [-0.2, -1, -0.2]]) {
+    prev = null; prevPole = null;
+    for (let d = 0.04; d <= 1.2; d += 0.002) {
+      const tgt = V.add(root, V.mul(V.norm(dir), d)), r = NeonIK.twoBone(root, knee0, tip0, tgt, [0, 0, 0.001], { L1: lenA, L2: lenB, prevPole });   // polo quase nulo: só o plano anterior segura o joelho
+      prevPole = r.pole; n++; const a = V.dist(root, r.mid), b = V.dist(r.mid, r.tip); worstStretch = Math.max(worstStretch, Math.abs(a - lenA) / lenA, Math.abs(b - lenB) / lenB); minReach = Math.min(minReach, r.reach); maxReach = Math.max(maxReach, r.reach);
+      const ax = V.norm(V.sub(r.tip, root)), kv = V.sub(r.mid, V.add(root, V.mul(ax, V.dot(V.sub(r.mid, root), ax)))); if (V.len(kv) > 0.02 && kv[2] < -1e-6) flips++;
+      if (prev) maxJump = Math.max(maxJump, V.dist(prev, r.mid)); prev = r.mid;
+    }
+  }
+  assert(worstStretch < 0.01 && flips === 0, 'alongamento ' + worstStretch + ' flips ' + flips); assert(maxReach <= lenA + lenB - eps + 1e-9 && minReach >= Math.abs(lenA - lenB) + 0.02 - 1e-9, 'clamp de alcance ' + minReach + ' ' + maxReach); assert(maxJump < 0.03, 'salto do joelho ' + maxJump);
+  ok('two-bone: alcance preso em [|L1-L2|+eps, L1+L2-eps] (' + (minReach * 100).toFixed(1) + ' a ' + (maxReach * 100).toFixed(2) + ' cm de ' + ((lenA + lenB) * 100).toFixed(2) + '), alongamento máx ' + (worstStretch * 100).toExponential(1) + '% (meta <= 1%), 0 joelhos invertidos em ' + n + ' alvos contínuos, salto máx do joelho ' + (maxJump * 1000).toFixed(1) + ' mm');
+}
+{ // G6) glue THREE: fase do clipe (a.ap com eventos) chega ao rig; erros de pé (footErrors) finitos e dentro da meta parado
+  globalThis.plantActor = (a, g) => { a.group.position.y = g + a.footOffset; a.group.updateMatrixWorld(true); return 0; }; globalThis.carGroundHeight = () => 0;
+  const a = makeGtaLikeActor(), dt = 1 / 60; a.resetPose(); a.group.position.set(0, 0, 0);
+  a.measureFeet = true; a.ap = { cur: { name: 'teste', duration: 1, events: [{ t: 0, name: 'footL' }, { t: 0.5, name: 'footL_lift' }, { t: 0.5, name: 'footR' }, { t: 1, name: 'footR_lift' }] }, time: 0.2, fade: 1, loop: true, speed: 1 };
+  const errs = []; let srcClip = 0;
+  for (let k = 0; k < 90; k++) { a.resetPose(); a.group.position.set(0, 0, 0); a.group.updateMatrixWorld(true); NeonCharIK.player(a, { dt, groundY: 0, feet: true, lookOn: false, busy: {} }); for (const e of a._fik.errors) { errs.push(Object.assign({}, e)); if (e.src === 'clip') srcClip++; } }
+  assert(srcClip > 100, 'fase do clipe não chegou ao rig (' + srcClip + ')'); assert(errs.every(e => isFinite(e.err) && isFinite(e.drift) && isFinite(e.clearance) && e.foot), 'footErrors finitos');
+  const dr = errs.filter(e => e.stance).map(e => e.drift), cl = errs.filter(e => e.stance).map(e => Math.max(0, -e.clearance)), sv = Math.max(...errs.map(e => e.solver));
+  assert(dr.length > 20 && p95(dr) <= 0.02 && p95(cl) <= 0.02 && sv < 2e-3, 'erros de pé parado: drift p95 ' + p95(dr) + ' pen p95 ' + p95(cl) + ' solver ' + sv);
+  ok('glue THREE com clipe com eventos: fase de apoio por evento (' + srcClip + ' amostras), footErrors por pé finitos; parado: drift p95 ' + (p95(dr) * 1000).toFixed(2) + ' mm, penetração p95 ' + (p95(cl) * 1000).toFixed(2) + ' mm, solver máx ' + (sv * 1000).toFixed(3) + ' mm'); delete globalThis.carGroundHeight;
+}
+
+{ // H) P9: API de alvo externo por pe (NeonFootIK.setTarget/clear): peso, prioridade, fade, alcance, com foot IK ligado e desligado, comprimento dos ossos intacto
+  globalThis.plantActor = (a, g) => { a.group.position.y = g + a.footOffset; a.group.updateMatrixWorld(true); return 0; }; globalThis.carGroundHeight = () => 0;
+  const dt = 1 / 60, boneLens = a => ['lcalf', 'lfoot', 'rcalf', 'rfoot'].map(n => wp(a.bones[a.index[n]]).distanceTo(wp(a.bones[a.index[n]].parent)));
+  const mk = () => { const a = makeGtaLikeActor(); a.resetPose(); a.group.position.set(0, 0, 0); a.group.updateMatrixWorld(true); return a; };
+  const run = (a, n, feet) => { for (let k = 0; k < n; k++) { a.resetPose(); a.group.position.set(0, 0, 0); a.group.updateMatrixWorld(true); NeonCharIK.player(a, { dt, groundY: 0, feet, lookOn: false, busy: {} }); } };
+  const foot = (a, n) => wp(a.bones[a.index[n]]);
+  for (const feetOn of [true, false]) {
+    const a = mk(), l0 = boneLens(a); run(a, 10, feetOn); const f0 = foot(a, 'lfoot').clone(), tgt = [f0.x + 0.05, f0.y + 0.18, f0.z + 0.2];
+    assert(NeonFootIK.setTarget(a, 'lfoot', { pos: tgt, weight: 1, fade: 0.12, prio: 6 }) && NeonFootIK.hasTarget(a), 'setTarget aceita');
+    run(a, 5, feetOn); const wMid = a._fext[0].w; assert(wMid > 0.1 && wMid < 0.9, 'fade-in gradual (w=' + wMid + ')');
+    run(a, 30, feetOn); const e1 = foot(a, 'lfoot').distanceTo(new T.Vector3(...tgt)); assert(a._fext[0].w > 0.99 && e1 < 2e-3, 'pe chega ao alvo (' + e1 + ')');
+    const l1 = boneLens(a); assert(l1.every((v, i) => Math.abs(v - l0[i]) < 1e-6), 'comprimento dos ossos preservado ' + l1.join(','));
+    const rf = foot(a, 'rfoot'); assert(rf.y < 0.2, 'pe direito (sem alvo) intacto');
+    assert(NeonFootIK.setTarget(a, 'lfoot', { pos: [0, 0, 0], prio: 2 }) === false, 'prioridade menor nao sobrescreve');
+    NeonFootIK.clear(a, 'lfoot', 0.1); run(a, 30, feetOn); const back = foot(a, 'lfoot').distanceTo(f0); assert(a._fext[0].w === 0 && back < 5e-3 && !NeonFootIK.hasTarget(a), 'clear devolve o pe a pose (' + back + ')');
+    ok('alvo externo de pe (foot IK ' + (feetOn ? 'ligado' : 'desligado') + '): fade-in gradual, erro no alvo ' + (e1 * 1000).toFixed(2) + ' mm, ossos intactos, prio, clear volta a pose em ' + (back * 1000).toFixed(2) + ' mm');
+  }
+  { const a = mk(); run(a, 5, false); NeonFootIK.setTarget(a, 'R', { pos: [0, 5, 0], weight: 1, fade: 0.01 }); run(a, 20, false); assert(a._fext[1].w < 0.01, 'alvo fora de alcance tem peso 0 (w=' + a._fext[1].w + ')'); const l = boneLens(a); assert(l.every(v => isFinite(v)), 'finito');
+    ok('alvo externo inalcancavel solta (peso efetivo ' + a._fext[1].w.toExponential(1) + '): perna nunca estica'); }
+  { const a = mk(); run(a, 5, true); const f0 = foot(a, 'lfoot').clone(); NeonFootIK.setTarget(a, 'L', { pos: [f0.x, f0.y + 0.2, f0.z], weight: 0.5, fade: 0.01 }); run(a, 20, true); const dy = foot(a, 'lfoot').y - f0.y; assert(Math.abs(dy - 0.1) < 0.02, 'peso 0,5 = meio caminho (' + dy + ')'); ok('peso 0,5 leva o pe a meio caminho do alvo (' + (dy * 100).toFixed(1) + ' de 20 cm)'); }
+  delete globalThis.carGroundHeight;
 }
 
 console.log('\nTodos os testes de IK passaram.');

@@ -216,4 +216,31 @@ const moving = (obj, vel, yawRate) => { const st = { x: obj.pos[0], z: obj.pos[2
   assert(typeof V.game === 'undefined', 'em Node a cola do jogo não é montada (não quebra o editor/testes)');
   ok('cola com o jogo: ordem dos scripts, pontos de ligação, sem efeitos fora do jogo');
 }
+/* ---------- J) P4: slot de passageiro jogável, perfil válido, token e cancelamento em cada fase ---------- */
+{
+  const dt = 1 / 60, car = mkCar({}), P = car.slot('passenger'), PX = car.slot('passenger_exit'), D = car.slot('driver');
+  assert(P && PX && !P.lock && !PX.lock && P.vehicle.clips.enter === 'CAR_getin_RHS' && PX.vehicle.clips.exit === 'CAR_getout_RHS', 'passageiro: slots de entrada/saída pelo lado direito, clipes RHS, sem trava global');
+  for (const sl of car.slots) assert(sl.version === 1 && I.CFG.POLICIES.indexOf(sl.collisionPolicy) >= 0 && sl.interruptRules, 'perfil normalizado em ' + sl.id);
+  const prof = I.validateProfile({ id: 'car', version: 1, frames: car.frames, state: car.state, slots: car.slots }); assert(prof.ok, 'perfil do carro válido: ' + JSON.stringify(prof.errors));
+  // motorista e passageiro usam o MESMO carro ao mesmo tempo (reservas independentes); dois no mesmo slot, não
+  const aD = actorAt(10 + D.approach.pos[0], 5 + D.approach.pos[1], D.approach.yaw), aP = actorAt(10 + P.approach.pos[0], 5 + P.approach.pos[1], P.approach.yaw), aQ = actorAt(10 + P.approach.pos[0], 5 + P.approach.pos[1] + 0.2, P.approach.yaw);
+  const rD = V.startSlot(aD, car, 'driver', env(), {}), rP = V.startSlot(aP, car, 'passenger', env(), {}), rQ = V.startSlot(aQ, car, 'passenger', env(), {});
+  assert(rD.ok && rP.ok && !rQ.ok && rQ.reason === 'busy', 'motorista + passageiro juntos; segundo passageiro no mesmo slot: busy');
+  assert(I.reservations().length === 2 && rD.session.token !== rP.session.token, 'duas reservas, dois tokens');
+  let maxStep = 0, last = [aP.x, aP.z], phases = []; const sp = rP.session; for (let t = 0; t < 6 && !sp.done; t += dt) { sp.update(dt); maxStep = Math.max(maxStep, Math.hypot(aP.x - last[0], aP.z - last[1])); last = [aP.x, aP.z]; if (phases[phases.length - 1] !== sp.phase) phases.push(sp.phase); }
+  assert(sp.done && sp.result === 'completed' && sp.outcome === 'inside' && /align,contact,action/.test(phases.join()) || sp.phase === 'done', 'passageiro entra: ' + phases + ' ' + sp.outcome); assert(maxStep < 0.1, 'sem teleporte do passageiro (passo máx. ' + (maxStep * 100).toFixed(1) + ' cm)');
+  const S = car.toWorld('root', P.vehicle.seat); assert(sp.pelvis && Math.hypot(sp.pelvis[0] - S[0], sp.pelvis[1] - S[1], sp.pelvis[2] - S[2]) < 1e-6, 'pelve do passageiro no banco direito');
+  I.cleanup(rD.session);
+  // saída do passageiro e cancelamento em cada fase de cada slot de veículo: 0 reservas / travas / contatos; outcome coerente
+  let combos = 0;
+  for (const sid of ['driver', 'driver_exit', 'passenger', 'passenger_exit']) for (const ph of ['approach', 'align', 'contact', 'action', 'release']) for (const reason of ['push', 'use', 'vmove', 'vhit']) {
+    const c2 = mkCar({}), sl = c2.slot(sid), a = actorAt(10 + sl.approach.pos[0] + 0.1, 5 + sl.approach.pos[1] + 0.1, sl.approach.yaw), r = V.startSlot(a, c2, sid, env(), {}); assert(r.ok, sid + ' inicia'); const s = r.session; let g = 0;
+    while (s.phase !== ph && !s.done && g++ < 900) s.update(dt); if (s.phase !== ph) { I.cleanup(s); continue; } combos++;
+    s.cancel(reason); for (let k = 0; k < 300 && !s.done; k++) s.update(dt);
+    const L = sid + ' @' + ph + ' por ' + reason; assert(s.done && !I.reservations().length && !c2.lock && !Object.keys(c2.occupant).length && s.contacts.every(c => !c.active && c.w === 0), L + ': nada órfão');
+    assert(s.outcome === 'inside' || s.outcome === 'outside', L + ': outcome definido (' + s.outcome + ')'); assert(I.cleanup(s.token) === false, L + ': cleanup idempotente'); assert(Number.isFinite(a.x + a.z + a.h), L + ': ator finito');
+  }
+  assert(combos >= 30, 'matriz de veículo: ' + combos);
+  ok('P4 veículos: passageiro jogável (RHS, reservas independentes, sem teleporte), perfil válido, ' + combos + ' cancelamentos slot x fase x causa sem reserva/contato órfão');
+}
 console.log('TUDO OK');

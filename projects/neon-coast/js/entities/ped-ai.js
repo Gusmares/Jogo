@@ -122,12 +122,12 @@ function pedReactBehave(n, dt) {
     const tx = player.car ? player.car.x : player.x, tz = player.car ? player.car.z : player.z, d = Math.hypot(tx - n.x, tz - n.z), to = Math.atan2(tx - n.x, tz - n.z);
     n.lookX = tx; n.lookZ = tz; face(to, 6); n.punchCd -= dt;
     if (player.dead) { n.rT = 0; return true; }
-    if (n.punching > 0) { n.punching -= dt; moveNpc(n, 0, 0, 0, dt); if (!n.punchHit && n.punching < 0.32) { n.punchHit = true; if (!player.car && d < 1.6) { hurt(R2(4, 8), 'Briga com pedestre'); if (player.dead || typeof Balance === 'undefined' || !Balance.playerHit([(player.x - n.x) / (d || 1) * 1.3, (player.z - n.z) / (d || 1) * 1.3], { body: 'chest', frac: 0.5 })) player.stun = Math.max(player.stun || 0, 0.25);  if (typeof shake !== 'undefined') shake = Math.max(shake, 0.25); } } return true; }
+    if (n.punching > 0) { n.punching -= dt; moveNpc(n, 0, 0, 0, dt); if (!n.punchHit && n.punching < 0.32) { n.punchHit = true; if (!n._ccUsed && !player.car && d < 1.6) { hurt(R2(4, 8), 'Briga com pedestre'); if (player.dead || typeof Balance === 'undefined' || !Balance.playerHit([(player.x - n.x) / (d || 1) * 1.3, (player.z - n.z) / (d || 1) * 1.3], { body: 'chest', frac: 0.5 })) player.stun = Math.max(player.stun || 0, 0.25);  if (typeof shake !== 'undefined') shake = Math.max(shake, 0.25); } } return true; }
     if (d > 1.5 && (!player.car || d > 3.2)) { const sp = d > 6 ? Math.max(n.speed * 1.9, (clipSpeed(n.runClip) || 4) * 0.9) : n.speed * 1.1; moveNpc(n, Math.sin(n.h), Math.cos(n.h), sp, dt); npcMove(n, d > 6 ? n.runClip : n.gait[0], Math.hypot(n.vx, n.vz), 0.25); }
     else {
       moveNpc(n, 0, 0, 0, dt);
       const angry = n.pers && n.pers.brave >= 5 && !player.car && n.punchCd <= 0 && (n.provoked || Math.random() < dt * 0.6);
-      if (angry) { n.punchCd = R2(1.4, 2.6); n.punching = 0.6; n.punchHit = false; n.clipRestart = true; npcPlay(n, pickClip(['FightA_1', 'FightA_2', 'FightA_3']), false, 1.1, 0.1); aiEvent('fight', n.x, n.z, { player: false }); }
+      if (angry) { n.punchCd = R2(1.4, 2.6); n.punching = 0.6; n.punchHit = false; n.clipRestart = true; const fclip = pickClip(['FightA_1', 'FightA_2', 'FightA_3']); npcPlay(n, fclip, false, 1.1, 0.1); n._ccUsed = typeof CharCombat !== 'undefined' && CharCombat.game.npcStart(n, fclip); aiEvent('fight', n.x, n.z, { player: false }); }
       else if (!n.angryT || n.angryT <= 0) { n.angryT = R2(1.8, 3); n.clipRestart = true; npcPlay(n, pickClip(ANGRY_CLIPS), true, 1, 0.3); }
       n.angryT -= dt;
     }
