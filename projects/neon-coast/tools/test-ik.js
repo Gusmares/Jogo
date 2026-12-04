@@ -230,4 +230,63 @@ const wp = b => new T.Vector3().setFromMatrixPosition(b.matrixWorld);
   NeonHandIK.clear(a, 'rhand', 0.05); p = run({}, 90); assert(p.distanceTo(home) < 2e-3 && !a._hik.rhand); ok('glue THREE: mão alcança o alvo (<2 mm) com polo, sai quando a mão está ocupada (arma/assento), volta livre e solta limpa');
   const far = [3, 1, 3]; NeonHandIK.set(a, 'lhand', { pos: far }); run({}, 120); const sh = wp(a.bones[a.index.lupperarm]), hd = wp(a.bones[a.index.lhand]); assert(sh.distanceTo(hd) <= 0.552, 'braço não estica além dos ossos: ' + sh.distanceTo(hd)); ok('glue THREE: alvo fora de alcance não estica o braço');
 }
+
+/* ---------- F) regressão "cavalinho": em pé parado a pose do clipe fica intacta (pernas retas, joelho p/ frente, sola no chão), IK idempotente ---------- */
+/* esqueleto como o do jogo: info[i].local (matriz local do manifesto) e inverse de bind num espaço de esqueleto GIRADO (o Y dele é o eixo lateral: +x no pé esquerdo, -x no direito) */
+function makeGtaLikeActor() {
+  const a = makeActor(), R = new T.Matrix4().makeRotationZ(Math.PI / 2);      // x -> y: o "Y" do bind vira o lado do corpo
+  a.group.updateMatrixWorld(true);
+  a.info = a.bones.map((b, i) => ({ name: b.name, parent: b.parent && a.index[b.parent.name] !== undefined ? a.index[b.parent.name] : -1, local: b.matrix.toArray(), inverse: new T.Matrix4().copy(R).multiply(b.matrixWorld).invert().toArray() }));
+  return a;
+}
+const angleAt = (a, t, c, f) => { const k = wp(a.bones[a.index[c]]), u = wp(a.bones[a.index[t]]).sub(k).normalize(), v = wp(a.bones[a.index[f]]).sub(k).normalize(); return Math.acos(Math.max(-1, Math.min(1, u.dot(v)))) * 180 / Math.PI; };
+{
+  const a = makeGtaLikeActor();
+  assert(Math.abs(NeonFootIK.ankleHeight(a) - ANKLE) < 2e-3, 'ankleH com bind girado deve ser a altura real do tornozelo (' + NeonFootIK.ankleHeight(a) + ' vs ' + ANKLE + ')');
+  ok('ankleHeight com inverso de bind em espaço girado (como o GTA) = altura real do pé (' + (NeonFootIK.ankleHeight(a) * 100).toFixed(1) + ' cm; antes: média de +x/-x = 0 -> teto 25 cm, pé 15 cm no ar)');
+}
+{
+  globalThis.plantActor = (a, g) => { a.group.position.y = g + a.footOffset; a.group.updateMatrixWorld(true); return 0; };
+  globalThis.carGroundHeight = () => 0;
+  const a = makeGtaLikeActor(), dt = 1 / 60; a.resetPose(); a.group.position.set(0, 0, 0); a.group.updateMatrixWorld(true);
+  const snap = () => { a.group.updateMatrixWorld(true); const o = {}; for (const n of ['lthigh', 'lcalf', 'lfoot', 'rthigh', 'rcalf', 'rfoot', 'pelvis']) o[n] = wp(a.bones[a.index[n]]).toArray(); o.kl = angleAt(a, 'lthigh', 'lcalf', 'lfoot'); o.kr = angleAt(a, 'rthigh', 'rcalf', 'rfoot'); return o; };
+  const rest = snap(); let s10 = null, s200 = null;
+  for (let k = 1; k <= 200; k++) { NeonCharIK.player(a, { dt, groundY: 0, feet: true, lookOn: false, busy: {} }); if (k === 10) s10 = snap(); if (k === 200) s200 = snap(); }   // sem resetPose: o IK roda sobre a própria saída, quadro a quadro
+  let drift = 0; for (const n of Object.keys(rest)) if (Array.isArray(rest[n])) { drift = Math.max(drift, V.dist(s10[n], s200[n])); }
+  assert(drift < 1e-3, 'IK acumulou entre o quadro 10 e o 200: ' + drift);
+  let dRest = 0; for (const n of ['lthigh', 'lcalf', 'lfoot', 'rthigh', 'rcalf', 'rfoot', 'pelvis']) dRest = Math.max(dRest, V.dist(rest[n], s200[n]));
+  assert(dRest < 5e-3, 'em pé parado a pose do clipe deve ficar intacta (desvio ' + dRest + ' m)');
+  assert(Math.abs(s200.kl - rest.kl) < 1 && Math.abs(s200.kr - rest.kr) < 1, 'ângulo do joelho igual ao do clipe: ' + s200.kl + ' ' + s200.kr + ' vs ' + rest.kl);
+  assert(Math.abs(wp(a.bones[a.index.lfoot]).y - ANKLE) < 0.01 && Math.abs(wp(a.bones[a.index.rfoot]).y - ANKLE) < 0.01, 'sola no chão (erro <= 1 cm)');
+  const fwd = new T.Vector3(0, 0, 1);
+  for (const [t, c, f, sign] of [['lthigh', 'lcalf', 'lfoot', 1], ['rthigh', 'rcalf', 'rfoot', -1]]) {
+    const th = wp(a.bones[a.index[t]]), kn = wp(a.bones[a.index[c]]), fo = wp(a.bones[a.index[f]]), kv = kn.clone().sub(th.clone().add(fo).multiplyScalar(0.5));
+    assert(kv.dot(fwd) > 0.02, 'joelho aponta para frente ' + kv.dot(fwd)); assert(kv.x * sign < 0.01, 'joelho não abre para o lado (cavalinho) ' + kv.x * sign);
+  }
+  assert(Math.abs(a._fik.pelvis) < 1e-3, 'pelve não desce em plano: ' + a._fik.pelvis);
+  ok('em pé parado (esqueleto tipo GTA): pose do clipe intacta (desvio < 5 mm), joelho ' + s200.kl.toFixed(1) + ' graus = clipe ' + rest.kl.toFixed(1) + ', joelho p/ frente sem abrir, sola a ' + (Math.abs(wp(a.bones[a.index.lfoot]).y - ANKLE) * 1000).toFixed(1) + ' mm do chão, IK idempotente (deriva ' + (drift * 1000).toFixed(3) + ' mm em 190 quadros)');
+  delete globalThis.carGroundHeight;
+}
+{ // meio-fio / degrau entre os pés: a pelve respeita o alcance das pernas (pé baixo alcança, perna alta dobra no máximo bendMax), nada de perna esticada pendurada nem agachar demais
+  const run = (gyBody, ground, secs, P0, P1) => {
+    const rig = NeonIK.createFootRig(); let out; const hips = [[HIP_X, gyBody + HIP_H, 0], [-HIP_X, gyBody + HIP_H, 0]];
+    for (let k = 0; k < secs * 60; k++) out = NeonIK.stepFootRig(rig, 1 / 60, { enabled: true, gy: gyBody, ankleH: ANKLE, ground, feet: [P0, P1], hips, legMax: LEG1 + LEG2 });
+    return { out, hips };
+  };
+  const reach = (r, i) => V.dist([r.hips[i][0], r.hips[i][1] + r.out.pelvis, r.hips[i][2]], r.out.feet[i].target);
+  const curb = (x, z) => z < 0 ? 0 : 0.24;
+  // corpo no lado alto (y 0,24), pé esquerdo no alto, direito no baixo
+  let r = run(0.24, curb, 1.5, [HIP_X, 0.24 + ANKLE, 0.05], [-HIP_X, 0.24 + ANKLE, -0.05]);
+  assert(reach(r, 0) <= 0.99 * (LEG1 + LEG2) && reach(r, 1) <= 0.99 * (LEG1 + LEG2) + 1e-6, 'alcance dos dois pés no meio-fio: ' + reach(r, 0) + ' ' + reach(r, 1));
+  assert(Math.abs(r.out.feet[1].target[1] - ANKLE) < 1e-3 && Math.abs(r.out.feet[0].target[1] - (0.24 + ANKLE)) < 1e-3, 'cada pé no seu nível'); assert(r.out.pelvis >= -0.24 - 1e-3 && r.out.pelvis <= -0.1, 'pelve ' + r.out.pelvis);
+  const p1 = r.out.pelvis;
+  // corpo no lado baixo, pé direito subiu no meio-fio: antes a pelve subia 24 cm e o outro pé ficava pendurado fora de alcance
+  r = run(0, curb, 1.5, [HIP_X, ANKLE, -0.05], [-HIP_X, 0.24 + ANKLE, 0.05]);
+  const p2 = r.out.pelvis; assert(p2 <= 0.1 + 1e-3, 'pelve sobe só até a perna baixa esticar: ' + p2); assert(reach(r, 0) <= 0.99 * (LEG1 + LEG2) + 1e-6, 'pé baixo ainda alcança o chão (' + reach(r, 0) + ')');
+  // desnível exagerado (50 cm): não agacha além de bendMax
+  r = run(0.5, (x, z) => z < 0 ? 0 : 0.5, 1.5, [HIP_X, 0.5 + ANKLE, 0.05], [-HIP_X, 0.5 + ANKLE, -0.05]); assert(r.out.pelvis >= -NeonIK.FOOT_DEFAULTS.bendMax - 1e-3, 'agachada limitada: ' + r.out.pelvis);
+  assert(NeonIK.edgeStepAt(curb, 0, 0.02, 0.12) === true && NeonIK.edgeStepAt((x, z) => 0.268 * z, 0, 0, 0.12) === false && NeonIK.edgeStepAt(() => 0, 0, 0, 0.12) === false, 'borda detectada só no degrau (rampa de 15 graus não)');
+  ok('meio-fio de 24 cm entre os pés: pelve ' + (p1 * 100).toFixed(1) + ' cm, ambos os pés no seu nível dentro do alcance; pelve sobe só ' + (p2 * 100).toFixed(1) + ' cm (limite 10) para o pé baixo alcançar; agachada limitada a ' + NeonIK.FOOT_DEFAULTS.bendMax * 100 + ' cm; sola plana na borda');
+}
+
 console.log('\nTodos os testes de IK passaram.');

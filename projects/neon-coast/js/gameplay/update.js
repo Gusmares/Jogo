@@ -4,6 +4,9 @@
 /* chão do jogador: terreno + calçadas (lajes das quadras), ponte etc. — o mesmo chão dos pedestres e dos carros */
 const footGround=(x,z)=>carGroundHeight(x,z);
 const STEP_UP=0.45;                                                   // sobe meio-fio/degrau sem pular
+/* fração da penetração jogador x pedestre que o JOGADOR resolve (o pedestre resolve o resto em moveNpc): parado (esperando/conversando/em tropeço) = parede (1, sem atravessar nem empurrar devagar);
+   andando = divide 50/50 (ele sai do caminho). Correndo contra ele (>= Balance.shoveMin) o empurrão/tropeço dispara aqui, no contato (o pedestre parado não chama moveNpc). Antes era sempre 0,5 e correndo contra um parado o corpo entrava 30 cm no outro. */
+function charPushW(o){const v=Math.hypot(o.vx||0,o.vz||0);return 1-0.5*Math.min(1,Math.max(0,(v-0.2)/0.6));}
 function updateFoot(dt){
   const gy0=footGround(player.x,player.z),wasGround=player.y<=gy0+0.04;
   if(player.dead){player.vx=player.vz=0;player.mesh.rotation.x=-1.45;player.mesh.position.set(player.x,player.y+0.25,player.z);if(typeof updatePlayerActor==='function')updatePlayerActor(dt,0,true,gy0);return;}
@@ -35,7 +38,7 @@ function updateFoot(dt){
   if(Hq(nx,nz)<-1.6){nx=ox;nz=oz;}
   const p={x:nx,z:nz};pushOut(p,0.5,nearby(p.x,p.z));
   for(const c of cars)for(const[cx,cz]of carCircles(c)){const ddx=p.x-cx,ddz=p.z-cz,d=Math.hypot(ddx,ddz),rr_=0.5+c.cr;if(d<rr_&&d>1e-4){p.x+=ddx/d*(rr_-d);p.z+=ddz/d*(rr_-d);}}
-  if(typeof forNear==='function')forNear(p.x,p.z,1.2,o=>{if(o.ph==='hit'||o.ph==='dead'||o.ph==='down')return;const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),min=0.5+(o.r||0.34);if(d<min&&d>1e-4){const w=(o.fixed||o.anchored)?1:0.5;p.x+=dx/d*(min-d)*w;p.z+=dz/d*(min-d)*w;}});
+  if(typeof forNear==='function')forNear(p.x,p.z,1.2,o=>{if(o.ph==='hit'||o.ph==='dead'||o.ph==='down')return;const dx=p.x-o.x,dz=p.z-o.z,d=Math.hypot(dx,dz),min=0.5+(o.r||0.34);if(d<min&&d>1e-4){if(!(o.fixed||o.anchored)&&typeof Balance!=='undefined'&&Balance.npcShove(o,p.x,p.z,player.vx,player.vz))return;const w=(o.fixed||o.anchored)?1:charPushW(o);p.x+=dx/d*(min-d)*w;p.z+=dz/d*(min-d)*w;}});
   if(!aimingNow&&dt>0)Locomotion.collided(player,Math.hypot(p.x-ox,p.z-oz)/dt);   // bateu na parede: perde a velocidade
   player.x=p.x;player.z=p.z;
   const moved=Math.hypot(player.x-ox,player.z-oz);                      // deslocamento real: a fase da passada anda por ele (stride matching)

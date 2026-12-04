@@ -174,3 +174,14 @@ const FWD = [0, 1], BACK = [0, -1], LEFT = [1, 0], RIGHT = [-1, 0];
   ok('custo: ' + ms.toFixed(2) + ' ms por personagem em reação ativa (6 personagens ~ ' + (ms * 6).toFixed(1) + ' ms); controlador sozinho ' + (ms2 * 1000).toFixed(0) + ' us/quadro');
 }
 console.log('todos os testes do equilíbrio passaram');
+
+/* ---------- G) contato jogador x pedestre: andar não derruba ---------- */
+{
+  const g = Balance.game, walk = 4.8, sprint = 9; globalThis.NEON_GAME_CONFIG = { player: { walkSpeed: walk, sprintSpeed: sprint } };
+  assert(g.shoveMin() > walk + 0.5 && g.shoveMin() < sprint - 1, 'limiar do empurrão entre andar e correr: ' + g.shoveMin());
+  const n = { x: 0, z: 1, y: 0 };
+  assert.strictEqual(g.npcShove(n, 0, 0, 0, walk), false, 'esbarrar andando (4,8 m/s) não faz o pedestre tropeçar');
+  assert.strictEqual(g.npcShove(n, 0, 0, 0, 4.3), false, 'nem em 4,3 m/s (antigo limiar 4,2 pegava o andar)');
+  delete globalThis.NEON_GAME_CONFIG; ok('contato: esbarrar andando não dispara tropeço (limiar ' + (Math.max(5.6, walk * 1.2)).toFixed(1) + ' m/s, correndo = ' + sprint + ')');
+}
+console.log('contato jogador x pedestre ok');

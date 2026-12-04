@@ -21,6 +21,7 @@
     "test:bike": "node projects/neon-coast/tools/test-bike.js",
     "test:locomotion": "node projects/neon-coast/tools/test-locomotion.js",
     "test:ik": "node projects/neon-coast/tools/test-ik.js",
+    "test:char-pose": "electron projects/neon-coast/tools/run-game-script.js projects/neon-coast/tools/test-char-pose-game.js",
     "test:phys-rig": "node projects/neon-coast/tools/test-phys-rig.js",
     "test:balance": "node projects/neon-coast/tools/test-balance.js",
     "test:interactions": "node projects/neon-coast/tools/test-interactions.js",

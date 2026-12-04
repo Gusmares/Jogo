@@ -566,8 +566,10 @@
     if (sp > 4.0 || rel < 0.9) return false; const d = sp > 1e-3 ? [cvx / sp, cvz / sp] : [-nx, -nz], k = 0.58 * sp, kn = 0.15 * rel;
     return npcHit(n, [d[0] * k + nx * kn, d[1] * k + nz * kn], { car: c, body: 'pelvis', frac: 0, pt: null });
   }
+  /* velocidade mínima do jogador para empurrar/derrubar: acima do andar (walkSpeed 4,8 m/s) — antes era 4,2 e qualquer esbarrão andando fazia o pedestre tropeçar */
+  function shoveMin() { const c = root.NEON_GAME_CONFIG && root.NEON_GAME_CONFIG.player, w = c && c.walkSpeed || 4.8; return Math.max(5.6, w * 1.2); }
   function npcShove(n, px, pz, vx, vz) {                              // jogador correndo contra ele
-    if (n.shoveCd > 0 || n.bal || n.rag) return false; const sp = hyp(vx, vz); if (sp < 4.2) return false;
+    if (n.shoveCd > 0 || n.bal || n.rag) return false; const sp = hyp(vx, vz); if (sp < shoveMin()) return false;       // só corrida: andar normal encosta e separa, sem tropeço
     const dx = n.x - px, dz = n.z - pz, d = hyp(dx, dz) || 1; if ((vx * dx + vz * dz) / (sp * d) < 0.55) return false;       // só se vem na direção dele
     n.shoveCd = 1.6; return npcHit(n, [vx * 0.2, vz * 0.2], { src: player, body: 'chest', frac: 0.5, pt: [n.x, (n.y || 0) + 1.3, n.z] });
   }
@@ -646,7 +648,7 @@
   }
   function playerRelease() { const tr = typeof player !== 'undefined' ? player.trans : null; if (tr && tr.kind === 'balance') playerEnd(tr); }
 
-  Balance.game = { npcHit, npcCar, npcShove, npcBlast, npcShot, npcReact, npcUpdate, npcDraw, npcPost, npcRelease, npcEnd, playerHit, playerBlast, playerLand, playerTerrain, playerUpdate, playerRelease, tick, surfacesAt, makeHandle, SPEED_MAX, BIG };
+  Balance.game = { npcHit, npcCar, npcShove, shoveMin, npcBlast, npcShot, npcReact, npcUpdate, npcDraw, npcPost, npcRelease, npcEnd, playerHit, playerBlast, playerLand, playerTerrain, playerUpdate, playerRelease, tick, surfacesAt, makeHandle, SPEED_MAX, BIG };
   for (const k of ['npcHit', 'npcCar', 'npcShove', 'npcBlast', 'npcShot', 'npcReact', 'npcUpdate', 'npcDraw', 'npcPost', 'npcRelease', 'playerHit', 'playerBlast', 'playerLand', 'playerTerrain', 'playerUpdate', 'playerRelease', 'tick']) Balance[k] = Balance.game[k];
 
   root.Balance = Balance;

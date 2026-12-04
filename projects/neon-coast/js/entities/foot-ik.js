@@ -49,6 +49,8 @@
     e = e || 0.2; const gx = (ground(x + e, z) - ground(x - e, z)) / (2 * e), gz = (ground(x, z + e) - ground(x, z - e)) / (2 * e);
     return norm([-gx, 1, -gz]);
   }
+  /* há um degrau (meio-fio) sob a sola? maior diferença de altura, numa janela de 15 cm em volta do ponto, acima de thr */
+  function edgeStepAt(ground, x, z, thr) { const g0 = ground(x, z), e = 0.15; return Math.max(Math.abs(ground(x + e, z) - g0), Math.abs(ground(x - e, z) - g0), Math.abs(ground(x, z + e) - g0), Math.abs(ground(x, z - e) - g0)) > thr; }
   /* inclina o vetor n (unitário) no máximo maxAng rad em relação a "cima" */
   function limitTilt(n, maxAng) {
     const ang = Math.acos(clamp(n[1], -1, 1)); if (ang <= maxAng || ang < 1e-6) return n;
@@ -71,6 +73,8 @@
     maxTilt: 0.45,                     // inclinação máxima do pé em relação ao plano (rad)
     pelvisTau: 0.07, rootTau: 0.07,    // suavização da pelve e do degrau de altura do corpo
     pelvisMin: -0.45, pelvisMax: 0.30, // limites do deslocamento vertical da pelve (m)
+    bendMax: 0.22, reachK: 0.985,      // desnível entre os pés: a perna mais alta pode se dobrar até bendMax (m) e a mais baixa estica até reachK*comprimento; além disso a pelve não vai (o pé pendura em vez de agachar demais)
+    edgeStep: 0.12,                    // degrau de chão (m, numa janela de 15 cm) acima do qual a sola fica plana em vez de inclinar (meio-fio/borda)
     hRefRise: 0.01, hRefMax: 0.05      // calibração: altura em que o clipe realmente planta o tornozelo
   };
   function newFoot() { return { lock: false, lw: 0, lx: 0, lg: 0, lz: 0, ln: [0, 1, 0], hPrev: null, hRef: 0, cool: 0 }; }
@@ -106,7 +110,7 @@
         if (hRel > c.exitH || drift > c.maxDrift || far) { f.lock = false; if (drift > c.maxDrift) f.cool = c.cooldown; else if (far) f.cool = 0.1; }
       } else if (f.cool <= 0 && hRel < c.enterH && hv <= c.maxHv) {                   // pisou: trava no ponto onde o pé animado está agora
         f.lock = true; const l = platToLocal(pf, [P[0], gAs[i], P[2]]); f.lx = l[0]; f.lg = l[1]; f.lz = l[2];
-        f.ln = pf ? [0, 1, 0] : limitTilt(normalAt(ground, P[0], P[2]), c.maxTilt);
+        f.ln = pf || edgeStepAt(ground, P[0], P[2], c.edgeStep) ? [0, 1, 0] : limitTilt(normalAt(ground, P[0], P[2]), c.maxTilt);
       }
       f.lw = f.lock ? Math.min(1, f.lw + dt / c.lockIn) : Math.max(0, f.lw - dt / c.lockOut);
       const lockW = smoothstep(f.lw), gA = gAs[i];
@@ -120,7 +124,17 @@
       o.n = f.lw > 0 ? f.ln : [0, 1, 0]; o.tiltW = lockW * rig.w; o.lockW = lockW; o.locked = f.lock; o.need = gU - gy;
       sumNeed += o.need; if (f.lw > 0.05) { minPlanted = Math.min(minPlanted, o.need); pw = Math.max(pw, lockW); }
     }
-    const mean = sumNeed / 2, tp = clamp(minPlanted < Infinity ? mean + (minPlanted - mean) * pw : mean, c.pelvisMin, c.pelvisMax);     // pelve acompanha o pé de apoio mais baixo (mistura contínua com o peso do travamento)
+    const mean = sumNeed / 2; let tp = minPlanted < Infinity ? mean + (minPlanted - mean) * pw : mean;
+    if (inp.hips && inp.legMax) {                                                  // alcance (desnível entre os pés): a pelve só sobe até a perna do pé mais baixo esticar e só desce até a do pé mais alto dobrar bendMax
+      const n0 = out.feet[0].need, n1 = out.feet[1].need, lo = Math.max(n0, n1) - c.bendMax; let hi = Infinity;
+      for (let i = 0; i < 2; i++) {
+        const H = inp.hips[i], P = inp.feet[i], dx = P[0] - H[0], dz = P[2] - H[2], R = c.reachK * inp.legMax, vert = Math.sqrt(Math.max(0, R * R - dx * dx - dz * dz));
+        hi = Math.min(hi, out.feet[i].need + vert - (H[1] - (gy + ankleH + rig.feet[i].hRef)));      // folga vertical da perna i = alcance - altura atual do quadril acima do tornozelo plantado
+      }
+      const cl = Math.min(Math.max(tp, lo), Math.max(hi, lo)), sw = smoothstep((Math.abs(n0 - n1) - 0.02) / 0.05);        // só com desnível entre os pés (meio-fio/escada); em plano vale o cálculo de antes (a marcha já usa a perna quase esticada)
+      tp += (cl - tp) * sw;
+    }
+    tp = clamp(tp, c.pelvisMin, c.pelvisMax);     // pelve acompanha o pé de apoio mais baixo (mistura contínua com o peso do travamento)
     rig.pelvis += (tp - rig.pelvis) * expAlpha(dt, c.pelvisTau);
     if (Math.abs(gy - rig.vis) > 1) rig.vis = gy; else rig.vis += (gy - rig.vis) * expAlpha(dt, c.rootTau);       // degrau de altura do corpo (STEP_UP) vira rampa suave
     const lag = clamp(rig.vis - gy, -0.4, 0.4);
@@ -128,7 +142,7 @@
     return out;
   }
 
-  const NeonIK = { clamp, expAlpha, smoothstep, softReach, twoBone, normalAt, limitTilt, platToWorld, platToLocal, FOOT_DEFAULTS, createFootRig, stepFootRig, vec: { sub, add, mul, dot, len, norm, dist, lerp3 } };
+  const NeonIK = { edgeStepAt, clamp, expAlpha, smoothstep, softReach, twoBone, normalAt, limitTilt, platToWorld, platToLocal, FOOT_DEFAULTS, createFootRig, stepFootRig, vec: { sub, add, mul, dot, len, norm, dist, lerp3 } };
 
   /* ---------------------------------------------------------------- cola com o ator THREE */
   let G = null;
@@ -149,13 +163,21 @@
     rotBoneWorld(g, b2, g.qa.setFromUnitVectors(g.va, g.vb)); b2.updateMatrixWorld(true);
     return r.err;
   }
-  /* altura (m, escala 1) do osso do pé acima do chão na pose de repouso: posição do osso na pose de bind (inverso da matriz inversa) menos o menor Y da malha */
+  /* altura (m, escala 1) do osso do pé acima do chão na pose de repouso (o menor Y da malha = chão).
+     Compõe as matrizes LOCAIS do manifesto pela hierarquia (info[i].local/parent): a matriz inversa de bind do GTA fica num espaço de esqueleto girado (o "Y" dela é o eixo lateral:
+     +0,17 no pé esquerdo e -0,17 no direito), então usá-la dava média 0 -> ankleH preso no teto 0,25 m, o alvo do pé subia ~15 cm do chão e a perna dobrava ("cavalinho").
+     Sem info[].local (esqueletos sintéticos de teste) usa o inverso da bind, que ali é a posição de mundo. */
   function ankleHeight(a) {
     if (a._fikH !== undefined) return a._fikH;
     let h = 0.1;
     try {
       const T = root.THREE, g = tmp(), man = a.type && a.type.man; let s = 0, n = 0;
-      for (const nm of ['lfoot', 'rfoot']) { const inf = a.info[a.index[nm]]; if (inf && inf.inverse) { g.m4.fromArray(inf.inverse).invert(); s += g.m4.elements[13]; n++; } }
+      const world = i => { const inf = a.info[i], m = new T.Matrix4().fromArray(inf.local); return inf.parent >= 0 ? world(inf.parent).multiply(m) : m; };
+      for (const nm of ['lfoot', 'rfoot']) {
+        const i = a.index[nm], inf = a.info[i]; if (!inf) continue;
+        if (inf.local) { s += world(i).elements[13]; n++; }
+        else if (inf.inverse) { g.m4.fromArray(inf.inverse).invert(); s += g.m4.elements[13]; n++; }
+      }
       if (n && man && typeof man.minY === 'number') h = s / n - man.minY;
     } catch (e) { /* mantém o padrão */ }
     return a._fikH = clamp(h, 0.03, 0.25);
