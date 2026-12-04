@@ -61,13 +61,20 @@ function vehicleSteeringSplit(body, steering) {
 /* ---------- mãos e pés (IK) sobre a animação de sentado ---------- */
 const VEH_LIMBS = { 'hand-left': 'lhand', 'hand-right': 'rhand', 'foot-left': 'lfoot', 'foot-right': 'rfoot' };
 const VEH_HAND_TURN = 1.2;                                            // as mãos acompanham o volante até ~70°; depois deslizam
+/* modelo com volante marcado mas sem âncoras de mão: as mãos vão às 9 e 3 horas do aro (o volante gira com o esterço) */
+function vehicleDerivedHands(man) {
+  const s = man && man.steering, ctr = s && s.pivot; if (!ctr || man.kind === 'bike') return null;
+  const axis = vehicleSteerAxis(s), u = new THREE.Vector3(1, 0, 0), v = new THREE.Vector3().crossVectors(axis, u), r = s.radius || 0.17, a = THREE.MathUtils.degToRad(-15), at = x => new THREE.Vector3().fromArray(ctr).addScaledVector(u, r * Math.cos(a) * x).addScaledVector(v, r * Math.sin(a)).toArray();
+  return { 'hand-left': at(1), 'hand-right': at(-1) };
+}
 function vehicleLimbTargets(c) {
-  const man = vehMan(c), anchors = man && man.anchors;
+  const man = vehMan(c), anchors = (man && man.anchors) || vehicleDerivedHands(man), ped = c._vi;
   if (!anchors) return null;
   const out = [];
   for (const [name, chain] of Object.entries(VEH_LIMBS)) {
     if (!anchors[name]) continue;
     const point = new THREE.Vector3().fromArray(anchors[name]);
+    if (ped && name === 'foot-right') point.add(new THREE.Vector3(0.07 * ped.brk, -0.035 * ped.thr - 0.04 * ped.brk, 0.02 * ped.thr));      // pé direito: acelerador afunda, freio vai para o lado do pedal
     if (man.steering && chain.endsWith('hand')) {
       const pivot = new THREE.Vector3().fromArray(man.steering.pivot);
       const angle = clamp(vehicleSteerAngle(man.steering, c.steer), -VEH_HAND_TURN, VEH_HAND_TURN);
@@ -106,8 +113,28 @@ function updateNpcPassenger(c, near, dt) {
   }
   if (c.passenger) {
     c.passenger.group.visible = near;
-    if (near) { c.passenger.setLod(2); animateActor(c.passenger, dt, 'sit', 0); }
+    if (near) { c.passenger.setLod(2); animatePassenger(c.passenger, c, dt); }
   }
+}
+/* passageiro sentado: pelve no banco marcado, tronco com a inércia do carro, pés nos pedais (espelho do motorista) e mãos nas coxas */
+function animatePassenger(a, c, dt) {
+  animateActor(a, dt, 'sit', 0);
+  const anchor = vehAnchor(c, 'seat-passenger'), parent = a.group.parent; if (!anchor || !parent) return;
+  a.group.position.set(0, 0, 0); parent.updateWorldMatrix(true, true);
+  const pelvis = new THREE.Vector3().setFromMatrixPosition(a.bones[a.index.pelvis].matrixWorld); parent.worldToLocal(pelvis);
+  a.group.position.set(anchor[0] - pelvis.x, anchor[1] - pelvis.y, anchor[2] - pelvis.z);
+  if (typeof VehicleInteractions !== 'undefined' && VehicleInteractions.game) VehicleInteractions.game.seatLean(a, c, dt, true);
+  applyPassengerIk(a, c, anchor);
+}
+function applyPassengerIk(a, c, seat) {
+  const anchors = vehMan(c)?.anchors, drv = vehicleSeat(c);
+  if (typeof animIkApply !== 'function' || !anchors || !anchors['foot-left'] || !anchors['foot-right']) return;
+  const tilt = c.mesh.userData.tilt, rest = (dx, dz) => [seat[0] + dx, seat[1] + 0.1, seat[2] + dz], targets = [
+    ['lfoot', [seat[0] + anchors['foot-left'][0] - drv[0], seat[1] + anchors['foot-left'][1] - drv[1], seat[2] + anchors['foot-left'][2] - drv[2]]],
+    ['rfoot', [seat[0] + anchors['foot-right'][0] - drv[0], seat[1] + anchors['foot-right'][1] - drv[1], seat[2] + anchors['foot-right'][2] - drv[2]]],
+    ['lhand', rest(0.17, 0.26)], ['rhand', rest(-0.17, 0.26)]];
+  tilt.updateWorldMatrix(true, false);
+  animIkApply(a, { ik: targets.map(([chain, p]) => ({ chain, weight: [[0, 1]], target: { space: 'world', pos: tilt.localToWorld(new THREE.Vector3().fromArray(p)).toArray() } })) }, 0);
 }
 /* o motorista saiu (ou o jogador assumiu): o passageiro desce pelo outro lado e foge */
 function dropPassenger(c) {
@@ -210,6 +237,7 @@ function watchPlayerVehicle() {
 const _steerQ = new THREE.Quaternion();
 function updateVehicleInteractions(dt) {
   watchPlayerVehicle();
+  if (typeof VehicleInteractions !== 'undefined' && VehicleInteractions.game) VehicleInteractions.game.tick(dt);       // aceleração dos ocupantes, pedais, capotamento (vehicle-interactions.js)
   updateExhaustPuffs(dt);
   for (const c of cars) {
     const u = c.mesh.userData, man = vehMan(c);

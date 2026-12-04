@@ -54,13 +54,14 @@ function frame(now){
       $('zone').textContent=zoneName(px,pz);policeHud();
       $('speedo').style.display=player.car?'block':'none';if(player.car)$('spd').textContent=Math.round(Math.abs(player.car.speed)*3.6);
       $('hpBar').style.width=player.hp+'%';$('hpTxt').textContent=Math.ceil(player.hp);$('stBar').style.width=player.stam+'%';
-      const pr=$('prompt'),access=window.vehicleAccess.find();
+      const pr=$('prompt'),access=window.vehicleAccess.find(),iaPrompt=!player.car&&!player.trans&&!player.dead&&typeof Interactions!=='undefined'&&Interactions.game?Interactions.game.promptFor(nearestCar()):null;
       if(player.grabbedBy){pr.style.display='block';pr.innerHTML='Aperte <kbd>ESPAÇO</kbd> repetidamente para se soltar!';}
       else if(player.dead)pr.style.display='none';
       else if(player.car){pr.style.display='block';pr.innerHTML='<kbd>F</kbd> Sair do carro';}
       else if(player.trans)pr.style.display='none';
       else if(window.vehicleAccess.active)pr.style.display='none';
       else if(access){pr.style.display='block';pr.innerHTML=access.kind==='trunk'?'<kbd>E</kbd> Abrir porta-malas':'<kbd>E</kbd> Abrir capô';}
+      else if(iaPrompt){pr.style.display='block';pr.innerHTML=iaPrompt;}
       else if(nearestCar()){pr.style.display='block';pr.innerHTML='<kbd>F</kbd> Entrar no carro';}
       else pr.style.display='none';
     }

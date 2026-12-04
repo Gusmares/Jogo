@@ -24,8 +24,9 @@ function updateObjective(dt){
 function nearestCar(){let best=null,bd=4.8;for(const c of cars){const d=Math.hypot(c.x-player.x,c.z-player.z);if(d<bd){bd=d;best=c;}}return best;}
 function interact(){
   if(player.dead||player.stun>0)return;
+  if(typeof Interactions!=='undefined'&&Interactions.game&&Interactions.game.use())return;   // porta, cadeira, caixa, parede (interactions.js): por distância/olhar; o carro vale se estiver mais perto
   if(player.trans){if(typeof cancelEnterCar==='function')cancelEnterCar();return;}     // F de novo desiste de entrar
-  if(player.car){const c=player.car;if(c.physics&&!c.physics.grounded){toast('Espere o carro tocar o chão para sair',1500);return;}if(Math.abs(c.speed)>10){toast('Pare o carro para sair',1200);return;}if(typeof startExitCar==='function')startExitCar();else leaveCar();}
+  if(player.car){const c=player.car;if(typeof VehicleInteractions!=='undefined'&&VehicleInteractions.game&&VehicleInteractions.game.exitBlocked(c))return;if(c.physics&&!c.physics.grounded){toast('Espere o carro tocar o chão para sair',1500);return;}if(Math.abs(c.speed)>10){toast('Pare o carro para sair',1200);return;}if(typeof startExitCar==='function')startExitCar();else leaveCar();}
   else{
     const c=nearestCar();if(!c)return;
     if(typeof startEnterCar==='function'){startEnterCar(c);return;}

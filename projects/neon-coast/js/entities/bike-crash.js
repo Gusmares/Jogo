@@ -60,7 +60,8 @@ function playerThrown(c, ev) {
   if (!ev.rider || !a || player.dead || (player.trans && player.trans.c === c)) return;
   const seat = vehSeatWorld(c), gy = carGroundHeight(seat.x, seat.z);
   player.car = null; player.mesh.visible = true;
-  player.x = seat.x; player.z = seat.z; player.y = Math.max(gy, seat.y - 0.85);
+  const sp = ev.spawn;                                            // ponto de saída diferente do banco (capotado: pela porta que ficou para cima)
+  player.x = sp ? sp.x : seat.x; player.z = sp ? sp.z : seat.z; player.y = sp ? Math.max(carGroundHeight(sp.x, sp.z), sp.y) : Math.max(gy, seat.y - 0.85);
   player.vx = ev.vx * 0.9; player.vz = ev.vz * 0.9; player.vy = ev.vy; player.mv = 0;
   const slide = ev.soft || ev.cause === 'low', fromFront = Math.sin(c.h) * ev.vx + Math.cos(c.h) * ev.vz < 0, vl = Math.hypot(ev.vx, ev.vz) || 1;
   let clip = fromFront ? 'KO_skid_back' : 'KO_skid_front', getup = fromFront ? 'getup' : 'getup_front';
@@ -71,16 +72,16 @@ function playerThrown(c, ev) {
   player.trans = { kind: 'thrown', c, phase: 'fly', t: 0, clip, getup, downT: clamp(1.1 + ev.hp * 0.05, 1.1, 4.5) };
   a.group.visible = true; a.group.scale.setScalar(1);
   // ragdoll físico (ragdoll.js) a partir da pose sentada na moto; sem orçamento cai no arremesso antigo com clipe
-  const ragOk = typeof Ragdoll !== 'undefined' && !player.dead && (a.group.position.set(seat.x, player.y + a.footOffset, seat.z), a.group.rotation.y = c.h, typeof animateActor === 'function' && animateActor(a, 0.1, 'sit', 0), Ragdoll.playerBegin(player.trans, a, player.vx, ev.vy, player.vz, ev.speed));
+  const ragOk = typeof Ragdoll !== 'undefined' && !player.dead && (a.group.position.set(player.x, player.y + a.footOffset, player.z), a.group.rotation.y = c.h, typeof animateActor === 'function' && animateActor(a, 0.1, 'sit', 0), Ragdoll.playerBegin(player.trans, a, player.vx, ev.vy, player.vz, ev.speed));
   if (!ragOk && findClip(clip)) { a.ap.play(clip, { loop: false, fade: 0.05, restart: true }); a.ap.speed = 1.15; a.ap.update(0.001); }
   player.stun = Math.max(player.stun, 0.5);
   shake = Math.max(shake, Math.min(1, ev.dv / 20));
   let loss = ev.hp * 0.7; if (ev.dv >= 24 && Math.random() < 0.7) loss = 999;
   if (typeof aiEvent === 'function') aiEvent('crash', c.x, c.z);
   if (typeof emsCall === 'function' && loss >= 8) emsCall(player.x, player.z, loss);
-  if (typeof hurt === 'function') hurt(loss, 'Queda de moto');
+  if (typeof hurt === 'function') hurt(loss, ev.hurtMsg || 'Queda de moto');
   if (player.dead) player.y = gy;
-  else if (typeof toast === 'function') toast('Você caiu da moto!', 1600);
+  else if (typeof toast === 'function') toast(ev.toastMsg || 'Você caiu da moto!', 1600);
 }
 /* a cada quadro enquanto dura: voa (balística como o knock dos NPCs), desliza, fica caído e levanta (o mesmo getup do roubo de carro) */
 function updatePlayerThrown(dt) {

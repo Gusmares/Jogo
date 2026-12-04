@@ -104,13 +104,17 @@ function updatePlayerActor(dt, spd, onGround, gy, moved) {
   a.group.visible = player.mesh.visible && !player.car;
   const p = player.mesh.position;
   a.group.position.set(p.x, (player.dead ? player.y : p.y) + a.footOffset, p.z); a.group.rotation.y = player.mesh.rotation.y;
-  const air = player.y > gy + 0.2;
-  if (spd > 0.5 || air || player.stun > 0 || player.dead) emoteOn = null;
-  let clip, loop = true, rate = 1, restart = false, overlay = null, ovT = 0, hold = false, restHold = false;
-  const ws = (typeof weapons !== 'undefined' && weapons.selected >= 0) ? weapons.items[weapons.selected] : null, armed = !!ws && !player.dead && player.stun <= 0 && !air;
+  const air = player.y > gy + 0.2, IA = player.ia && !player.dead ? player.ia : null;      // IA: interação contextual em curso (interactions.js): clipe/pelve/olhar vêm dela
+  if (spd > 0.5 || air || player.stun > 0 || player.dead || IA) emoteOn = null;
+  let clip, loop = true, rate = 1, restart = false, overlay = null, ovT = 0, hold = false, restHold = false, iaFit = null;
+  const ws = (typeof weapons !== 'undefined' && weapons.selected >= 0) ? weapons.items[weapons.selected] : null, armed = !!ws && !player.dead && player.stun <= 0 && !air && !IA;
   if (player.dead) { clip = 'KO_shot_front'; loop = false; }
   else if (player.stun > 0) { clip = 'HIT_front'; }
   else if (air) { clip = player.vy > 0 ? 'JUMP_launch' : 'FALL_fall'; loop = false; }
+  else if (IA && IA.clip && findClip(IA.clip)) {                          // interação: clipe-base genérico (sentar, empurrar porta, pegar...); fit = tempo do clipe preso ao progresso da fase; gait = andando com taxa pela velocidade
+    clip = IA.clip; loop = !!IA.loop; iaFit = IA.fit ? IA : null;
+    if (IA.gait) { const wi = Locomotion.clipInfo(clip); rate = wi ? clamp(IA.speed / wi.speed, 0.4, 1.6) : 1; }
+  }
   else if (emoteOn && findClip(emoteOn)) { clip = emoteOn; }
   else if (armed && wAnim(ws).melee && weapons.meleeT > 0 && weapons.meleeClip) {          // golpe de faca/katana: clipe inteiro
     clip = weapons.meleeClip; loop = false; if (weapons.meleeId !== lastMeleeSeen) { lastMeleeSeen = weapons.meleeId; restart = true; }
@@ -147,6 +151,7 @@ function updatePlayerActor(dt, spd, onGround, gy, moved) {
   if (L && L.clip !== clip) L = null;
   let ok;
   if (restart && a.ap) { ok = !!findClip(clip); if (ok) { a.ap.play(clip, { loop, fade: 0.05, restart: true }); a.ap.speed = rate; } } else ok = L ? playLoco(a, L) : playClip(a, clip, loop, rate);
+  if (iaFit && a.ap && a.ap.name === clip) { const cl = findClip(clip); if (cl) { a.ap.time = (iaFit.fitFrom + (iaFit.fitTo - iaFit.fitFrom) * iaFit.u) * cl.duration; a.ap.speed = 0.0001; } }
   if (hold && a.ap && a.ap.name === clip) { a.ap.time = (ws && wAnim(ws).pose) || 0; a.ap.speed = 0.0001; }
   if (a.ap) { if (overlay && findClip(overlay)) { a.ap.setOverlay(overlay, overlay === "Drive_L" ? ARM_BONE_IDS : UPPER_BONE_IDS); a.ap.overlay.time = Math.min(ovT, findClip(overlay).duration); } else if (a.ap.overlay) a.ap.setOverlay(null); }
   if (!ok) animateProcedural(a, dt, spd > 2.8 ? 'run' : spd > 0.5 ? 'walk' : 'idle', spd);
@@ -155,13 +160,13 @@ function updatePlayerActor(dt, spd, onGround, gy, moved) {
   if (ok && armed && ws && weapons.reloading <= 0 && !wAnim(ws).melee) { const A = wAnim(ws); if (!restHold) alignWeaponArm(a, A); else if (A.twoHand && A.lhand) leftHandIK(a, A); }
   if (ok && typeof animIkFinal === 'function') animIkFinal(a);          // IK por clipe (anim-edit.js): vale por cima do alinhamento da arma
   /* inclinação na curva/arrancada e cabeça olhando para onde a câmera olha (estilo GTA IV) */
-  a.group.rotation.order = 'YXZ'; const freeBody = !player.dead && !air && !emoteOn && player.stun <= 0;
-  a.group.rotation.z = freeBody ? (player.lean || 0) : 0; a.group.rotation.x = freeBody ? (player.pitchLean || 0) : 0;
+  a.group.rotation.order = 'YXZ'; const freeBody = !player.dead && !air && !emoteOn && player.stun <= 0 && !(IA && IA.noFoot);
+  a.group.rotation.z = freeBody ? (player.lean || 0) : 0; a.group.rotation.x = freeBody ? (player.pitchLean || 0) + (IA && IA.lean || 0) : 0;
   /* IK procedural (foot-ik.js, look-ik.js, hand-ik.js): pés no terreno com travamento de apoio + pelve (assume o plantActor), olhar com limites por osso (assume o headLook) e Hand IK livre.
      Fica por último: depois de clipe, mira, arma e animIkFinal (que têm prioridade nos braços; o Hand IK sai das mãos ocupadas pela arma). Sem o módulo/desligado, valem plantActor e headLook de antes. */
   const ikRes = ok && typeof NeonCharIK !== 'undefined' ? NeonCharIK.player(a, {
     dt, groundY: player.dead ? player.y : p.y, platform: player.platform || null, feet: freeBody && !player.car && !player.trans,
-    lookOn: freeBody && spd < 7, lookYaw: clamp(wrap(cam.a - player.h), -2.6, 2.6), lookPitch: armed && !restHold ? 0 : clamp(-(cam.p - 0.25) * 0.6, -0.5, 0.5), spine: !armed,
+    lookOn: (freeBody || !!IA) && spd < 7, lookYaw: IA && IA.lookYaw !== undefined ? IA.lookYaw : clamp(wrap(cam.a - player.h), -2.6, 2.6), lookPitch: IA && IA.lookPitch !== undefined ? IA.lookPitch : armed && !restHold ? 0 : clamp(-(cam.p - 0.25) * 0.6, -0.5, 0.5), spine: !armed,
     handsOff: !!(player.car || player.trans), busy: { rhand: armed, lhand: armed && (wAnim(ws).twoHand || !!wAnim(ws).lhand) }
   }) : null;
   if (ok && !(ikRes && ikRes.look) && typeof headLook === 'function') { const aimingHead = armed && !restHold; headLook(a, freeBody && !aimingHead && spd < 7 ? clamp(wrap(cam.a - player.h), -1.15, 1.15) * 0.8 : 0); }

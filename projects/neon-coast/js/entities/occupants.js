@@ -52,6 +52,7 @@ function animateSeatedActor(a, c, dt) {
   const pelvis = new THREE.Vector3().setFromMatrixPosition(a.bones[a.index.pelvis].matrixWorld);
   parent.worldToLocal(pelvis); const anchor = vehicleSeat(c);
   a.group.position.set(anchor[0]-pelvis.x,anchor[1]-pelvis.y,anchor[2]-pelvis.z);
+  if (typeof VehicleInteractions !== 'undefined' && VehicleInteractions.game) VehicleInteractions.game.seatLean(a, c, dt, false);     // tronco e cabeça seguem a aceleração do carro (vehicle-interactions.js), dentro dos limites da cabine
   if (typeof applySeatIk === 'function') applySeatIk(a, c);             // mãos e pés nos pontos marcados no Vehicle Studio
 }
 

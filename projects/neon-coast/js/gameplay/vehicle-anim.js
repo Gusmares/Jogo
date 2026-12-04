@@ -1,4 +1,5 @@
 /* NEON COAST — Entrar e sair dos veículos com as animações reais do GTA SA (CAR_getin / CAR_getout, BIKEh_JumpOnL / BIKEh_GetOffL).
+   Entrar e sair são SESSÕES de interação (vehicle-interactions.js, slots 'driver' e 'driver_exit' do carro sobre interactions.js): a mão pega a maçaneta real e a porta gira na dobradiça; este arquivo só inicia, cancela e finaliza.
    Entrar: o jogador anda até a porta, olha para o veículo e toca o clipe enquanto a pélvis desliza até o banco; ao fim o personagem sentado assume.
    Sair: o clipe toca com a pélvis indo do banco até a porta, e o controle volta quando ele está em pé ao lado do veículo.
    A pélvis é guiada por um caminho (o deslocamento da raiz do clipe é ignorado), então a transição nunca "pula" para o banco.
@@ -64,17 +65,14 @@ function updateCarDoors(dt) {
 }
 /* gira o ator para uma direção suavizando, sem passar do alvo */
 const turnTo = (cur, goal, k) => cur + wrap(goal - cur) * clamp(k, 0, 1);
-const PULL_FACE = -Math.PI / 2;                                       // direção do corpo ao puxar o motorista, em relação ao carro
 function plantOnGround(a, y) { if (typeof plantActor === 'function') plantActor(a, y); }
 
 /* ---------- cancelar a entrada (antes de abrir a porta ou sentar) ---------- */
 const ENTER_STATE = ['ai', 'chase', 'police', 'ems', 'torPatrol', 'fleeT', 'surrenderT', 'angryT', 'driverGone', 'engineRunning'];
 const ENTER_MOVE_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD'];
 const enterSnapshot = c => ({ values: ENTER_STATE.map(k => c[k]), driver: !!(c.driver && c.driver.group.visible), rider: !!(c.rider && c.rider.group.visible) });
-/* devolve o carro (e o motorista, se ainda não foi puxado) ao que era; false = já não dá para cancelar */
-function cancelEnterCar() {
-  const tr = player.trans;
-  if (!tr || (tr.kind !== 'in' && tr.kind !== 'locked') || (tr.phase !== 'walk' && tr.phase !== 'open')) return false;
+/* devolve o carro (e o motorista, se ainda não foi puxado) ao que era e o jogador ao chão; também é o estado seguro quando a sessão de entrada (vehicle-interactions.js) é interrompida */
+function revertEnter(tr) {
   const c = tr.c, before = tr.before;
   if (before) {
     ENTER_STATE.forEach((k, i) => { c[k] = before.values[i]; });
@@ -83,7 +81,14 @@ function cancelEnterCar() {
   }
   player.trans = null; player.vx = player.vz = 0; player.mesh.visible = true;
   if (player.actor) player.actor.group.scale.setScalar(1);
-  doorTo(c, 0, 3.4);
+}
+/* false = já não dá para cancelar */
+function cancelEnterCar() {
+  const tr = player.trans;
+  if (!tr || (tr.kind !== 'in' && tr.kind !== 'locked') || (tr.phase !== 'walk' && tr.phase !== 'open')) return false;
+  const vs = tr.vs; if (vs) { tr.vs = null; vs.cancel('use', { hard: true }); }        // solta a mão, fecha a porta (a sessão devolve o personagem ao chão)
+  revertEnter(tr);
+  doorTo(tr.c, 0, 3.4);
   return true;
 }
 /* um toque NOVO nas teclas de andar cancela (quem já vinha correndo com a tecla apertada precisa soltar antes) */
@@ -97,7 +102,9 @@ function enterCancelled(tr) {
 /* ---------- começo ---------- */
 function startEnterCar(c) {
   if (c.physics && c.physics.bike && c.physics.bikeState && c.physics.bikeState !== 'riding' && typeof bikePickUp === 'function') { bikePickUp(c); return; }   // moto tombada: primeiro levanta (bike-crash.js)
-  if (c.claimedBy && c.claimedBy.carSeq) return;                       // alguém já está entrando nele
+  if (c.claimedBy && c.claimedBy.carSeq) { if (typeof toast === 'function') toast('Ocupado', 900); return; }       // alguém já está entrando nele
+  if (c.locked) { if (typeof toast === 'function') toast('Trancado', 900); return; }
+  if (typeof VehicleInteractions !== 'undefined' && VehicleInteractions.game && Math.abs(c.speed) > VehicleInteractions.CFG.START_SPEED) { if (typeof toast === 'function') toast('Carro em movimento', 900); return; }
   const victim = c.ai && c.driver && !c.driverGone && !c.cop && !c.ems && !(c.officers > 0) && typeof aiCarjacked === 'function';   // tem motorista: ele é puxado para fora (ped-ai.js)
   const cl = transClips(c), car = !isBikeCar(c);
   if (victim && car && !c.triedLock && Math.random() < 0.15 && findClip('CAR_doorlocked_LHS')) {      // porta trancada: tenta abrir e o motorista arranca
@@ -109,8 +116,10 @@ function startEnterCar(c) {
   if (!victim) { if (c.driver) c.driver.group.visible = false; c.driverGone = true; }
   if (c.cop) crime(3, 'roubo de viatura'); else if (wasAI) crime(1, 'roubo de carro', true);
   const pull = victim && car && findClip('CAR_pullout_LHS') ? 'CAR_pullout_LHS' : null;
-  player.trans = { kind: 'in', c, phase: 'walk', t: 0, u: 0, cl, clip: findClip(cl.enter) ? cl.enter : null, open: car && findClip('car_open_lhs') ? 'car_open_lhs' : null, jack: victim, pull, before };
+  const tr = player.trans = { kind: 'in', c, phase: 'walk', t: 0, u: 0, cl, clip: findClip(cl.enter) ? cl.enter : null, jack: victim, pull, before };
   player.vx = player.vz = 0;
+  /* a entrada é uma sessão de interação (slot 'driver' do carro: porta real, maçaneta, pelve no banco); sem clipe/sessão cai direto no banco */
+  if (tr.clip && typeof VehicleInteractions !== 'undefined' && VehicleInteractions.game && !VehicleInteractions.game.begin('in', c, tr, { jack: victim && car })) tr.clip = null;
 }
 /* a vítima voltou e abriu a porta: o jogador é arrancado do banco (o mesmo clipe que os motoristas usam), cai e levanta */
 function startJackedOut(c) {
@@ -148,12 +157,11 @@ function startExitCar() {
   const c = player.car, a = player.actor; if (!c) return;
   const cl = transClips(c), clip = findClip(cl.exit) ? cl.exit : null;
   if (!a || !clip) { leaveCar(); return; }                          // sem modelo/animação: saída imediata como antes
-  const seat = vehSeatWorld(c), door = doorPoint(c);
-  player.trans = { kind: 'out', c, phase: 'clip', t: 0, u: 0, cl, clip, seat, ph: standPelvisH(a) };
-  player.car = null; player.mesh.visible = true; player.vx = player.vz = 0; player.h = c.h;
+  const door = doorPoint(c), tr = { kind: 'out', c, phase: 'clip', t: 0, u: 0, cl, clip, ph: standPelvisH(a) };
+  player.trans = tr; player.car = null; player.mesh.visible = true; player.vx = player.vz = 0; player.h = c.h;
   player.x = door.x; player.z = door.z; player.y = door.y;
-  c.speed *= 0.5; doorTo(c, 1, 5);
-  playClip(a, clip, false, 1); a.ap.update(0.001);
+  if (typeof VehicleInteractions === 'undefined' || !VehicleInteractions.game || !VehicleInteractions.game.begin('out', c, tr)) { player.trans = null; player.car = c; leaveCar(); return; }     // a saída é a sessão 'driver_exit' do carro
+  c.speed *= 0.5;
 }
 
 /* ---------- a cada quadro (no lugar do updateFoot enquanto dura) ---------- */
@@ -162,7 +170,7 @@ function updateVehicleTransition(dt) {
   if (!tr) return;
   if (tr.kind === 'balance') { Balance.playerUpdate(dt); return; }       // tropeço/passos de recuperação do jogador (balance.js)
   if (tr.kind === 'thrown') { updatePlayerThrown(dt); return; }          // derrubado da moto (bike-crash.js)
-  if (player.dead || !c || cars.indexOf(c) < 0 || !a) { player.trans = null; player.mesh.visible = true; if (c) doorTo(c, 0, 4); return; }
+  if (player.dead || !c || cars.indexOf(c) < 0 || !a) { if (tr.vs) { tr.vs.cancel('dead', { hard: true }); tr.vs = null; } if (a && typeof NeonHandIK !== 'undefined' && a._hik) delete a._hik; player.trans = null; player.mesh.visible = true; if (c) doorTo(c, 0, 4); return; }
   if (enterCancelled(tr)) return;
   const door = doorPoint(c);
   if (tr.kind === 'locked') {                                         // porta trancada: puxa a maçaneta, o motorista arranca
@@ -191,59 +199,13 @@ function updateVehicleTransition(dt) {
     if (tr.t >= (findClip('getup') || { duration: 1.37 }).duration * 0.95) { const p = { x: player.x, z: player.z }; pushOut(p, 0.5, nearby(p.x, p.z)); player.x = p.x; player.z = p.z; player.trans = null; player.stun = 0; }
     return;
   }
-  if (tr.kind === 'in') {
-    if (tr.phase === 'walk') {                                        // anda até a porta
-      if (tr.clip && walkToDoor(tr, door, dt, a)) return;
-      if (tr.clip && Math.hypot(door.x - player.x, door.z - player.z) > 3) { cancelEnterCar(); return; }     // o carro fugiu: nada de teleporte
-      if (!tr.clip) { if (tr.jack) aiCarjacked(c); finishEnter(c); return; }
-      player.vx = player.vz = 0; player.x = door.x; player.z = door.z;
-      tr.phase = tr.open ? 'open' : 'clip'; tr.t = 0; tr.u = 0;
-      if (tr.open) { playClip(a, tr.open, false, 1); doorTo(c, 1, 3.2); }
-      else { if (tr.jack) aiCarjacked(c); tr.ph = standPelvisH(a); tr.from = { x: player.x, y: Hq(player.x, player.z) + tr.ph, z: player.z }; playClip(a, tr.clip, false, 1); }
-    }
-    if (tr.phase === 'open') {                                        // de frente para a porta: pega a maçaneta e abre
-      tr.t += dt; const face = c.h - Math.PI / 2; player.h = turnTo(player.h, face, dt * 12);
-      a.group.position.set(door.x, door.y + a.footOffset * a.group.scale.x, door.z); a.group.rotation.y = player.h; a.ap.update(dt); plantOnGround(a, door.y);
-      player.mesh.position.set(door.x, door.y, door.z); player.mesh.rotation.y = player.h;
-      const od = (findClip(tr.open) || { duration: 0.7 }).duration;
-      if (tr.t >= od * 0.92) {
-        tr.t = 0; tr.u = 0;
-        if (tr.jack && tr.pull) { tr.phase = 'pull'; a.ap.play(tr.pull, { loop: false, fade: 0.1, restart: true }); aiCarjacked(c); }      // puxa o motorista pelo braço
-        else { if (tr.jack) aiCarjacked(c); tr.phase = 'clip'; tr.ph = standPelvisH(a); tr.from = { x: door.x, y: door.y + tr.ph, z: door.z }; playClip(a, tr.clip, false, 1); }
-      }
-      return;
-    }
-    if (tr.phase === 'pull') {
-      tr.t += dt; holdAtDoor(a, c, door, dt, c.h + PULL_FACE);
-      if (tr.t >= (findClip(tr.pull) || { duration: 2.3 }).duration * 0.97) { tr.phase = 'clip'; tr.t = 0; tr.u = 0; tr.ph = standPelvisH(a); tr.from = { x: door.x, y: door.y + tr.ph, z: door.z }; playClip(a, tr.clip, false, 1); }
-      return;
-    }
-    if (tr.phase === 'clip' && !tr.from) { tr.ph = standPelvisH(a); tr.from = { x: player.x, y: Hq(player.x, player.z) + tr.ph, z: player.z }; playClip(a, tr.clip, false, 1); }
-    const clip = findClip(tr.clip), dur = clip ? clip.duration : 1;
-    tr.t += dt; tr.u = clamp(tr.t / dur, 0, 1);
-    const seat = vehSeatWorld(c), e = smooth01((tr.u - 0.18) / 0.8), face0 = c.h - Math.PI / 2;
-    // entra de frente para o banco: o corpo vai girando de "de lado para a porta" até "olhando para a frente do carro" enquanto senta (sem pulo no fim)
-    const hh = face0 + wrap(c.h - face0) * smooth01((tr.u - 0.2) / 0.7); player.h = hh; a.ap.update(dt);
-    if (tr.u > 0.7) doorTo(c, 0, 3.4);                                // fecha a porta depois que sentou
-    placeByPelvis(a, lerp(tr.from.x, seat.x, e), lerp(tr.from.y, seat.y, e), lerp(tr.from.z, seat.z, e), hh, tr.cl.scale === 1 ? 1 : lerp(1, tr.cl.scale, e));
-    player.mesh.position.set(a.group.position.x, player.y, a.group.position.z);
-    if (tr.u >= 1) finishEnter(c);
+  if (tr.kind === 'in') {                                             // entrar: sessão do slot 'driver' (vehicle-interactions.js): anda até a maçaneta, a mão puxa a porta, [puxa o motorista], senta
+    if (!tr.vs) { if (tr.jack && typeof aiCarjacked === 'function') aiCarjacked(c); finishEnter(c); return; }      // sem clipe: direto no banco
+    VehicleInteractions.game.update(tr, dt);
     return;
   }
-  // sair: porta abre, o corpo gira da posição de sentado para fora, e a porta fecha atrás
-  const clip = findClip(tr.clip), dur = clip ? clip.duration : 1;
-  tr.t += dt; tr.u = clamp(tr.t / dur, 0, 1);
-  const seat = vehSeatWorld(c), e = smooth01((tr.u - 0.1) / 0.8), face = c.h + Math.PI / 2;
-  player.h = c.h + wrap(face - c.h) * smooth01((tr.u - 0.05) / 0.6);
-  a.ap.update(dt);
-  if (tr.u > 0.55) doorTo(c, 0, 3);
-  placeByPelvis(a, lerp(seat.x, door.x, e), lerp(seat.y, door.y + tr.ph, e), lerp(seat.z, door.z, e), player.h, tr.cl.scale === 1 ? 1 : lerp(tr.cl.scale, 1, e));
-  player.x = door.x; player.z = door.z; player.y = door.y; player.mesh.position.set(a.group.position.x, door.y, a.group.position.z);
-  if (tr.u >= 1) {
-    const p = { x: door.x, z: door.z }; pushOut(p, 0.5, nearby(p.x, p.z));
-    player.x = p.x; player.z = p.z; player.y = Hq(p.x, p.z); player.vx = player.vz = 0; player.h = face; player.mesh.position.set(player.x, player.y, player.z);
-    a.group.scale.setScalar(1); player.trans = null; doorTo(c, 0, 3);
-  }
+  if (tr.vs) { VehicleInteractions.game.update(tr, dt); return; }       // sair: slot 'driver_exit' (a porta abre, a pelve vai do banco à porta, a porta fecha)
+  player.trans = null; player.mesh.visible = true;
 }
 function finishEnter(c) {
   if (c.physics && c.physics.bike) c.physics.riderOff = false;        // montou: a moto volta a ter piloto (se cair, ele é ejetado)

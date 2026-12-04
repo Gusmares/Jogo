@@ -9,15 +9,19 @@ function updateFoot(dt){
   if(player.dead){player.vx=player.vz=0;player.mesh.rotation.x=-1.45;player.mesh.position.set(player.x,player.y+0.25,player.z);if(typeof updatePlayerActor==='function')updatePlayerActor(dt,0,true,gy0);return;}
   const stunned=player.stun>0;
   /* 1) intenção: teclas + câmera -> direção desejada (sem filtro de entrada) */
-  const I=Locomotion.intent(player.intent||(player.intent={}),stunned?0:(keys.KeyW?1:0)-(keys.KeyS?1:0),stunned?0:(keys.KeyD?1:0)-(keys.KeyA?1:0),cam.a),l=I.l;
+  const I=Locomotion.intent(player.intent||(player.intent={}),stunned?0:(keys.KeyW?1:0)-(keys.KeyS?1:0),stunned?0:(keys.KeyD?1:0)-(keys.KeyA?1:0),cam.a);
+  /* interações contextuais (interactions.js): andando até o objeto a intenção é trocada; usando o objeto ela cuida do quadro inteiro; carregando peso, escala a velocidade */
+  const IA=typeof Interactions!=='undefined'&&Interactions.game?Interactions.game.frame(dt,I):null;
+  if(IA&&IA.own)return;
+  const l=I.l;
   const aimingNow=typeof weaponAim==='function'&&weaponAim();
-  const wantSprint=!aimingNow&&(keys.ShiftLeft||keys.ShiftRight)&&!player.exhausted&&l>0;
+  const wantSprint=!aimingNow&&!(IA&&(IA.walking||(IA.scale&&!IA.scale.sprint)))&&(keys.ShiftLeft||keys.ShiftRight)&&!player.exhausted&&l>0;
   if(wantSprint){player.stam-=22*dt;if(player.stam<=0){player.stam=0;player.exhausted=true;toast('Sem fôlego!',900);}}
   else{player.stam=Math.min(100,player.stam+(l>0?10:16)*dt);if(player.exhausted&&player.stam>25)player.exhausted=false;}
   const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.player||{walkSpeed:4.8,sprintSpeed:9,aimSpeed:2.7,jumpSpeed:7.5};
   const wade=Hq(player.x,player.z)<WL;
   /* 2) velocidade desejada */
-  const sp=(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*(wade?0.6:1);
+  const sp=IA&&IA.walking?IA.speed:(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*(wade?0.6:1)*(IA&&IA.scale?IA.scale.speed:1);
   /* 3) física (locomotion.js): movimento com inércia (estilo GTA IV) — acelera aos poucos, faz a curva com raio (quanto mais rápido, mais aberta),
      freia escorregando ao soltar e, numa virada brusca correndo, freia antes de virar. Mirando (ou no ar) a velocidade segue a entrada. Subpassos
      fixos e suavizações 1-exp(-k·dt): mesma trajetória em qualquer FPS. */
@@ -47,6 +51,7 @@ function updateFoot(dt){
   const wy=(player.y<gy+0.3&&gy<WL)?Math.min(0.55,0.15+(WL-gy)*0.8):0;
   const jit=stunned?(Math.random()-0.5)*0.18:0;
   player.mesh.rotation.x=0;player.mesh.position.set(player.x+jit,player.y-wy,player.z+jit);player.mesh.rotation.y=player.h;
+  if(IA&&!IA.walking&&Interactions.game.session)Interactions.game.post(dt);          // objeto carregado acompanha a posição nova (interactions.js)
   if(typeof updatePlayerActor==='function')updatePlayerActor(dt,spd,wasGround,gy,moved);
 }
 function driveCar(c,dt){

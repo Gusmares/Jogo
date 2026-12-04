@@ -14,6 +14,7 @@ function hurt(n,why){
   if(player.hp<=0)die(why);
 }
 function die(why){
+  if(typeof Interactions!=='undefined'&&Interactions.game)Interactions.game.cancel('dead',true);       // larga a interação (sentado/carregando) sem teleportar
   player.dead=true;player.deadT=4.5;$('deadMsg').textContent=why?'Causa: '+why:'';$('dead').style.display='flex';
   if(player.grabbedBy)releaseGrab(player.grabbedBy,true);
   if(player.car){player.car.speed*=0.3;leaveCar();}

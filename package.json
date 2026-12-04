@@ -23,6 +23,8 @@
     "test:ik": "node projects/neon-coast/tools/test-ik.js",
     "test:phys-rig": "node projects/neon-coast/tools/test-phys-rig.js",
     "test:balance": "node projects/neon-coast/tools/test-balance.js",
+    "test:interactions": "node projects/neon-coast/tools/test-interactions.js",
+    "test:vehicle-interactions": "node projects/neon-coast/tools/test-vehicle-interactions.js",
     "test:physics-world": "electron projects/neon-coast --physics-selftest",
     "audio": "node engine/tools/audio-browser.js",
     "audio:import": "node engine/tools/audio-import.js",
