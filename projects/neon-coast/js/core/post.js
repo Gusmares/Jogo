@@ -13,22 +13,49 @@
    Aqui a luminância média logarítmica da cena (HDR) é medida na GPU, sem readPixels: 64x64 (log da luma) -> 16x16 -> 4x4 -> 1x1, e adaptada no tempo
    (ping-pong 1x1, "olho": a luminância percebida sobe rápido e desce devagar). Dela sai apenas uma CORREÇÃO suave e limitada (POST.aeMin..aeMax, força
    POST.aeStrength, com zona morta ao redor da luminância típica) para túneis, interiores e ambientes escuros/claros demais, sem exposição dupla.
-   Medida a cada 2 quadros. `?noae=1` desliga. */
+   Medida a cada 2 quadros. `?noae=1` desliga.
+
+   ===================== DESENHO FINAL: O QUE É FÍSICO E O QUE É APROXIMAÇÃO =====================
+   PIPELINE (POST.linear, padrão LIGADO; `?linear=0` volta ao pipeline antigo, `?linear=1` força — inclusive no editor, onde o padrão é desligado porque o visor de animação
+   desenha direto no canvas sem este passe). Exige HDR (half float) e a atmosfera (sem `?nohdr=1`/`?noatm=1`); sem isso cai sozinho no modo antigo, idêntico ao de antes.
+     cena -> RT RGBA16F em radiância LINEAR exposta (pode passar de 1) -> [auto-exposição] -> ACES completo -> sRGB -> acabamento de exibição (contraste/saturação/vinheta/ruído).
+   FÍSICO / CORRETO NO MODO LINEAR
+     - iluminação, mistura de fog, FXAA, bloom e névoa baixa acontecem em luz linear; o ACES + sRGB só no fim (rolloff de brilhos em vez de corte seco, crepúsculo e luzes noturnas
+       com halo, disco solar HDR, auto-exposição medindo a luminância LINEAR média e multiplicando a radiância antes do tonemap, como uma câmera);
+     - o céu (domo de sky.js) e o fog direcional vêm da MESMA LUT de espalhamento (atmosphere.js, marcha de raios de espalhamento com 16 passos) já em radiância exposta; o excesso que o
+       ACES cortaria (brilho perto do sol) sobrevive em uma segunda tabela (uFdHdr) e alimenta o bloom;
+     - o fog tem névoa de altura exponencial integrada no raio (fórmula fechada) e interpolação da cor do céu por azimute relativo ao sol em UNIFORMS (14 vec3, zero samplers).
+   APROXIMAÇÃO (honesto)
+     - NADA no conteúdo foi autorado em luz linear (cores, texturas, luzes e patches de shader do projeto são valores "de exibição"). A conversão é central: o albedo já montado
+       (diffuseColor, com uniform/mapa/cor de vértice/patches) e a emissão passam por sRGB->linear UMA vez (polinômio, erro < 1%) logo antes da iluminação (ponto de ancoragem
+       alphatest/emissivemap do three r128; postLinearizar). Texturas que já eram sRGBEncoding ficam "decodificadas duas vezes" de propósito: reproduz o brilho que o jogo sempre teve;
+     - as LUZES legadas são traduzidas só durante o desenho da cena (postLightsLinear): céu/ambiente I^g; sol/lua (I+céu)^g - céu^g (casa o lado em sombra E o iluminado de uma superfície
+       lambertiana com o resultado antigo); pontuais/spot I^g; cores de luz c^g (sol/lua g=1,21). g = 2,2, fator de calibração POST.lightDay/lightNight. Isso NÃO é fotometria: é um
+       mapeamento para que a aparência diurna fique próxima da antiga (luminância média do quadro dentro de ~±7%) com o ganho de faixa dinâmica por cima;
+     - nuvens, chuva, tornado, poeira, lua e estrelas são emissores "de exibição": a saída é reexpandida por fdUnDisp (inverso do ACES+sRGB), então ficam como antes, sem HDR próprio;
+     - a água mistura cores de céu/espuma de exibição via FDC() (water.js); o brilho "pérola" de tinta de veículo (vehicle-look.js) e o brilho molhado do terreno ainda somam valores de
+       exibição depois da iluminação (efeito pequeno, não convertidos);
+     - o fog do modo antigo continua sendo a cor "de exibição"; no linear ele é convertido com fdUnDisp (+ o excesso HDR), não calculado em radiância pura;
+     - o ACES é um ajuste analítico (Narkowicz), o bloom é um blur gaussiano em 1/4 de resolução com limiar suave (POST.bloomKnee), o FXAA detecta bordas em luma comprimida (c/(1+c)).
+   O que NÃO muda com `?linear=0`: tudo abaixo do passe final é o código antigo (fog por pixel, HDR half float e auto-exposição híbrida descritos acima continuam valendo). */
 'use strict';
 /* ---- fog direcional por pixel: hook global de onBeforeCompile ----
    sky.js (quando a atmosfera está ligada) preenche FOGDIR.uniforms e sobrescreve os chunks fog_* do THREE. Aqui só garantimos que TODO material com fog
    receba esses uniforms no onBeforeCompile, inclusive os que definem onBeforeCompile próprio (terreno, folhagem, água, veículos): a função deles roda
    primeiro, intacta, e depois injetamos os uniforms. Sem uniforms (FOGDIR.uniforms===null, `?noatm=1`) nada muda. A chave de cache do programa continua
    derivada da função do material (customProgramCacheKey). */
-const FOGDIR = { on: false, uniforms: null };
+/* Névoa de altura (sky.js preenche os uniforms vivos uFdHeightK / uFdHeightBase): K = heightK + densidade_da_neblina_do_clima * heightMist (1/m, na altura da base), queda exponencial heightFall (1/m). heightK = 0 desliga. */
+const FOGDIR = { on: false, uniforms: null, heightK: 0.00022, heightMist: 0.12, heightFall: 0.016 };
 if (!/[?&]noatm=1/.test(location.search)) (function () {
   const MP = THREE.Material.prototype, base = Object.getOwnPropertyDescriptor(MP, 'onBeforeCompile');
   if (!base || typeof base.value !== 'function' || !base.configurable) return;
-  const injetar = (mat, shader) => {
-    const f = FOGDIR.uniforms, u = shader && shader.uniforms; if (!f || !u || !mat || !mat.fog) return;
+  const injetar = (mat, shader, rend) => {
+    if (!shader || !mat) return;
+    if (POST.linear && rend === renderer) postLinearizar(mat, shader);
+    const f = FOGDIR.uniforms, u = shader.uniforms; if (!f || !u || !mat.fog) return;
     for (const k in f) u[k] = f[k];
   };
-  const global = function (shader) { injetar(this, shader); };
+  const global = function (shader, rend) { injetar(this, shader, rend); };
   Object.defineProperty(MP, 'onBeforeCompile', {
     configurable: true,
     get() { return this._fdW || global; },
@@ -36,11 +63,35 @@ if (!/[?&]noatm=1/.test(location.search)) (function () {
       if (f && f._fdUser) f = f._fdUser;                       // atribuição de um wrapper (ex.: copiar de outro material): desembrulha
       if (typeof f !== 'function') { this._fdUser = null; this._fdW = null; return; }
       this._fdUser = f;
-      const w = function (shader, renderer) { f.call(this, shader, renderer); injetar(this, shader); }; w._fdUser = f; this._fdW = w;
+      const w = function (shader, rend) { f.call(this, shader, rend); injetar(this, shader, rend); }; w._fdUser = f; this._fdW = w;
     }
   });
   MP.customProgramCacheKey = function () { return this._fdUser ? this._fdUser.toString() + '|fd' : 'fd'; };
 })();
+/* ---- PIPELINE LINEAR (POST.linear): GLSL comum + linearização central dos materiais ----
+   Em modo linear a cena é desenhada em radiância linear exposta (half float) e só o passe final faz ACES + sRGB. Como nada na cena foi autorado em luz linear, a conversão
+   é feita de forma CENTRAL e só nos programas do renderer principal: (1) o albedo (diffuseColor, já montado em valores "de exibição" por uniform/mapa/cor de vértice/patches) e a emissão
+   passam por sRGB->linear UMA vez, antes da iluminação; normal/roughness/data não são tocados; (2) ShaderMaterials "display-referred" (nuvens, poeira, chuva...) têm a saída reexpandida por fdUnDisp (inverso do ACES+sRGB do passe final: aparência igual à antiga). */
+const FD_GLSL = `
+vec3 fdLin( vec3 x ){ return x * ( x * ( x * 0.305306011 + 0.682171111 ) + 0.012522878 ); }          // sRGB -> linear (polinômio, erro < 1%)
+vec3 fdAcesInv( vec3 y ){ y = clamp( y, 0.0, 0.985 ); vec3 a = 2.43 * y - 2.51, b = 0.59 * y - 0.03, c = 0.14 * y; return ( - b - sqrt( max( b * b - 4.0 * a * c, 0.0 ) ) ) / ( 2.0 * a ); }   // inverso do ACES (Narkowicz)
+vec3 fdUnDisp( vec3 d ){ return fdAcesInv( fdLin( clamp( d, 0.0, 1.0 ) ) ); }                       // valor de EXIBIÇÃO (sRGB pós-ACES) -> radiância linear que o passe final converte de volta nele
+`;
+function postLinearizar(mat, shader) {
+  if (mat.userData && mat.userData.fdSkip) return;   // materiais dos próprios passes de pós-processamento
+  let f = shader.fragmentShader; if (typeof f !== 'string' || f.indexOf('#define FD_LINEAR') >= 0) return;
+  const NL = String.fromCharCode(10), AT = '#include <alphatest_fragment>', EM = '#include <emissivemap_fragment>';
+  let achou = false;
+  /* Tudo que monta diffuseColor (uniform, 'map' sRGB ou não, cor de vértice, patches de terreno/pavimento/folhagem...) segue EXATAMENTE como antes, em valores "de exibição";
+     a conversão para linear acontece UMA vez, depois de montado (ponto comum a todos os materiais lit/unlit do three r128). Idem para a emissão. */
+  if (f.indexOf(AT) >= 0) { f = f.replace(AT, 'diffuseColor.rgb = fdLin( diffuseColor.rgb );' + NL + AT); achou = true; }
+  if (f.indexOf(EM) >= 0) f = f.replace(EM, EM + NL + 'totalEmissiveRadiance = fdLin( totalEmissiveRadiance );');
+  if (mat.isShaderMaterial && !(mat.userData && mat.userData.fdLinear) && !/diffuseColor|encodings_fragment/.test(f)) {   // emissor display-referred (nuvens, chuva, poeira...): reexpande a saída
+    const i = f.lastIndexOf('}'); if (i > 0) f = f.slice(0, i) + '  gl_FragColor.rgb = fdUnDisp( gl_FragColor.rgb );' + NL + f.slice(i); achou = true;
+  }
+  if (!achou && !mat.isShaderMaterial) (POST.linearMiss = POST.linearMiss || []).push(mat.type + ':' + (mat.name || ''));   // diagnóstico: material sem ponto de ancoragem ficaria escuro
+  shader.fragmentShader = '#define FD_LINEAR' + NL + FD_GLSL + f;
+}
 const POST = {
   enabled: true, scale: 1, minScale: 0.5, maxScale: 1, bloom: true, shadows: true,
   rt: null, bloomA: null, bloomB: null, cam: new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), scene: new THREE.Scene(),
@@ -48,40 +99,52 @@ const POST = {
   hdr: false,                                   // render targets em half float (valores > 1 chegam ao passe final)
   ae: false, aeStrength: 0.6, aeMin: 0.75, aeMax: 1.4,   // correção de auto-exposição (só com hdr): força e limites do fator
   aeKey: 0.20, aeBand: 1.3,                     // centro (média geométrica) e meia-largura (em ln) da zona morta: L entre ~0,054 e ~0,73 (noite aberta..céu de dia) não corrige nada; só túnel/interior (abaixo) ou claro demais (acima)
-  aeUp: 0.45, aeDown: 1.8                       // constantes de tempo (s): luminância percebida subindo (rápido) / descendo (devagar)
+  aeUp: 0.45, aeDown: 1.8,                      // constantes de tempo (s): luminância percebida subindo (rápido) / descendo (devagar)
+  linear: false, linearDefault: true,           // pipeline linear (ver cabeçalho): ?linear=1 força, ?linear=0 desliga; exige HDR + atmosfera
+  sunDisc: 3.0,                                 // linear: multiplicador (em valor de cor, antes de sRGB->linear) do disco solar, para ser HDR
+  gain: 1.0, lightGamma: 2.2, spotBoost: 1.0, lightDay: 0.7, lightNight: 1.0, sunTintGamma: 1.21,   // linear: ganho de exposição da cena antes do ACES; expoente que traduz as luzes legadas (display) para linear; reforço de luzes pontuais/spot
+  bloomKnee: [1.1, 3.6],                        // linear: limiar (luma linear exposta) do bloom: começa em [0] e vai a 100% em [1]
+  aeKeyLin: 0.09, aeBandLin: 1.4                // linear: centro e meia-largura (ln) da zona morta da auto-exposição, em luminância LINEAR exposta média: equivale à zona de exibição 0,054..0,73 do modo antigo
 };
 const POST_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 POST.mFinal = new THREE.ShaderMaterial({
-  uniforms: { tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNight: { value: 0 }, uBloom: { value: 0.2 }, uTime: { value: 0 }, uAim: { value: 0 }, tAE: { value: null }, uHdr: { value: 0 }, uAEOn: { value: 0 } },
+  uniforms: { tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNight: { value: 0 }, uBloom: { value: 0.2 }, uTime: { value: 0 }, uAim: { value: 0 }, tAE: { value: null }, uHdr: { value: 0 }, uAEOn: { value: 0 }, uLinear: { value: 0 }, uGain: { value: 1 } },
   vertexShader: POST_VERT,
   fragmentShader: `
-    precision highp float; varying vec2 vUv; uniform sampler2D tScene, tBloom, tAE; uniform vec2 uTexel; uniform float uNight, uBloom, uTime, uAim, uHdr, uAEOn;
+    precision highp float; varying vec2 vUv; uniform sampler2D tScene, tBloom, tAE; uniform vec2 uTexel; uniform float uNight, uBloom, uTime, uAim, uHdr, uAEOn, uLinear, uGain;
     float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
+    float lumaA(vec3 c){ if (uLinear > 0.5) c = c / (1.0 + c); return luma(c); }   // detecção de borda do FXAA em valores comprimidos (HDR linear estoura o contraste)
+    vec3 srgbOut(vec3 x){ x = max(x, vec3(0.0)); return mix(x * 12.92, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, x)); }
     vec3 aces(vec3 x){ return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
     // HDR: ombro suave por canal (identidade até K, assíntota em 1); toda amostra da cena já entra com a correção de auto-exposição aplicada
     float gExp = 1.0;
     vec3 shoulder(vec3 x){ const float K = 0.85; return min(x, vec3(K)) + (1.0 - K) * (1.0 - exp(-max(x - K, 0.0) / (1.0 - K))); }
-    vec4 fetchS(vec2 p){ vec4 s = texture2D(tScene, p); s.rgb *= gExp; if (uHdr > 0.5) s.rgb = shoulder(s.rgb); return s; }
+    vec4 fetchS(vec2 p){ vec4 s = texture2D(tScene, p); s.rgb *= gExp; if (uLinear < 0.5 && uHdr > 0.5) s.rgb = shoulder(s.rgb); return s; }
     void main(){
       gExp = mix(1.0, texture2D(tAE, vec2(0.5)).g, uAEOn);
       vec2 uv = vUv, t = uTexel;
       vec3 rgbM = fetchS(uv).rgb, rgbNW = fetchS(uv + vec2(-1.0, -1.0) * t).rgb, rgbNE = fetchS(uv + vec2(1.0, -1.0) * t).rgb,
            rgbSW = fetchS(uv + vec2(-1.0, 1.0) * t).rgb, rgbSE = fetchS(uv + vec2(1.0, 1.0) * t).rgb;
-      float lM = luma(rgbM), lNW = luma(rgbNW), lNE = luma(rgbNE), lSW = luma(rgbSW), lSE = luma(rgbSE);
+      float lM = lumaA(rgbM), lNW = lumaA(rgbNW), lNE = lumaA(rgbNE), lSW = lumaA(rgbSW), lSE = lumaA(rgbSE);
       float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
       vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), ((lNW + lSW) - (lNE + lSE)));
       float dirReduce = max((lNW + lNE + lSW + lSE) * 0.03125, 1.0 / 128.0), rcp = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
       dir = clamp(dir * rcp, vec2(-8.0), vec2(8.0)) * t;
       vec3 a = 0.5 * (fetchS(uv + dir * (1.0 / 3.0 - 0.5)).rgb + fetchS(uv + dir * (2.0 / 3.0 - 0.5)).rgb);
       vec3 b = a * 0.5 + 0.25 * (fetchS(uv + dir * -0.5).rgb + fetchS(uv + dir * 0.5).rgb);
-      float lB = luma(b); vec3 c = (lB < lMin || lB > lMax) ? a : b;
+      float lB = lumaA(b); vec3 c = (lB < lMin || lB > lMax) ? a : b;
       // nitidez leve (CAS simplificado) com as amostras que já temos
-      vec3 blur = (rgbNW + rgbNE + rgbSW + rgbSE) * 0.25; c += (c - blur) * 0.22;
+      vec3 blur = (rgbNW + rgbNE + rgbSW + rgbSE) * 0.25; c = max(c + (c - blur) * 0.22, 0.0);
       // bloom
       c += texture2D(tBloom, uv).rgb * uBloom * gExp;
       // exposição / contraste / saturação (dia e noite) e tom filmico suave
-      c *= mix(1.04, 1.0, uNight); c = (c - 0.5) * mix(1.06, 1.12, uNight) + 0.5; float l = luma(c); c = mix(vec3(l), c, 1.16);
-      c = mix(c, aces(max(c, 0.0) * 1.05), 0.4);
+      if (uLinear > 0.5) {                       // linear: ganho -> ACES completo -> sRGB; depois só um toque de contraste/saturação em valores de exibição
+        c = srgbOut(aces(max(c, 0.0) * uGain));
+        c *= mix(1.04, 1.0, uNight); c = (c - 0.5) * mix(1.06, 1.12, uNight) + 0.5; float l = luma(c); c = mix(vec3(l), c, 1.14);   // mesmo acabamento de exibição do modo antigo (sem a mistura de ACES: ele já foi aplicado inteiro)
+      } else {
+        c *= mix(1.04, 1.0, uNight); c = (c - 0.5) * mix(1.06, 1.12, uNight) + 0.5; float l = luma(c); c = mix(vec3(l), c, 1.16);
+        c = mix(c, aces(max(c, 0.0) * 1.05), 0.4);
+      }
       // vinheta (mais forte ao mirar) e dithering
       vec2 q = uv - 0.5; float v = 1.0 - dot(q, q) * (0.55 + uAim * 0.5); c *= clamp(v, 0.0, 1.0);
       float n = fract(sin(dot(uv * 1000.0 + uTime, vec2(12.9898, 78.233))) * 43758.5453); c += (n - 0.5) / 255.0;
@@ -95,7 +158,8 @@ Object.assign(POST.mFinal.uniforms, {
   uMistColor: { value: new THREE.Color() }
 });
 POST.mFinal.fragmentShader = POST.mFinal.fragmentShader
-  .replace('    float luma', `    uniform sampler2D tDepth;
+  .replace('    float luma', `    ${FD_GLSL}
+    uniform sampler2D tDepth;
     uniform mat4 uWorldFromClip;
     uniform vec3 uEye, uMistColor;
     uniform float uMist, uMistBase;
@@ -115,15 +179,15 @@ POST.mFinal.fragmentShader = POST.mFinal.fragmentShader
       return 1.0-exp(-uMist*distance*density*.20);
     }
     float luma`)
-  .replace('      // exposição', '      if(uMist>0.0)c=mix(c,uMistColor,lowMist(uv));\n      // exposição');
+  .replace('      // exposição', '      if(uMist>0.0)c=mix(c,uLinear>0.5?fdUnDisp(uMistColor):uMistColor,lowMist(uv));\n      // exposição');
 POST.mBright = new THREE.ShaderMaterial({
-  uniforms: { tScene: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uHdr: { value: 0 } }, vertexShader: POST_VERT,
-  fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uTexel; uniform float uHdr;
-    // com HDR cada amostra é limitada (um pixel de sol não vira vaga-lume no blur) e a média também; sem HDR os valores já são <= 1 e nada muda
-    vec3 S(vec2 p){ vec3 c = texture2D(tScene, p).rgb; return uHdr > 0.5 ? min(c, vec3(8.0)) : c; }
+  uniforms: { tScene: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uHdr: { value: 0 }, uLinear: { value: 0 }, uKnee: { value: new THREE.Vector2(1.1, 3.6) } }, vertexShader: POST_VERT,
+  fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uTexel; uniform float uHdr, uLinear; uniform vec2 uKnee;
+    // linear: amostras limitadas a 32 e média a 12 (luz linear exposta; o sol não vira vaga-lume), limiar suave em luma linear. Com HDR (não linear) cada amostra é limitada (um pixel de sol não vira vaga-lume no blur) e a média também; sem HDR os valores já são <= 1 e nada muda
+    vec3 S(vec2 p){ vec3 c = texture2D(tScene, p).rgb; return uHdr > 0.5 ? min(c, vec3(uLinear > 0.5 ? 32.0 : 8.0)) : c; }
     void main(){ vec3 c = S(vUv + vec2(-1.0, -1.0) * uTexel) + S(vUv + vec2(1.0, -1.0) * uTexel) + S(vUv + vec2(-1.0, 1.0) * uTexel) + S(vUv + vec2(1.0, 1.0) * uTexel); c *= 0.25;
-      if (uHdr > 0.5) c = min(c, vec3(2.0));
-      float l = dot(c, vec3(0.299, 0.587, 0.114)); gl_FragColor = vec4(c * smoothstep(0.62, 0.95, l), 1.0); }`, depthTest: false, depthWrite: false
+      if (uHdr > 0.5) c = min(c, vec3(uLinear > 0.5 ? 12.0 : 2.0));
+      float l = dot(c, vec3(0.299, 0.587, 0.114)); gl_FragColor = vec4(c * (uLinear > 0.5 ? smoothstep(uKnee.x, uKnee.y, l) : smoothstep(0.62, 0.95, l)), 1.0); }`, depthTest: false, depthWrite: false
 });
 /* auto-exposição: 1) log da luma em 64x64 (9 amostras bilineares por texel, espalhadas), 2) caixa 4x4 (64->16->4), 3) média final + adaptação temporal.
    O canal R guarda ln(luminância) (half float aceita negativos); o passe de adaptação escreve (ln L adaptada, fator de correção, L adaptada). */
@@ -159,6 +223,7 @@ POST.mBlur = new THREE.ShaderMaterial({
   fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uDir;
     void main(){ vec3 c = texture2D(tScene, vUv).rgb * 0.2270270270 + (texture2D(tScene, vUv + uDir * 1.3846153846).rgb + texture2D(tScene, vUv - uDir * 1.3846153846).rgb) * 0.3162162162 + (texture2D(tScene, vUv + uDir * 3.2307692308).rgb + texture2D(tScene, vUv - uDir * 3.2307692308).rgb) * 0.0702702703; gl_FragColor = vec4(c, 1.0); }`, depthTest: false, depthWrite: false
 });
+for (const m of [POST.mFinal, POST.mBright, POST.mLum, POST.mDown, POST.mAdapt, POST.mBlur]) m.userData.fdSkip = true;
 renderer.shadowMap.autoUpdate = false; POST.st = 0;
 POST.tri = new THREE.Mesh(new THREE.BufferGeometry(), POST.mFinal); POST.tri.frustumCulled = false;
 POST.tri.geometry.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3)); POST.tri.geometry.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
@@ -193,7 +258,7 @@ function postAEInit() {
 }
 function postResize() {
   const w = renderer.domElement.width, h = renderer.domElement.height; if (!w || !h) return;
-  if (!POST._hdrTested) { POST._hdrTested = true; postDetectHDR(); POST.ae = POST.hdr && !/[?&]noae=1/.test(location.search) && postAEInit(); }
+  if (!POST._hdrTested) { POST._hdrTested = true; postDetectHDR(); postDetectLinear(); POST.ae = POST.hdr && !/[?&]noae=1/.test(location.search) && postAEInit(); }
   const sw = Math.max(64, Math.round(w * POST.scale)), sh = Math.max(64, Math.round(h * POST.scale)), opt = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, format: THREE.RGBAFormat, depthBuffer: true, stencilBuffer: false, type: POST.hdr ? THREE.HalfFloatType : THREE.UnsignedByteType };
   if (POST.rt) POST.rt.dispose();
   POST.rt = new THREE.WebGLRenderTarget(sw, sh, opt);
@@ -217,9 +282,36 @@ function postMeasure() {
   m.tScene.value = A.r64.texture; m.uTexel.value.set(1 / 64, 1 / 64); postPass(POST.mDown, A.r16);
   m.tScene.value = A.r16.texture; m.uTexel.value.set(1 / 16, 1 / 16); postPass(POST.mDown, A.r4);
   a.tLum.value = A.r4.texture; a.tPrev.value = A.p[A.i].texture; a.uDt.value = Math.max(0.001, A.dt); a.uInit.value = A.init ? 1 : 0;
-  a.uKey.value = POST.aeKey; a.uBand.value = POST.aeBand; a.uStr.value = POST.aeStrength; a.uMin.value = POST.aeMin; a.uMax.value = POST.aeMax; a.uUp.value = POST.aeUp; a.uDown.value = POST.aeDown;
+  a.uKey.value = POST.linear ? POST.aeKeyLin : POST.aeKey; a.uBand.value = POST.linear ? POST.aeBandLin : POST.aeBand; a.uStr.value = POST.aeStrength; a.uMin.value = POST.aeMin; a.uMax.value = POST.aeMax; a.uUp.value = POST.aeUp; a.uDown.value = POST.aeDown;
   A.i ^= 1; postPass(POST.mAdapt, A.p[A.i]); A.init = false; A.dt = 0;
   u.tAE.value = A.p[A.i].texture; u.uAEOn.value = 1;
+}
+/* LINEAR: traduz as luzes LEGADAS (autoradas para exibição) para luz linear, só durante o desenho da cena (restaura logo depois; o resto do jogo continua mexendo nos valores antigos).
+   Superfície lambertiana de albedo a: antes saía a*(sol*n + ceu) em valores de exibição; agora (a^g * (sol_lin*n + ceu_lin))^(1/g). Casando o lado em sombra (n=0) e o lado iluminado (n=1):
+   ceu_lin = ceu^g, sol_lin = (sol + ceu)^g - ceu^g (g = POST.lightGamma). Luzes pontuais/spot: I^g * spotBoost. Cores de luz: c^g (a tinta antiga estava em espaço de exibição). */
+const POSTLUZ = { list: [], saved: [], t: 0 };
+function postLightsLinear(on) {
+  const S = POSTLUZ.saved;
+  if (!on) { for (let k = S.length - 1; k >= 0; k--) { const e = S[k], l = e.l; l.intensity = e.i; l.color.copy(e.c); if (e.g) l.groundColor.copy(e.g); } S.length = 0; return; }
+  if (POSTLUZ.t-- <= 0) { POSTLUZ.t = 120; POSTLUZ.list.length = 0; scene.traverse(o => { if (o.isLight && !o.isRectAreaLight) POSTLUZ.list.push(o); }); }
+  const g = POST.lightGamma, nf = typeof nightF === 'number' ? nightF : 0, kg = lerp(POST.lightDay, POST.lightNight, nf), H = typeof hemi !== 'undefined' ? Math.max(hemi.intensity, 0) : 0, Hl = Math.pow(H, g);
+  for (const l of POSTLUZ.list) {
+    S.push({ l, i: l.intensity, c: l.color.clone(), g: l.groundColor ? l.groundColor.clone() : null });
+    const I = Math.max(l.intensity, 0);
+    l.intensity = kg * ((l.isHemisphereLight || l.isAmbientLight) ? Math.pow(I, g) : l.isDirectionalLight ? Math.max(Math.pow(I + H, g) - Hl, 0) : Math.pow(I, g) * POST.spotBoost);
+    const gc = l.isDirectionalLight ? POST.sunTintGamma : g;   // sol/lua: a tinta já veio com gama 0,55 (sky.js GAMA_LUZ); 2,2*0,55 = 1,21 devolve ~a razão física da transmitância
+    l.color.r = Math.pow(l.color.r, gc); l.color.g = Math.pow(l.color.g, gc); l.color.b = Math.pow(l.color.b, gc);
+    if (l.groundColor) { l.groundColor.r = Math.pow(l.groundColor.r, g); l.groundColor.g = Math.pow(l.groundColor.g, g); l.groundColor.b = Math.pow(l.groundColor.b, g); }
+  }
+}
+/* decide o modo linear (uma vez, antes de qualquer material compilar): exige HDR (half float) e a atmosfera (domo/fog lineares); no editor só com ?linear=1 */
+function postDetectLinear() {
+  POST.linear = false; const q = location.search;
+  if (/[?&]linear=0/.test(q) || !POST.hdr || /[?&]noatm=1/.test(q)) return;
+  const force = /[?&]linear=1/.test(q);
+  if (!force && (!POST.linearDefault || window.NEON_EDITOR)) return;
+  try { if (!renderer.getContext().getExtension('OES_texture_float_linear')) return; } catch (e) { return; }
+  POST.linear = true;
 }
 /* substitui renderer.render(scene, camera) */
 function postRender(aim) {
@@ -238,9 +330,13 @@ function postRender(aim) {
   const u = POST.mFinal.uniforms;
   // o mapa de sombras é refeito a cada 2 quadros (metade do custo; ninguém percebe) e a cada 3 se o jogo estiver apertado
   POST.st = (POST.st + 1) % (POST.ft > 22 ? 3 : 2); renderer.shadowMap.needsUpdate = POST.st === 0;
-  renderer.setRenderTarget(POST.rt); renderer.render(scene, camera);
+  renderer.setRenderTarget(POST.rt);
+  if (POST.linear) postLightsLinear(true);
+  renderer.render(scene, camera);
+  if (POST.linear) postLightsLinear(false);
   postMeasure();
   u.uHdr.value = POST.hdr ? 1 : 0; POST.mBright.uniforms.uHdr.value = u.uHdr.value;
+  u.uLinear.value = POST.mBright.uniforms.uLinear.value = POST.linear ? 1 : 0; u.uGain.value = POST.gain; POST.mBright.uniforms.uKnee.value.set(POST.bloomKnee[0], POST.bloomKnee[1]);
   u.uMist.value=POST.rt.depthTexture ? (mist?.densidade || 0) : 0;
   if(u.uMist.value>0){
     u.tDepth.value=POST.rt.depthTexture;
@@ -257,7 +353,7 @@ function postRender(aim) {
     POST.mBlur.uniforms.tScene.value = POST.bloomB.texture; POST.mBlur.uniforms.uDir.value.set(0, 1 / bh); postPass(POST.mBlur, POST.bloomA);
     u.tBloom.value = POST.bloomA.texture;
   } else u.tBloom.value = POST.rt.texture;
-  u.tScene.value = POST.rt.texture; u.uBloom.value = doBloom ? lerp(0.22, 0.75, typeof nightF === 'number' ? nightF : 0) : 0; u.uNight.value = typeof nightF === 'number' ? nightF : 0;
+  u.tScene.value = POST.rt.texture; u.uBloom.value = doBloom ? (POST.linear ? lerp(0.30, 0.85, typeof nightF === 'number' ? nightF : 0) : lerp(0.22, 0.75, typeof nightF === 'number' ? nightF : 0)) : 0; u.uNight.value = typeof nightF === 'number' ? nightF : 0;
   u.uTime.value = (performance.now() % 1000) / 1000; u.uAim.value = aim ? 1 : 0;
   postPass(POST.mFinal, null);
 }

@@ -242,8 +242,9 @@ const climaMapa=(()=>{
     const comp=new THREE.Mesh(new THREE.SphereGeometry(2750,24,16),new THREE.ShaderMaterial({
       uniforms:{tClouds:{value:null}},side:THREE.BackSide,transparent:true,depthWrite:false,premultipliedAlpha:true,
       vertexShader:'varying vec4 vClip; void main(){vec4 c=projectionMatrix*modelViewMatrix*vec4(position,1.);vClip=c;gl_Position=c;}',
-      fragmentShader:'varying vec4 vClip; uniform sampler2D tClouds; void main(){gl_FragColor=texture2D(tClouds,vClip.xy/vClip.w*.5+.5);}'
+      fragmentShader:'varying vec4 vClip; uniform sampler2D tClouds; void main(){vec4 t=texture2D(tClouds,vClip.xy/vClip.w*.5+.5);\n#ifdef FD_LINEAR\nt.rgb=t.a>1e-4?fdUnDisp(t.rgb/t.a)*t.a:vec3(0.);\n#endif\ngl_FragColor=t;}'
     }));
+    comp.material.userData.fdLinear=true;passe.material.userData.fdLinear=true;   /* saída em valores de exibição guardada no RT: a composição converte (comp), o passe não */
     comp.renderOrder=-50;comp.frustumCulled=false;comp.visible=false;scene.add(comp);
     function dimensionar(){
       const w=Math.max(64,Math.round(renderer.domElement.width*escala)),h=Math.max(64,Math.round(renderer.domElement.height*escala));
@@ -588,6 +589,12 @@ const climaMapa=(()=>{
     neblina.densidade=SceneRuntime.city ? Math.max(manha*.009,noite*.0058)*(.72+umidade*.55)*(1-chuva*.65) : 0;
     neblina.altura=Math.min(y+3,Math.max(WL,solo)+3+vale*6);
     neblina.cor.copy(tomManha).lerp(tomNoite,nightF*.86).lerp(scene.fog.color,chuva*.28);
+    /* névoa de altura do fog por material (post.js FOGDIR): base fraca sempre ligada + a densidade da neblina do clima; some com ?noatm=1 (FOGDIR.uniforms===null) */
+    if(typeof FOGDIR!=='undefined'&&FOGDIR.uniforms){
+      const f=FOGDIR.uniforms;
+      f.uFdHeightK.value=SceneRuntime.city?(FOGDIR.heightK+neblina.densidade*FOGDIR.heightMist)*(1-chuva*.3):0;
+      f.uFdHeightBase.value=neblina.altura;f.uFdHeightFall.value=FOGDIR.heightFall;
+    }
   }
   function enquadrar(){
     if(!SceneRuntime.city)return;
@@ -665,8 +672,14 @@ const atm=ATM_ON?(()=>{
         vec2 hv=d.xz,hs=normalize(uSun.xz);
         float lh=length(hv),cphi=lh>1e-4?clamp(dot(hv/lh,hs),-1.,1.):1.;
         vec2 uv=vec2(sqrt(acos(cphi)/3.14159265),sqrt(e/1.5707963));
-        vec3 c=srgb(aces(texture2D(uSky,uv).rgb*uExp))+uShift;
+        vec3 cL=texture2D(uSky,uv).rgb*uExp,d0=srgb(aces(cL)),c=d0+uShift;
+        #ifdef FD_LINEAR
+        /* modo linear: o domo emite radiância linear exposta (o passe final faz ACES+sRGB). Dentro da faixa do ACES é a conversão inversa da exibição de sempre;
+           o que o ACES cortaria (brilho do sol, HDR) sobrevive como excesso — é ele que alimenta o bloom e o rolloff do passe final. */
+        gl_FragColor=vec4(fdUnDisp(mix(c,uCinza,uCover)+uRaio)+min(max(cL-fdUnDisp(d0)*1.03,0.),vec3(60.))*(1.-uCover),1.);
+        #else
         gl_FragColor=vec4(mix(c,uCinza,uCover)+uRaio,1.);
+        #endif
       }`
   }));
   /* FOG DIRECIONAL POR PIXEL: a cor da névoa deixa de ser UMA cor por quadro e passa a ser, por pixel, a radiância do céu NA DIREÇÃO DE VISÃO
@@ -677,7 +690,11 @@ const atm=ATM_ON?(()=>{
      A cor direcional entra como DELTA sobre a cor média do quadro (uFdRef = scene.fog.color no fim de atm.cobertura/atualizar): fogColor + (dir - ref)*amt.
      Assim tintas aplicadas depois (nado em camera.js, neblina baixa do postRender com POST desligado) continuam funcionando, e sem delta (dir==ref) é a cor antiga.
      Com ?noatm=1 / sem a LUT este bloco nem roda. Ajustes: FOGDIR.uniforms.uFdAmt.value (0..1; 0 = névoa de uma cor só). */
-  const FD={uFdSky:U.uSky,uFdSun:U.uSun,uFdExp:U.uExp,uFdCinza:U.uCinza,uFdCover:U.uCover,uFdRaio:U.uRaio,uFdShift:U.uShift,uFdRef:{value:new THREE.Color()},uFdAmt:{value:1}};
+  const FD_N=14,FD_ELEV=.0349;   /* tabela do fog: FD_N azimutes relativos ao sol, phi_i = PI*(i/(FD_N-1))^2 (denso perto do sol), elevação fixa de 2° */
+  const tabFd=Array.from({length:FD_N},()=>new THREE.Vector3()),lumFd=[0,0,0],dispFd=[0,0,0];
+  const tabHdr=Array.from({length:FD_N},()=>new THREE.Vector3());
+  const FD={uFdTab:{value:tabFd},uFdHdr:{value:tabHdr},uFdSun:U.uSun,uFdCinza:U.uCinza,uFdCover:U.uCover,uFdRaio:U.uRaio,uFdShift:U.uShift,uFdRef:{value:new THREE.Color()},uFdAmt:{value:1},
+    uFdHeightK:{value:0},uFdHeightBase:{value:0},uFdHeightFall:{value:FOGDIR.heightFall}};
   if(typeof FOGDIR!=='undefined'&&THREE.ShaderChunk&&THREE.ShaderChunk.fog_fragment&&/fogDepth/.test(THREE.ShaderChunk.fog_fragment)){
     const SC=THREE.ShaderChunk;
     SC.fog_pars_vertex='#ifdef USE_FOG\n\tvarying float fogDepth;\n\tvarying vec3 fogDir;\n#endif';
@@ -692,16 +709,26 @@ const atm=ATM_ON?(()=>{
 		uniform float fogNear;
 		uniform float fogFar;
 	#endif
-	uniform sampler2D uFdSky;
+	#define FD_N ${FD_N}
+	uniform vec3 uFdTab[ FD_N ];
+	#ifdef FD_LINEAR
+		uniform vec3 uFdHdr[ FD_N ];
+	#endif
 	uniform vec3 uFdSun, uFdCinza, uFdShift, uFdRef;
-	uniform float uFdExp, uFdCover, uFdRaio, uFdAmt;
-	vec3 fdAces( vec3 x ){ x = max( x, vec3( 0.0 ) ); return clamp( ( x * ( 2.51 * x + 0.03 ) ) / ( x * ( 2.43 * x + 0.59 ) + 0.14 ), 0.0, 1.0 ); }
-	vec3 fdSrgb( vec3 x ){ return mix( x * 12.92, 1.055 * pow( x, vec3( 1.0 / 2.4 ) ) - 0.055, step( 0.0031308, x ) ); }
-	vec3 fdColor( vec3 d ){   // mesma convenção do domo (skyDome): u = sqrt(azimute rel. ao sol / PI), v = sqrt(elevação / (PI/2))
-		float e = asin( clamp( d.y, 0.0087, 0.1045 ) );
+	uniform float uFdCover, uFdRaio, uFdAmt, uFdHeightK, uFdHeightBase, uFdHeightFall;
+	vec3 fdColor( vec3 d, out vec3 exc ){   // cor do céu na direção de visão: interpolação linear na tabela de azimutes (u = sqrt(azimute rel. ao sol / PI), mesma convenção da LUT/domo); sem textura
 		vec2 hv = d.xz, hs = normalize( uFdSun.xz );
 		float lh = length( hv ), cphi = lh > 1e-4 ? clamp( dot( hv / lh, hs ), -1.0, 1.0 ) : 1.0;
-		vec3 c = fdSrgb( fdAces( texture2D( uFdSky, vec2( sqrt( acos( cphi ) / 3.14159265 ), sqrt( e / 1.5707963 ) ) ).rgb * uFdExp ) ) + uFdShift;
+		float u = sqrt( acos( cphi ) / 3.14159265 ) * float( FD_N - 1 );
+		vec3 c = vec3( 0.0 ); exc = vec3( 0.0 );
+		for ( int i = 0; i < FD_N; i ++ ) {
+			float w = max( 1.0 - abs( u - float( i ) ), 0.0 );
+			c += uFdTab[ i ] * w;
+			#ifdef FD_LINEAR
+				exc += uFdHdr[ i ] * w;
+			#endif
+		}
+		c += uFdShift;
 		return mix( c, uFdCinza, uFdCover ) + uFdRaio;
 	}
 #endif`;
@@ -711,12 +738,21 @@ const atm=ATM_ON?(()=>{
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, fogDepth );
 	#endif
-	vec3 fdFogColor = fogColor;
-	if ( uFdAmt > 0.0 ) fdFogColor = max( fogColor + ( fdColor( normalize( fogDir ) ) - uFdRef ) * uFdAmt, vec3( 0.0 ) );
+	if ( uFdHeightK > 0.0 ) {   // névoa de altura exponencial: densidade K*exp(-fall*(h-base)) integrada no raio câmera->fragmento (fogDir = vetor em mundo)
+		float fdL = length( fogDir ), fdH0 = max( cameraPosition.y - uFdHeightBase, -40.0 ), fdX = clamp( uFdHeightFall * fogDir.y, -20.0, 20.0 );
+		float fdF = abs( fdX ) < 0.001 ? 1.0 : ( 1.0 - exp( - fdX ) ) / fdX;
+		fogFactor = 1.0 - ( 1.0 - fogFactor ) * exp( - uFdHeightK * fdL * exp( - uFdHeightFall * fdH0 ) * fdF );
+	}
+	vec3 fdFogColor = fogColor, fdExc = vec3( 0.0 );
+	if ( uFdAmt > 0.0 ) fdFogColor = max( fogColor + ( fdColor( normalize( fogDir ), fdExc ) - uFdRef ) * uFdAmt, vec3( 0.0 ) );
+	#ifdef FD_LINEAR
+		fdFogColor = fdUnDisp( fdFogColor ) + fdExc * ( 1.0 - uFdCover ) * uFdAmt;   // névoa em radiância linear exposta; o excesso HDR (perto do sol) casa com o domo
+	#endif
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, fdFogColor, fogFactor );
 #endif`;
     FOGDIR.uniforms=FD;FOGDIR.on=true;
   }
+  skyDome.material.userData.fdLinear=true;   /* o domo trata o modo linear sozinho (FD_LINEAR no próprio shader) */
   skyDome.renderOrder=-100;   /* primeiro dos opacos, sem depth (testado: desenhá-lo por último com depth test saiu ~0,3 ms mais lento); raio 2600 < far 2800 */
   skyDome.frustumCulled=false;scene.add(skyDome);
   /* lua com fase: esfera sombreada pelo sol (terminador), entre as estrelas (-60) e as nuvens (-50) */
@@ -733,6 +769,19 @@ const atm=ATM_ON?(()=>{
   const fogBase=new THREE.Color(),vdir=new THREE.Vector3();
   let diasLua=0,horaAnt=-1,fase=.5,alt=0,quente=false;
   const norm=(c,out)=>{const m=Math.max(c[0],c[1],c[2],1e-9);out[0]=Math.pow(c[0]/m,GAMA_LUZ);out[1]=Math.pow(c[1]/m,GAMA_LUZ);out[2]=Math.pow(c[2]/m,GAMA_LUZ);return out;};
+  /* tabela do fog (uniforms, sem sampler): radiância do céu a 2° de elevação nos FD_N azimutes relativos ao sol, lida da MESMA LUT (dados) já convertida para exibição
+     (exposição + ACES + sRGB, como o domo). Refeita todo quadro (FD_N amostras bilineares na CPU: desprezível) porque a exposição segue o sol e a LUT é atualizada em fatias. */
+  const desexibir=d=>{const y=Math.min(.985,Math.max(0,d<=.04045?d/12.92:Math.pow((d+.055)/1.055,2.4))),a=2.43*y-2.51,b=.59*y-.03,c=.14*y;return (-b-Math.sqrt(Math.max(b*b-4*a*c,0)))/(2*a);};   /* exibição (sRGB pós-ACES) -> radiância exposta: inverso exato de Atmos.display */
+  function atualizarTabelaFog(expo){
+    for(let i=0;i<FD_N;i++){
+      const f=i/(FD_N-1);Atmos.skyLutSample(dados,W,H,FD_ELEV,Math.PI*f*f,lumFd);
+      Atmos.display(lumFd,expo,dispFd);tabFd[i].set(dispFd[0],dispFd[1],dispFd[2]);
+      if(POST.linear){   /* excesso HDR = radiância exposta que o ACES cortaria (acima da inversa do display); zero fora da vizinhança do sol */
+        const x0=desexibir(dispFd[0]),x1=desexibir(dispFd[1]),x2=desexibir(dispFd[2]);
+        tabHdr[i].set(Math.max(lumFd[0]*expo-x0*1.03,0),Math.max(lumFd[1]*expo-x1*1.03,0),Math.max(lumFd[2]*expo-x2*1.03,0));
+      }
+    }
+  }
   /* fatia a LUT: reinicia quando o sol/altitude mudam; com dt===0 (carga, captura) completa na hora */
   function sincronizar(dt){
     if(job.linha>=H&&(Math.abs(sunDir.y-viva.sinSol)>.0012||Math.abs(alt-viva.alt)>60)){job.linha=0;job.sinSol=sunDir.y;job.alt=alt;}
@@ -749,12 +798,13 @@ const atm=ATM_ON?(()=>{
       sincronizar(dt);
       U.uSun.value.copy(sunDir);
       const expo=Atmos.autoExposure(sunDir.y);U.uExp.value=expo;
+      atualizarTabelaFog(expo);
       /* luz direta: transmittance do sol por cima da atmosfera até a câmera */
       Atmos.sunIrradiance(alt,sunDir.y,E);
       const mx=Math.max(E[0],E[1],E[2]);
       sunLight.intensity=1.15*Math.min(1.25,mx/ref.sunMax);
       norm(E,tmp);sunLight.color.setRGB(tmp[0],tmp[1],tmp[2]);
-      sunMesh.material.color.setRGB(.65+.35*tmp[0],.65+.35*tmp[1],.65+.35*tmp[2]);
+      {const k=POST.linear?POST.sunDisc:1;sunMesh.material.color.setRGB((.65+.35*tmp[0])*k,(.65+.35*tmp[1])*k,(.65+.35*tmp[2])*k);}   /* linear: o disco é HDR (alimenta o bloom/glare); fdLin é ~cúbico acima de 1 */
       /* luz hemisférica: irradiância do céu (LUT) -> cor do ambiente e intensidade */
       const rs=Atmos.luminance(Es)/ref.skyLum;
       hemi.intensity=.18+.5*Math.min(1.25,rs);
