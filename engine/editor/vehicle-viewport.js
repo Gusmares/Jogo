@@ -72,8 +72,7 @@ function createVehicleViewport(hooks) {
     preview.setSize(width, height, false);
     preview.render(scene, camera);
   }
-  const observation = new ResizeObserver(draw);
-  observation.observe(element);
+  const observation = observeResize(element, draw);
 
   /* ---------- órbita e clique ---------- */
   let orbit = null, dragged = false, gizmoUsed = false;

@@ -4,7 +4,7 @@
 const ED = {
   file: MAPDATA.__file || 'maps/world.json', project: window.NEON_PROJECT_INFO || null, map: null, dirty: false, api: false, desktop: false,
   roots: new Map(),            // id -> THREE.Group na cena
-  sel: null, tool: 'translate', snap: true, snapMove: 0.5, snapRot: 15, space: 'world', top: false,
+  sel: null, selection: new Set(), tool: 'translate', snap: true, snapMove: 0.5, snapRot: 15, space: 'world', top: false,
   undo: [], redo: [], pending: null, placing: null, models: [], catalog: null, planDirty: false, listeners: {}
 };
 const edRoot = new THREE.Group(); edRoot.name = 'neon-engine'; scene.add(edRoot);
@@ -13,6 +13,184 @@ const fly = { x: 0, y: 60, z: 0, yaw: 0, pitch: -0.5, speed: 40, rmb: false, mmb
 const edOn = (ev, fn) => (ED.listeners[ev] = ED.listeners[ev] || []).push(fn);
 const edEmit = (ev, a) => (ED.listeners[ev] || []).forEach(f => { try { f(a); } catch (e) { console.error(e); } });
 const r2 = v => Math.round(v * 100) / 100;
+let edVia = null;
+const viaCampo = id => document.getElementById('edRoad' + id);
+function edViaFechar() {
+  if (!edVia) return;
+  edRoot.remove(edVia.preview);
+  edVia.preview.traverse(o => { if (o.userData.ownGeo) o.geometry.dispose(); });
+  if (edVia.root) edVia.root.visible = true;
+  edVia = null;viaCampo('Panel').hidden = true;edAttach();
+}
+function edViaRedesenhar() {
+  const { pontos, preview } = edVia;
+  preview.traverse(o => { if (o.userData.ownGeo) o.geometry.dispose(); });preview.clear();
+  const pontosResolvidos=resolverPontosVia({pontos},id=>ROAD_BEDS.get(id));
+  const malha=mapRoadSpline({ pontos:pontosResolvidos, fechada:edVia.fechada, tipo: viaCampo('Type').value, largura: viaCampo('Width').valueAsNumber,
+    calcada: viaCampo('Sidewalk').valueAsNumber,suavidade:viaCampo('Smooth').valueAsNumber });
+  preview.add(malha);
+  const grade=malha.userData.roadGrade;
+  viaCampo('Grade').textContent=grade
+    ? 'Inclinação máxima '+(grade.inclinacao*100).toFixed(1)+'% · '+(grade.inclinacao>grade.maxGrade+.005?'Cota manual acima do limite recomendado. Afaste os pontos ou reduza o desnível.':grade.obra>12?'Corte ou aterro alto. Considere um contorno.':'Cortes e aterros acompanham o traçado.')
+      +(grade.retornoSobreposto?' Separe os pontos do retorno para evitar vias sobrepostas.':grade.curvaEstreita?' Borda interna ajustada no cotovelo. Afaste os pontos para manter a largura.':'')
+    : '';
+  edVia.cotas=grade?.cotas||[];
+  pontosResolvidos.forEach(([x,z,y],i) => {
+    const ponto = new THREE.Mesh(new THREE.SphereGeometry(.55,10,7),edVia.material);
+    ponto.position.set(x,(edVia.cotas[i]??y??roadBaseHeight(x,z))+.6,z);ponto.userData.ownGeo = true;
+    ponto.scale.setScalar(i===edVia.ponto?1.65:1);
+    preview.add(ponto);
+  });
+  const select = viaCampo('Point');
+  select.replaceChildren(new Option('Adicionar ao final',''),...pontos.map((p,i)=>new Option('Ponto '+(i+1)+(p[3]?' · conexão':''),i)));
+  select.value = edVia.ponto < 0 ? '' : String(edVia.ponto);
+  const atual=pontos[edVia.ponto],cota=edVia.cotas[edVia.ponto];
+  viaCampo('Height').value=atual?.[3]?cota??'':Number.isFinite(atual?.[2])?atual[2]:'';
+  viaCampo('Height').placeholder=Number.isFinite(cota)?'Auto · '+r2(cota)+' m':'Automática';
+  for(const id of ['Height','Lower','Raise'])viaCampo(id).disabled=!atual||!!atual[3];
+  viaCampo('AutoHeight').disabled=!Number.isFinite(atual?.[2])||!!atual[3];
+  viaCampo('Remove').disabled = edVia.ponto < 0;
+  viaCampo('Loop').disabled=pontos.length<3&&!edVia.fechada;
+  viaCampo('Loop').textContent=edVia.fechada?'Reabrir via':'Fechar circuito';
+  viaCampo('Apply').disabled = !grade;
+  viaCampo('Sidewalk').disabled = viaCampo('Type').value === 'terra';
+  const tipo = MAP_ROAD_PROFILES[viaCampo('Type').value];
+  viaCampo('Lanes').textContent = viaCampo('Type').value === 'terra' ? 'Estrada de chão sem demarcação' :
+    '2 faixas por sentido · cerca de '+(Math.max(tipo.larguraMin,viaCampo('Width').valueAsNumber||tipo.largura)/4).toLocaleString('pt-BR',{maximumFractionDigits:2})+' m por faixa';
+}
+function edViaAbrir(novoRamal=false) {
+  if (edVia) { edViaFechar();return; }
+  if (typeof mapRoadSpline !== 'function' || AE.on || SK.on) return;
+  if (TT.on) ttSetOn(false);
+  if (VB.on) vbSetOn(false);
+  if (ED.placing) edCancelPlacing();
+  const def = edDef(ED.sel), existente = !novoRamal&&def?.ref === 'via-spline' ? def : null;
+  const p = existente?.p || {};
+  const tipo = Object.hasOwn(MAP_ROAD_PROFILES,p.tipo) ? p.tipo : novoRamal ? 'terra' : 'rua';
+  const { largura,calcada } = MAP_ROAD_PROFILES[tipo];
+  const root = existente && ED.roots.get(existente.id);
+  if (root) root.visible = false;
+  edVia = { id: existente?.id, root, pontos: (p.pontos||[]).map(p=>p.slice()), fechada:p.fechada===true, ponto:-1, preview:new THREE.Group(),
+    material:edViaAbrir.material ||= new THREE.MeshBasicMaterial({color:0x7ee7da,depthTest:false}) };
+  viaCampo('Name').value = existente?.name || (novoRamal?'Ramal':'Via modular');
+  viaCampo('Branch').hidden=!existente;
+  viaCampo('Type').value = tipo;
+  viaCampo('Width').min = MAP_ROAD_PROFILES[tipo].larguraMin;
+  viaCampo('Width').value = Math.max(MAP_ROAD_PROFILES[tipo].larguraMin,p.largura ?? largura);
+  viaCampo('Sidewalk').value = p.calcada ?? calcada;
+  viaCampo('Smooth').value = p.suavidade ?? 12;
+  viaCampo('Panel').hidden = false;edRoot.add(edVia.preview);edAttach();edViaRedesenhar();
+}
+function edViaPontoNoTerreno(e) {
+  const ray = edMouseRay(e), distancia = edGroundT(ray);
+  if (distancia === null) return null;
+  const hit = ray.at(distancia,new THREE.Vector3());
+  let ponto = [r2(hit.x),r2(hit.z)], menor = Infinity;
+  if(e.altKey)return ponto;
+  const bloqueadas=new Set([edVia.id]);
+  if(edVia.id){
+    const dependentes=new Map();
+    for(const def of ED.map.objects){
+      if(def.ref!=='via-spline')continue;
+      for(const p of def.p?.pontos||[]){
+        if(!p?.[3])continue;
+        const origem=p[3].id;
+        if(!dependentes.has(origem))dependentes.set(origem,[]);
+        dependentes.get(origem).push(def.id);
+      }
+    }
+    for(const id of bloqueadas)for(const filho of dependentes.get(id)||[])bloqueadas.add(filho);
+  }
+  const lista=ROAD_CELLS.get(Math.floor(hit.x/ROAD_CELL_SIZE)+','+Math.floor(hit.z/ROAD_CELL_SIZE))||[];
+  for(const {a,b,dx,dz,l2,pista,id,perfil} of lista){
+    if(bloqueadas.has(id))continue;
+    const t=clamp(((hit.x-a.x)*dx+(hit.z-a.z)*dz)/l2,0,1);
+    const x=a.x+t*dx,z=a.z+t*dz,d=Math.hypot(hit.x-x,hit.z-z);
+    const distanciaRelativa=d/pista;
+    if(distanciaRelativa>=menor||d>pista)continue;
+    menor=distanciaRelativa;
+    ponto=[x,z,lerp(a.y,b.y,t),{id,fracao:lerp(a.roadS,b.roadS,t)/perfil.comprimento}];
+  }
+  return ponto;
+}
+function edViaMoverPonto(indice,ponto){
+  const h=edVia.pontos[indice][2];
+  edVia.pontos[indice]=!ponto[3]&&!edVia.pontos[indice][3]&&Number.isFinite(h)?[ponto[0],ponto[1],h]:ponto;
+}
+function edViaAltura(indice,valor){
+  if(!edVia||indice<0||!edVia.pontos[indice])return;
+  const ponto=edVia.pontos[indice];
+  if(Number.isFinite(valor))ponto[2]=r2(clamp(valor,-100,3000));
+  else ponto.length=2;
+  edViaRedesenhar();
+}
+function edViaAjustarAltura(delta){
+  if(!edVia||edVia.ponto<0)return;
+  const i=edVia.ponto,[x,z,y]=edVia.pontos[i];
+  edViaAltura(i,(y??edVia.cotas[i]??roadBaseHeight(x,z))+delta);
+}
+function edViaClique(e) {
+  const ponto = edViaPontoNoTerreno(e);
+  if (!ponto) return;
+  if (edVia.ponto>=0) { edViaMoverPonto(edVia.ponto,ponto);edVia.ponto=-1; }
+  else if (!edVia.fechada && edVia.pontos.length<128 && !edVia.pontos.some(([x,z])=>Math.hypot(x-ponto[0],z-ponto[1])<.2)) edVia.pontos.push(ponto);
+  edViaRedesenhar();
+}
+function edViaPegarPonto(e,cv) {
+  if (e.shiftKey) return false;
+  const rect = cv.getBoundingClientRect();
+  let escolhido = -1, menor = 15;
+  resolverPontosVia(edVia,id=>ROAD_BEDS.get(id)).forEach(([x,z,y],i) => {
+    const p = new THREE.Vector3(x,(edVia.cotas[i]??y??roadBaseHeight(x,z))+.6,z).project(camera);
+    if (p.z < -1 || p.z > 1) return;
+    const sx = rect.left+(p.x+1)*rect.width/2,sy = rect.top+(1-p.y)*rect.height/2;
+    const d = Math.hypot(e.clientX-sx,e.clientY-sy);
+    if (d<menor){menor=d;escolhido=i;}
+  });
+  if (escolhido<0) return false;
+  if(e.ctrlKey&&edVia.pontos[escolhido][3])return true;
+  const [x,z,y]=edVia.pontos[escolhido];
+  edVia.ponto=escolhido;edVia.arraste={id:e.pointerId,indice:escolhido,vertical:e.ctrlKey,
+    inicioY:e.clientY,base:y??edVia.cotas[escolhido]??roadBaseHeight(x,z),movido:false,
+    fechar:escolhido===0&&edVia.ponto===0&&!e.ctrlKey&&!e.altKey&&!edVia.fechada&&edVia.pontos.length>=3 };
+  cv.setPointerCapture(e.pointerId);edViaRedesenhar();
+  return true;
+}
+function edViaArrastar(e) {
+  const via = edVia;
+  const a=via.arraste;
+  if(a.vertical){
+    const dif=a.inicioY-e.clientY;
+    if(!a.movido&&Math.abs(dif)<2)return;
+    via.pontos[a.indice][2]=r2(clamp(a.base+dif*.09,-100,3000));
+  }else{
+    const ponto = edViaPontoNoTerreno(e);
+    if (!ponto) return;
+    const anterior=via.pontos[a.indice];
+    if(!a.movido&&Math.hypot(anterior[0]-ponto[0],anterior[1]-ponto[1])<.3)return;
+    edViaMoverPonto(a.indice,ponto);
+  }
+  a.movido=true;
+  if (via.quadro) return;
+  via.quadro = requestAnimationFrame(() => {
+    via.quadro = 0;
+    if (edVia===via) edViaRedesenhar();
+  });
+}
+function edViaAplicar() {
+  if (!edVia || viaCampo('Apply').disabled || !viaCampo('Width').checkValidity() || !viaCampo('Sidewalk').checkValidity() || !viaCampo('Smooth').checkValidity()) return;
+  const id = edVia.id || edNewId('via');
+  const tipo = viaCampo('Type').value;
+  const via = { id, type:'prefab', ref:'via-spline', name:viaCampo('Name').value.trim()||'Via modular',
+    pos:[0,0,0], solid:false, walk:false,
+    p:{ tipo, largura:viaCampo('Width').valueAsNumber, calcada:tipo==='terra'?0:viaCampo('Sidewalk').valueAsNumber,
+      suavidade:viaCampo('Smooth').valueAsNumber,pontos:edVia.pontos,fechada:edVia.fechada&&edVia.pontos.length>=3 } };
+  edChange(()=>{
+    const i=ED.map.objects.findIndex(o=>o.id===id);
+    if(i<0) ED.map.objects.push(via);else ED.map.objects[i]=via;
+  });
+  edViaFechar();edReconcile();edSelect(id);edToast('Via aplicada. Use Salvar para gravar no mapa.');
+}
 
 /* ---------------- dados do mapa ---------------- */
 function edNormalize(m) {
@@ -86,6 +264,18 @@ const edShape = (def, kind) => kind === 'object' ? JSON.stringify([def.type, def
 function edDispose(root) { edRoot.remove(root); root.traverse(o => { if (o.isMesh && o.userData.ownGeo) o.geometry.dispose(); }); }
 /* compara o mapa com a cena e corrige só o que mudou */
 function edReconcile() {
+  const vias=ED.map.objects.filter(d=>d.ref==='via-spline');
+  const chave=JSON.stringify(vias);
+  const mudou=typeof aplicarTerrenoVias==='function'&&ED.viasTerreno!==chave;
+  if(mudou){
+    ED.viasTerreno=chave;
+    const pontos=aplicarTerrenoVias(vias);
+    if(pontos.size&&typeof ttRefresh==='function'){
+      let x0=NX,x1=0,z0=NZ,z1=0;
+      for(const i of pontos){const x=i%W1,z=(i-x)/W1;x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
+      ttRefresh(x0-1,x1+1,z0-1,z1+1);
+    }
+  }
   const want = new Map();
   for (const d of ED.map.objects) want.set(d.id, [d, 'object']);
   for (const d of ED.map.vehicles) want.set(d.id, [d, 'vehicle']);
@@ -94,8 +284,8 @@ function edReconcile() {
   for (const [id, [def, kind]] of want) {
     const root = ED.roots.get(id); let js = JSON.stringify(def);
     if (!root) { edPlaceRoot(id, def, kind); continue; }
-    if (root.userData.json === js) { root.userData.def = def; continue; }
-    if (edShape(JSON.parse(root.userData.json), kind) !== edShape(def, kind)) { const keep = ED.sel === id; edDispose(root); ED.roots.delete(id); edPlaceRoot(id, def, kind); if (keep) edAttach(); }
+    if (root.userData.json === js && !(mudou&&def.ref==='via-spline')) { root.userData.def = def; continue; }
+    if ((mudou&&def.ref==='via-spline') || edShape(JSON.parse(root.userData.json), kind) !== edShape(def, kind)) { const keep = ED.sel === id; edDispose(root); ED.roots.delete(id); edPlaceRoot(id, def, kind); if (keep) edAttach(); }
     else {
       /* item gerado por ferramenta (tag, ex. 'packs-auto' de tools/scatter-packs.js) que o usuário mexeu passa a ser DO USUÁRIO: perde a tag e sobrevive a uma nova geração */
       if (kind === 'object' && def.tag) { try { const old = JSON.parse(root.userData.json); if (old.tag === def.tag && JSON.stringify([old.pos, old.rot, old.scale]) !== JSON.stringify([def.pos, def.rot, def.scale])) { delete def.tag; js = JSON.stringify(def); } } catch (e) { /* json antigo ilegível: mantém */ } }
@@ -103,7 +293,8 @@ function edReconcile() {
     }
   }
   edWorldSync();
-  if (ED.sel && !ED.roots.has(ED.sel) && !wEnt(ED.sel)) ED.sel = null;
+  for (const id of ED.selection) if (!ED.roots.has(id) && !wEnt(id)) ED.selection.delete(id);
+  if (!ED.selection.has(ED.sel)) ED.sel = ED.selection.values().next().value || null;
   edAttach(); edEmit('scene'); edEmit('select');
 }
 /* algo mudou nos dados de um objeto (painel de propriedades) */
@@ -178,12 +369,18 @@ function edGroundBelow(x, y, z, skip) {
 /* ---------------- seleção e gizmo ---------------- */
 const tc = new THREE.TransformControls(camera, renderer.domElement); tc.setSize(0.9); scene.add(tc);
 const selBox = new THREE.BoxHelper(undefined, 0xffc400); selBox.visible = false; selBox.material.depthTest = false; selBox.renderOrder = 999; scene.add(selBox);
-function edSelect(id) { ED.sel = id && (ED.roots.has(id) || wEnt(id)) ? id : null; edAttach(); edEmit('select'); }
+function edSelect(id, ids = [id]) {
+  ED.selection = new Set(ids.filter(key => key && (ED.roots.has(key) || wEnt(key))));
+  ED.sel = ED.selection.has(id) ? id : ED.selection.values().next().value || null;
+  edAttach();
+  edEmit('select');
+}
 function edAttach() {
+  if (ED.selection.size > 1) { tc.detach(); selBox.visible = selWBox.visible = false; return; }
   if (wEnt(ED.sel)) return edAttachWorld();
   selWBox.visible = false;
   const r = ED.sel && ED.roots.get(ED.sel);
-  if (!r || ED.tool === 'select' || ED.placing || TT.on || VB.on || SK.on || AE.on) { tc.detach(); } else {
+  if (!r || edVia || r.userData.def?.ref === 'via-spline' || ED.tool === 'select' || ED.placing || TT.on || VB.on || SK.on || AE.on) { tc.detach(); } else {
     const kind = r.userData.kind, mode = kind !== 'object' && ED.tool === 'scale' ? 'translate' : ED.tool;
     tc.attach(r); tc.setMode(mode); tc.setSpace(kind !== 'object' ? 'local' : ED.space);
     tc.showX = tc.showZ = !(mode === 'rotate' && kind !== 'object'); tc.showY = true;
@@ -297,13 +494,21 @@ function edRotatePlacing(deg) { if (ED.placing) { ED.placing.yaw = ((ED.placing.
 
 /* ---------------- ações ---------------- */
 function edDelete() {
-  const id = ED.sel; if (!id) return;
-  if (isW(id)) { edChange(() => { ED.map.world[id.slice(2)] = { del: 1 }; }); ED.sel = null; edReconcile(); edToast('Apagado do mapa original (dá para restaurar na lista da cena)'); return; }
-  if (id === 'spawn') { edChange(() => { delete ED.map.spawn; }); }
-  else edChange(() => { ED.map.objects = ED.map.objects.filter(o => o.id !== id); ED.map.vehicles = ED.map.vehicles.filter(o => o.id !== id); });
-  ED.sel = null; edReconcile(); edToast('Apagado');
+  const ids = ED.selection;
+  if (!ids.size) return;
+  edChange(() => {
+    if (ids.has('spawn')) delete ED.map.spawn;
+    ED.map.objects = ED.map.objects.filter(o => !ids.has(o.id));
+    ED.map.vehicles = ED.map.vehicles.filter(o => !ids.has(o.id));
+    for (const id of ids) if (isW(id)) ED.map.world[id.slice(2)] = { del: 1 };
+  });
+  ED.selection = new Set();
+  ED.sel = null;
+  edReconcile();
+  edToast(ids.size > 1 ? ids.size + ' itens apagados · Ctrl+Z desfaz' : 'Apagado');
 }
 function edDuplicate() {
+  if (ED.selection.size > 1) return;
   const id = ED.sel; if (isW(id)) { edToast('Prédios do mapa original ainda não duplicam: use um objeto da biblioteca.'); return; }
   const def = id && id !== 'spawn' && edDef(id); if (!def) return;
   const copy = JSON.parse(JSON.stringify(def)), kind = edKind(id); delete copy.tag; copy.id = edNewId(kind === 'vehicle' ? 'v' : 'o');
@@ -351,13 +556,24 @@ async function edSave() {
   catch (e) { edToast('Não salvou: ' + e.message, 5000); return false; }
 }
 async function edPlay(modelId, track) {
+  if (edVia && !track) {
+    edViaAplicar();
+    if(edVia){edToast('A via precisa de dois pontos válidos antes do teste.');return;}
+  }
   if (ED.dirty && !(await edSave())) return;
   const hit = edHitPoint(edCenterRay()), p = hit ? hit.p : new THREE.Vector3(fly.x, carGroundHeight(fly.x, fly.z), fly.z);
-  const h = ((fly.yaw / DEG + 180) % 360 + 360) % 360, b = { x: p.x, y: p.y, z: p.z, h };
+  const h = ((fly.yaw / DEG + 180) % 360 + 360) % 360;
+  const b = { x: p.x, y: p.y, z: p.z, h, map:ED.file, weather:climaMapa.modo, weatherHour:hour, sea:waterMode };
+  const def=typeof ROAD_BEDS==='undefined'?null:ROAD_BEDS.get(ED.sel);
+  if(def&&!track){
+    const a=def.amostras[0],fim=def.amostras[Math.min(4,def.amostras.length-1)];
+    const dir=fim.clone().sub(a);dir.y=0;dir.normalize();
+    b.x=fim.x+dir.z*def.largura*.13;b.z=fim.z-dir.x*def.largura*.13;b.y=fim.y+.08;b.h=Math.atan2(dir.x,dir.z)/DEG;
+  }
   if (typeof modelId === 'string') b.car = modelId;
   if (typeof track === 'string') b.track = track;                            // estação da pista de testes
   if (ED.desktop) { try { await edApi('play', b); } catch (e) { edToast(e.message); } }
-  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : ''), '_blank');
+  else window.open(((ED.project && ED.project.manifest && ED.project.manifest.entry) || 'index.html') + '?test=' + [b.x, b.y, b.z, b.h].map(v => v.toFixed(2)).join(',') + '&map=' + encodeURIComponent(b.map) + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : '') + '&weather=' + encodeURIComponent(b.weather) + '&weatherHour=' + b.weatherHour + '&sea=' + encodeURIComponent(b.sea), '_blank');
 }
 /* acompanha uma tarefa demorada (importar, gerar .exe) e devolve o resultado */
 async function edJob(id, onLog) {
@@ -386,6 +602,9 @@ function edKeyDown(e) {
     if (!edTyping(e) && (e.target === document.body || e.target === renderer.domElement)) e.stopImmediatePropagation();
     return;
   }
+  const menu = e.target.closest?.('.ed-command-menu');
+  if (menu && (['Enter', 'Space', 'Tab'].includes(e.code) || (menu.open && e.code === 'Escape'))) return;
+  if (e.target.closest?.('#edSceneLayers') && ['Enter', 'Space', 'Tab'].includes(e.code)) return;
   if (AE.on && aeKey(e)) return;                                     // editor de animação: atalhos próprios (E/W, Espaço, I, Del, Ctrl+Z/Y/S/C/V, Esc)
   if (SK.on && skKey(e)) return;                                     // editor de sockets: atalhos próprios (W/E, Espaço, Ctrl+Z/Y/S, Esc)
   if (edTyping(e)) return;
@@ -396,14 +615,14 @@ function edKeyDown(e) {
   if (c && e.code === 'KeyY') { e.preventDefault(); edRedo(); return; }
   if (c && e.code === 'KeyD') { e.preventDefault(); edDuplicate(); return; }
   if (e.code === 'F5') { e.preventDefault(); edPlay(); return; }
-  if (e.code === 'Escape') { if (AE.on) aeSetOn(false); else if (SK.on) skSetOn(false); else if (TT.on) ttSetOn(false); else if (VB.on) vbSetOn(false); else if (ED.placing) edCancelPlacing(); else edSelect(null); return; }
+  if (e.code === 'Escape') { if (AE.on) aeSetOn(false); else if (SK.on) skSetOn(false); else if (TT.on) ttSetOn(false); else if (VB.on) vbSetOn(false); else if (edVia) edViaFechar(); else if (ED.placing) edCancelPlacing(); else edSelect(null); return; }
   if (e.code === 'Delete' || e.code === 'Backspace') { e.preventDefault(); edDelete(); return; }
   if (fly.rmb || c) return;                                          // voando: WASD/QE são da câmera
   if (ED.placing && e.code === 'KeyR') { edRotatePlacing(e.shiftKey ? -15 : 15); edMovePlacing(edLastMouse); return; }
   const tools = { KeyQ: 'select', KeyW: 'translate', KeyE: 'rotate', KeyR: 'scale' };
   if (tools[e.code]) { edSetTool(tools[e.code]); return; }
   if (e.code === 'KeyF') edFocus();
-  if (e.code === 'KeyG') edDrop();
+  if (e.code === 'KeyG' && ED.selection.size < 2) edDrop();
   if (e.code === 'KeyT') edSetTop(!ED.top);
   if (e.code === 'KeyB') ttSetOn(!TT.on);
   if (e.code === 'KeyV') vbSetOn(!VB.on);
@@ -425,6 +644,7 @@ function edInstallInput() {
   for (const t of ['mousedown', 'mouseup', 'mousemove', 'wheel', 'click', 'contextmenu']) addEventListener(t, e => { if (e.target === cv) { e.stopImmediatePropagation(); if (t === 'contextmenu') e.preventDefault(); } }, true);
   cv.addEventListener('pointerdown', e => {
     cv.focus(); fly.lx = e.clientX; fly.ly = e.clientY; fly.moved = 0;
+    if (e.button === 0 && edVia && !TT.on && !VB.on && !SK.on && !AE.on && edViaPegarPonto(e,cv)) return;
     if (e.button === 2) { fly.rmb = true; cv.setPointerCapture(e.pointerId); if (ED.placing) { /* botão direito também cancela a colocação se não arrastar */ } }
     if (e.button === 1) { fly.mmb = true; cv.setPointerCapture(e.pointerId); e.preventDefault(); }
     if (e.button === 0 && TT.on) { cv.setPointerCapture(e.pointerId); ttStrokeBegin(e); }
@@ -432,6 +652,7 @@ function edInstallInput() {
   });
   cv.addEventListener('pointermove', e => {
     edLastMouse = { clientX: e.clientX, clientY: e.clientY };
+    if (edVia?.arraste?.id === e.pointerId) { edViaArrastar(e);return; }
     const dx = e.clientX - fly.lx, dy = e.clientY - fly.ly; fly.lx = e.clientX; fly.ly = e.clientY; fly.moved += Math.abs(dx) + Math.abs(dy);
     if (AE.on) { if (fly.mmb || (fly.rmb && e.shiftKey)) aePan(dx, dy); else if (fly.rmb || ((e.buttons & 1) && !AE.drag && !AE.tc.axis && fly.moved > 5)) aeOrbit(dx, dy); }
     else if (SK.on) { if (fly.rmb || fly.mmb) skOrbit(dx, dy); }
@@ -444,6 +665,10 @@ function edInstallInput() {
     else if (!fly.rmb && !fly.mmb) { const t = edGroundT(edMouseRay(e)); if (t !== null) edEmit('cursor', edRay.ray.at(t, new THREE.Vector3())); }
   });
   cv.addEventListener('pointerup', e => {
+    if (edVia?.arraste?.id === e.pointerId) {
+      if(edVia.arraste.fechar&&!edVia.arraste.movido){edVia.fechada=true;edVia.ponto=-1;}
+      edVia.arraste = null;edViaRedesenhar();return;
+    }
     if (e.button === 2) { fly.rmb = false; if (ED.placing && fly.moved < 4) edCancelPlacing(); }
     if (e.button === 1) fly.mmb = false;
     if (e.button === 0 && AE.on) { if (fly.moved < 5 && !AE.drag && !AE.tc.axis) aePick(e); return; }
@@ -451,9 +676,13 @@ function edInstallInput() {
     if (e.button === 0 && TT.on) { ttStrokeEnd(); return; }
     if (e.button === 0 && VB.on) { vbEnd(); return; }
     if (e.button === 0 && fly.moved < 5 && !tc.dragging) {
-      if (ED.placing) edCommitPlacing(e.shiftKey);
+      if (edVia) edViaClique(e);
+      else if (ED.placing) edCommitPlacing(e.shiftKey);
       else if (!tc.axis) edSelect(edPick(e));
     }
+  });
+  cv.addEventListener('lostpointercapture', e => {
+    if (edVia?.arraste?.id === e.pointerId) { edVia.arraste = null;edViaRedesenhar(); }
   });
   cv.addEventListener('wheel', e => {
     e.preventDefault();
@@ -478,13 +707,16 @@ function edFrame(now) {
   edFlyUpdate(dt); if (SK.on) skFrame(dt); if (AE.on) aeFrame(dt);
   if (TT.stroke) ttApply(dt);
   if (VB.stroke) vbFrame(dt);
-  windU.value = now / 1000;
+  Env.advance(dt); windU.value = Env.t;
   const look = new THREE.Vector3(); camera.getWorldDirection(look); const t = ED.top ? fly.y - carGroundHeight(fly.x, fly.z) : 60;
   camTarget.set(fly.x + look.x * t, 0, fly.z + look.z * t);
   sunLight.target.position.set(camTarget.x, 0, camTarget.z); sunLight.position.set(camTarget.x + sunDir.x * 160, Math.max(sunDir.y, 0.15) * 160, camTarget.z + sunDir.z * 160);
-  sunMesh.position.copy(camera.position).addScaledVector(sunDir, 2000); moonMesh.position.copy(camera.position).addScaledVector(sunDir, -2000); stars.position.copy(camera.position);
-  water.position.x = camera.position.x; water.position.z = camera.position.z;
-  waterNormal.offset.set(WREP * camera.position.x / 6000 + now * 0.000004 * 60, -WREP * camera.position.z / 6000 + now * 0.0000025 * 60);
+  sunMesh.position.copy(camera.position).addScaledVector(sunDir, 2000); moonMesh.position.copy(camera.position).addScaledVector(moonDir, 2000); stars.position.copy(camera.position);
+  updateSky(dt);
+  applySwamp();
+  climaMapa.enquadrar();
+  updateWaterVisual(now);
+  if(document.querySelector('.ed-weather-menu[open]'))edWeatherSync();
   if (typeof lhBeam !== 'undefined') lhBeam.rotation.y = now / 1500;
   updateVegetationCulling();
   if (selBox.visible && ED.sel && ED.roots.get(ED.sel)) selBox.setFromObject(ED.roots.get(ED.sel));
@@ -495,7 +727,7 @@ function edFrame(now) {
 /* ---------------- partida ---------------- */
 async function edStart() {
   removeEventListener('resize', resize);                         // o jogo dimensiona pela janela; o editor, pela área do viewport
-  new ResizeObserver(edResize).observe(document.getElementById('viewport')); edResize();
+  observeResize(document.getElementById('viewport'),edResize); edResize();
   ED.map = edNormalize(JSON.parse(JSON.stringify(MAPDATA)));
   try { const p = await edApi('ping'); ED.api = true; ED.desktop = !!p.desktop; } catch (e) { ED.api = false; }
   // câmera: volta onde estava (recarregar a planta), senão no ponto de partida, senão no centro de SP

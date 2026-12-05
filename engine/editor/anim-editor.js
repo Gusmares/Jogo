@@ -774,7 +774,7 @@ function aeBuildTimeline() {
     b('−', () => aeZoomTl(1 / 1.3), 'Menos zoom (Ctrl+roda)'), b('+', () => aeZoomTl(1.3), 'Mais zoom'), b('Ajustar', aeFitTl, 'Cabe a duração toda'));
   const onlyKeys = U.cOnlyKeys.firstChild; onlyKeys.checked = T.onlyKeys; onlyKeys.addEventListener('change', () => { T.onlyKeys = onlyKeys.checked; T.dirty = true; });
   const rz = document.getElementById('aeTlResize'); rz.addEventListener('pointerdown', e => { rz.setPointerCapture(e.pointerId); const y0 = e.clientY, h0 = root.offsetHeight; const mv = ev => { const h = Math.max(120, Math.min(innerHeight * 0.65, h0 + (y0 - ev.clientY))); document.getElementById('edApp').style.setProperty('--ae-h', h + 'px'); }; const up = () => { rz.removeEventListener('pointermove', mv); rz.removeEventListener('pointerup', up); aeResizeTl(); }; rz.addEventListener('pointermove', mv); rz.addEventListener('pointerup', up); });
-  new ResizeObserver(aeResizeTl).observe(document.getElementById('aeTlWrap')); aeTlEvents(T.cv); atInit();
+  observeResize(document.getElementById('aeTlWrap'),aeResizeTl); aeTlEvents(T.cv); atInit();
 }
 function aeResizeTl() {
   const T = AE.tl, wrap = document.getElementById('aeTlWrap'); if (!T.cv || !wrap) return; const w = wrap.clientWidth, h = wrap.clientHeight; if (!w || !h) return; const d = window.devicePixelRatio || 1;

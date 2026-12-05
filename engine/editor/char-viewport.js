@@ -112,7 +112,7 @@ function createCharViewport(hooks) {
     }
     lines.commit(); gl.render(scene, camera);
   }
-  const obs = new ResizeObserver(draw); obs.observe(element);
+  const obs = observeResize(element, draw);
 
   /* ---------- órbita, zoom e seleção de corpo ---------- */
   let orbit = null, dragged = false;
