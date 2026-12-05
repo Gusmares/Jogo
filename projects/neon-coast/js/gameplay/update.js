@@ -33,7 +33,9 @@ function updateFootBody(dt,rt){
   const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.player||{walkSpeed:4.8,sprintSpeed:9,aimSpeed:2.7,jumpSpeed:7.5};
   const wade=Hq(player.x,player.z)<WL;
   /* 2) velocidade desejada */
-  const sp=IA&&IA.walking?IA.speed:(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*(wade?0.6:1)*(IA&&IA.scale?IA.scale.speed:1);
+  const areia=!wade&&typeof sampleCarGround==='function'&&areiaDoTerreno(player.x,player.z)&&sampleCarGround(player.x,player.z).name==='areia';
+  const piso=wade?.6:areia?lerp(wantSprint?.84:.90,.98,umidadeAreia(gy0)):1;
+  const sp=IA&&IA.walking?IA.speed:(wantSprint?cfg.sprintSpeed:aimingNow?cfg.aimSpeed:cfg.walkSpeed)*piso*(IA&&IA.scale?IA.scale.speed:1);
   const lc=player.locoCtx||(player.locoCtx={});lc.sp=sp;lc.sprint=wantSprint;lc.aiming=!!aimingNow;lc.air=!wasGround;lc.stunned=stunned;lc.camA=cam.a;
   rt.claim('locomotion','Animated',{dt,input:{l:I.l,mag:I.mag,dx:I.dx,dz:I.dz,sprint:wantSprint,aim:!!aimingNow,jump:!!keys.Space}});   // dono do root (char-trace.js)
   if(player.mv===undefined)Locomotion.init(player);
@@ -113,10 +115,15 @@ function updateAICar(c,dt){
   c.speed+=clamp(target-c.speed,-24*dt,6*dt);if(c.speed>0.3)c.h+=clamp(diff*3,-1.7,1.7)*dt;c.steer=clamp(diff,-0.5,0.5);driveCar(c,dt);
 }
 let carPhysicsAccumulator=0,carSimTick=0;
+const MAX_CAR_STEPS=4;
 function updateCars(dt){
   updateSimLod(dt);                                                   // quem está longe (car-physics.js)
+  /* Teto de sub-passos por quadro (evita a espiral da morte: quadro lento -> mais passos -> quadro mais lento; medido em stress-density: 2 -> ~6 passos a 12 fps).
+     Com MAX_CAR_STEPS=4 a simulação segue em tempo real até ~30 fps; abaixo disso fica em câmera lenta em vez de travar. O excedente é descartado. */
   carPhysicsAccumulator=Math.min(.15,carPhysicsAccumulator+dt);
-  while(carPhysicsAccumulator+1e-9>=CarPhysics.STEP){stepCars(CarPhysics.STEP);carPhysicsAccumulator-=CarPhysics.STEP;}
+  let carSteps=0;
+  while(carPhysicsAccumulator+1e-9>=CarPhysics.STEP&&carSteps<MAX_CAR_STEPS){stepCars(CarPhysics.STEP);carPhysicsAccumulator-=CarPhysics.STEP;carSteps++;}
+  if(carPhysicsAccumulator>CarPhysics.STEP)carPhysicsAccumulator=CarPhysics.STEP;
   for(const c of cars)if(usesCarPhysics(c)&&!c.sleep)renderCarPhysics(c);
   if(typeof updateDamageEffects==='function')updateDamageEffects(dt);
   if(typeof updateBikeCrashes==='function')updateBikeCrashes(dt);       // motos caídas: sumir/levantar (bike-crash.js)
