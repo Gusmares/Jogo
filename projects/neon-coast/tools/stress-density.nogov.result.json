@@ -1,0 +1,826 @@
+{
+ "info": {
+  "when": "2026-12-05T03:04:32.266Z",
+  "electron": "45.4.1",
+  "chrome": "156.0.8078.100",
+  "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+  "cpuThreads": 12,
+  "ramGB": 16,
+  "os": "10.0.26300"
+ },
+ "config": {
+  "cars": [
+   20,
+   100,
+   200
+  ],
+  "npcs": [
+   50,
+   150,
+   300
+  ],
+  "warm": 10,
+  "measure": 10,
+  "nogov": true,
+  "baseline": true,
+  "size": [
+   1920,
+   1080
+  ],
+  "vsync": false,
+  "map": "maps/world.json",
+  "hour": 12,
+  "sweep": 0.6283
+ },
+ "env": {
+  "canvas": [
+   1904,
+   993
+  ],
+  "dpr": 1,
+  "window": [
+   1904,
+   993
+  ],
+  "map": "maps/world.json",
+  "legacyCity": true,
+  "hour": 12,
+  "shadows": true,
+  "governor": false,
+  "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+  "glVersion": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+  "timerQuery": true
+ },
+ "crashes": [],
+ "rows": [
+  {
+   "carsWanted": 0,
+   "npcsWanted": 0,
+   "carsAlive": 0,
+   "npcsAlive": 0,
+   "frames": 864,
+   "fps": 86.53,
+   "fps1pLow": 22.73,
+   "intervalMs": {
+    "p50": 8.3,
+    "p95": 40.3,
+    "p99": 44,
+    "max": 322.6
+   },
+   "cpuMs": {
+    "mean": 10.14,
+    "p50": 7,
+    "p95": 41.6,
+    "p99": 50.1,
+    "max": 55
+   },
+   "simMsMean": 1.82,
+   "renderSubmitMsMean": 8.31,
+   "gpuMs": {
+    "p50": 9.03,
+    "p95": 10.46,
+    "p99": 11.44,
+    "n": 850
+   },
+   "drawCalls": {
+    "mean": 298,
+    "max": 444
+   },
+   "triangles": {
+    "mean": 1203458,
+    "max": 1547649
+   },
+   "heapMB": {
+    "mean": 506.96,
+    "max": 537.94
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 3308,
+    "malhas": 2232,
+    "malhasVisiveis": 359,
+    "skinned": 27,
+    "luzes": 6,
+    "geometrias": 528,
+    "texturas": 233,
+    "programas": 71,
+    "carros": 6,
+    "carrosTrafego": 0,
+    "carrosNoFrustum": 0,
+    "carrosAte100m": 0,
+    "npcs": 0,
+    "npcsAndando": 0,
+    "npcsNoFrustum": 0,
+    "npcsAte100m": 0,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 0,
+   "phasesMs": {
+    "updateCars": 0.26,
+    "updatePeds": 0.11,
+    "updatePolice": 0.05,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.37,
+    "drawMinimap": 0.09,
+    "updateCamera": 0.01,
+    "updateSky": 0.05,
+    "updateWaterVisual": 0.01,
+    "updateSfx": 0.05,
+    "updateRadio": 0.05,
+    "postRender": 8.31
+   }
+  },
+  {
+   "carsWanted": 20,
+   "npcsWanted": 50,
+   "carsAlive": 20,
+   "npcsAlive": 50,
+   "frames": 790,
+   "fps": 79.3,
+   "fps1pLow": 33.78,
+   "intervalMs": {
+    "p50": 12,
+    "p95": 16.5,
+    "p99": 29.6,
+    "max": 58.4
+   },
+   "cpuMs": {
+    "mean": 11.5,
+    "p50": 11,
+    "p95": 15.3,
+    "p99": 19.9,
+    "max": 26.5
+   },
+   "simMsMean": 3.69,
+   "renderSubmitMsMean": 7.81,
+   "gpuMs": {
+    "p50": 10.08,
+    "p95": 11.66,
+    "p99": 12.94,
+    "n": 792
+   },
+   "drawCalls": {
+    "mean": 416,
+    "max": 584
+   },
+   "triangles": {
+    "mean": 1329342,
+    "max": 1688835
+   },
+   "heapMB": {
+    "mean": 529.45,
+    "max": 563.83
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 5013,
+    "malhas": 2545,
+    "malhasVisiveis": 415,
+    "skinned": 57,
+    "luzes": 6,
+    "geometrias": 613,
+    "texturas": 281,
+    "programas": 71,
+    "carros": 31,
+    "carrosTrafego": 20,
+    "carrosNoFrustum": 7,
+    "carrosAte100m": 2,
+    "npcs": 50,
+    "npcsAndando": 50,
+    "npcsNoFrustum": 13,
+    "npcsAte100m": 9,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 29,
+   "phasesMs": {
+    "updateCars": 1.04,
+    "updatePeds": 0.94,
+    "updatePolice": 0.22,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.34,
+    "drawMinimap": 0.1,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.03,
+    "updateSfx": 0.11,
+    "updateRadio": 0.11,
+    "postRender": 7.81
+   }
+  },
+  {
+   "carsWanted": 100,
+   "npcsWanted": 50,
+   "carsAlive": 100,
+   "npcsAlive": 50,
+   "frames": 416,
+   "fps": 41.72,
+   "fps1pLow": 21.01,
+   "intervalMs": {
+    "p50": 22.7,
+    "p95": 35.3,
+    "p99": 47.6,
+    "max": 104.9
+   },
+   "cpuMs": {
+    "mean": 22.82,
+    "p50": 21.5,
+    "p95": 31.8,
+    "p99": 42.6,
+    "max": 115.3
+   },
+   "simMsMean": 10.31,
+   "renderSubmitMsMean": 12.52,
+   "gpuMs": {
+    "p50": 11.19,
+    "p95": 14.07,
+    "p99": 23.14,
+    "n": 418
+   },
+   "drawCalls": {
+    "mean": 624,
+    "max": 837
+   },
+   "triangles": {
+    "mean": 1638553,
+    "max": 2370997
+   },
+   "heapMB": {
+    "mean": 606.21,
+    "max": 632.23
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 7861,
+    "malhas": 3505,
+    "malhasVisiveis": 521,
+    "skinned": 73,
+    "luzes": 6,
+    "geometrias": 883,
+    "texturas": 338,
+    "programas": 73,
+    "carros": 111,
+    "carrosTrafego": 100,
+    "carrosNoFrustum": 28,
+    "carrosAte100m": 15,
+    "npcs": 50,
+    "npcsAndando": 50,
+    "npcsNoFrustum": 13,
+    "npcsAte100m": 9,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 20,
+   "phasesMs": {
+    "updateCars": 6.51,
+    "updatePeds": 1.73,
+    "updatePolice": 0.43,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.33,
+    "drawMinimap": 0.12,
+    "updateCamera": 0.01,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.07,
+    "updateSfx": 0.15,
+    "updateRadio": 0.13,
+    "postRender": 12.52
+   }
+  },
+  {
+   "carsWanted": 200,
+   "npcsWanted": 50,
+   "carsAlive": 200,
+   "npcsAlive": 50,
+   "frames": 157,
+   "fps": 15.84,
+   "fps1pLow": 1.23,
+   "intervalMs": {
+    "p50": 40.7,
+    "p95": 62.7,
+    "p99": 814.6,
+    "max": 2701.2
+   },
+   "cpuMs": {
+    "mean": 61.9,
+    "p50": 39,
+    "p95": 55.1,
+    "p99": 812.3,
+    "max": 2696.3
+   },
+   "simMsMean": 23.23,
+   "renderSubmitMsMean": 38.68,
+   "gpuMs": {
+    "p50": 12.48,
+    "p95": 16.02,
+    "p99": 421.19,
+    "n": 159
+   },
+   "drawCalls": {
+    "mean": 908,
+    "max": 1193
+   },
+   "triangles": {
+    "mean": 1796787,
+    "max": 2234743
+   },
+   "heapMB": {
+    "mean": 550.31,
+    "max": 575.46
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 11666,
+    "malhas": 4740,
+    "malhasVisiveis": 841,
+    "skinned": 96,
+    "luzes": 6,
+    "geometrias": 1204,
+    "texturas": 400,
+    "programas": 82,
+    "carros": 213,
+    "carrosTrafego": 200,
+    "carrosNoFrustum": 60,
+    "carrosAte100m": 36,
+    "npcs": 50,
+    "npcsAndando": 50,
+    "npcsNoFrustum": 10,
+    "npcsAte100m": 10,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 21,
+   "phasesMs": {
+    "updateCars": 17.8,
+    "updatePeds": 2.51,
+    "updatePolice": 1.09,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.31,
+    "drawMinimap": 0.11,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.11,
+    "updateSfx": 0.18,
+    "updateRadio": 0.14,
+    "postRender": 38.68
+   }
+  },
+  {
+   "carsWanted": 20,
+   "npcsWanted": 150,
+   "carsAlive": 20,
+   "npcsAlive": 150,
+   "frames": 467,
+   "fps": 46.94,
+   "fps1pLow": 25.64,
+   "intervalMs": {
+    "p50": 20.8,
+    "p95": 34.6,
+    "p99": 39,
+    "max": 47.5
+   },
+   "cpuMs": {
+    "mean": 20.1,
+    "p50": 19.3,
+    "p95": 28.2,
+    "p99": 34.3,
+    "max": 43.5
+   },
+   "simMsMean": 7.15,
+   "renderSubmitMsMean": 12.94,
+   "gpuMs": {
+    "p50": 12.22,
+    "p95": 15.74,
+    "p99": 17.07,
+    "n": 469
+   },
+   "drawCalls": {
+    "mean": 507,
+    "max": 693
+   },
+   "triangles": {
+    "mean": 1439682,
+    "max": 1816144
+   },
+   "heapMB": {
+    "mean": 619.91,
+    "max": 646.25
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 9219,
+    "malhas": 2677,
+    "malhasVisiveis": 535,
+    "skinned": 177,
+    "luzes": 6,
+    "geometrias": 1214,
+    "texturas": 449,
+    "programas": 82,
+    "carros": 34,
+    "carrosTrafego": 20,
+    "carrosNoFrustum": 3,
+    "carrosAte100m": 5,
+    "npcs": 150,
+    "npcsAndando": 150,
+    "npcsNoFrustum": 46,
+    "npcsAte100m": 29,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 18,
+   "phasesMs": {
+    "updateCars": 2.6,
+    "updatePeds": 2.57,
+    "updatePolice": 0.36,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.35,
+    "drawMinimap": 0.13,
+    "updateCamera": 0.01,
+    "updateSky": 0.05,
+    "updateWaterVisual": 0.04,
+    "updateSfx": 0.1,
+    "updateRadio": 0.11,
+    "postRender": 12.94
+   }
+  },
+  {
+   "carsWanted": 100,
+   "npcsWanted": 150,
+   "carsAlive": 100,
+   "npcsAlive": 149,
+   "frames": 334,
+   "fps": 33.52,
+   "fps1pLow": 18.94,
+   "intervalMs": {
+    "p50": 28.5,
+    "p95": 43.7,
+    "p99": 52.8,
+    "max": 76.7
+   },
+   "cpuMs": {
+    "mean": 28.53,
+    "p50": 27.6,
+    "p95": 37.8,
+    "p99": 44.1,
+    "max": 52.9
+   },
+   "simMsMean": 13.26,
+   "renderSubmitMsMean": 15.27,
+   "gpuMs": {
+    "p50": 11.87,
+    "p95": 14.83,
+    "p99": 16.25,
+    "n": 336
+   },
+   "drawCalls": {
+    "mean": 697,
+    "max": 935
+   },
+   "triangles": {
+    "mean": 1593090,
+    "max": 1939261
+   },
+   "heapMB": {
+    "mean": 677.01,
+    "max": 700.52
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 11902,
+    "malhas": 3654,
+    "malhasVisiveis": 641,
+    "skinned": 187,
+    "luzes": 6,
+    "geometrias": 1460,
+    "texturas": 472,
+    "programas": 81,
+    "carros": 114,
+    "carrosTrafego": 100,
+    "carrosNoFrustum": 39,
+    "carrosAte100m": 21,
+    "npcs": 149,
+    "npcsAndando": 149,
+    "npcsNoFrustum": 43,
+    "npcsAte100m": 26,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 17,
+   "phasesMs": {
+    "updateCars": 7.25,
+    "updatePeds": 3.85,
+    "updatePolice": 0.53,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.32,
+    "drawMinimap": 0.13,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.07,
+    "updateSfx": 0.13,
+    "updateRadio": 0.12,
+    "postRender": 15.27
+   }
+  },
+  {
+   "carsWanted": 200,
+   "npcsWanted": 150,
+   "carsAlive": 200,
+   "npcsAlive": 150,
+   "frames": 186,
+   "fps": 18.69,
+   "fps1pLow": 14.01,
+   "intervalMs": {
+    "p50": 52.4,
+    "p95": 68.2,
+    "p99": 71.4,
+    "max": 72.7
+   },
+   "cpuMs": {
+    "mean": 52.25,
+    "p50": 51.3,
+    "p95": 62.8,
+    "p99": 75.4,
+    "max": 77.6
+   },
+   "simMsMean": 32.66,
+   "renderSubmitMsMean": 19.59,
+   "gpuMs": {
+    "p50": 13.77,
+    "p95": 16.39,
+    "p99": 17.79,
+    "n": 188
+   },
+   "drawCalls": {
+    "mean": 955,
+    "max": 1299
+   },
+   "triangles": {
+    "mean": 1752514,
+    "max": 2154031
+   },
+   "heapMB": {
+    "mean": 729.8,
+    "max": 755.4
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 15434,
+    "malhas": 4868,
+    "malhasVisiveis": 789,
+    "skinned": 206,
+    "luzes": 6,
+    "geometrias": 1807,
+    "texturas": 510,
+    "programas": 83,
+    "carros": 217,
+    "carrosTrafego": 200,
+    "carrosNoFrustum": 69,
+    "carrosAte100m": 40,
+    "npcs": 150,
+    "npcsAndando": 150,
+    "npcsNoFrustum": 43,
+    "npcsAte100m": 31,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 19,
+   "phasesMs": {
+    "updateCars": 24.14,
+    "updatePeds": 5.96,
+    "updatePolice": 0.79,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.31,
+    "drawMinimap": 0.15,
+    "updateCamera": 0.01,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.13,
+    "updateSfx": 0.15,
+    "updateRadio": 0.1,
+    "postRender": 19.59
+   }
+  },
+  {
+   "carsWanted": 20,
+   "npcsWanted": 300,
+   "carsAlive": 20,
+   "npcsAlive": 300,
+   "frames": 296,
+   "fps": 29.73,
+   "fps1pLow": 11.56,
+   "intervalMs": {
+    "p50": 30.3,
+    "p95": 52.3,
+    "p99": 86.5,
+    "max": 97.7
+   },
+   "cpuMs": {
+    "mean": 32.38,
+    "p50": 29.6,
+    "p95": 51.1,
+    "p99": 82.7,
+    "max": 102.2
+   },
+   "simMsMean": 13.41,
+   "renderSubmitMsMean": 18.97,
+   "gpuMs": {
+    "p50": 13.23,
+    "p95": 19.25,
+    "p99": 29.72,
+    "n": 298
+   },
+   "drawCalls": {
+    "mean": 711,
+    "max": 1043
+   },
+   "triangles": {
+    "mean": 1751454,
+    "max": 2435946
+   },
+   "heapMB": {
+    "mean": 805.25,
+    "max": 842.13
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 14793,
+    "malhas": 2968,
+    "malhasVisiveis": 763,
+    "skinned": 333,
+    "luzes": 6,
+    "geometrias": 1842,
+    "texturas": 633,
+    "programas": 83,
+    "carros": 43,
+    "carrosTrafego": 20,
+    "carrosNoFrustum": 8,
+    "carrosAte100m": 7,
+    "npcs": 300,
+    "npcsAndando": 300,
+    "npcsNoFrustum": 91,
+    "npcsAte100m": 71,
+    "npcsEmFisica": 1
+   },
+   "fillMs": 45,
+   "phasesMs": {
+    "updateCars": 5.41,
+    "updatePeds": 5.7,
+    "updatePolice": 0.57,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.34,
+    "drawMinimap": 0.18,
+    "updateCamera": 0.01,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.05,
+    "updateSfx": 0.15,
+    "updateRadio": 0.11,
+    "postRender": 18.97
+   }
+  },
+  {
+   "carsWanted": 100,
+   "npcsWanted": 300,
+   "carsAlive": 100,
+   "npcsAlive": 300,
+   "frames": 219,
+   "fps": 22.05,
+   "fps1pLow": 14.9,
+   "intervalMs": {
+    "p50": 44,
+    "p95": 58.5,
+    "p99": 67.1,
+    "max": 71.3
+   },
+   "cpuMs": {
+    "mean": 43.96,
+    "p50": 42.8,
+    "p95": 54.6,
+    "p99": 66.3,
+    "max": 70
+   },
+   "simMsMean": 23.09,
+   "renderSubmitMsMean": 20.87,
+   "gpuMs": {
+    "p50": 13.55,
+    "p95": 16.65,
+    "p99": 19.53,
+    "n": 221
+   },
+   "drawCalls": {
+    "mean": 926,
+    "max": 1196
+   },
+   "triangles": {
+    "mean": 1973266,
+    "max": 2464832
+   },
+   "heapMB": {
+    "mean": 597.8,
+    "max": 623.65
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 17357,
+    "malhas": 3846,
+    "malhasVisiveis": 819,
+    "skinned": 345,
+    "luzes": 6,
+    "geometrias": 2099,
+    "texturas": 674,
+    "programas": 83,
+    "carros": 124,
+    "carrosTrafego": 100,
+    "carrosNoFrustum": 29,
+    "carrosAte100m": 19,
+    "npcs": 300,
+    "npcsAndando": 300,
+    "npcsNoFrustum": 88,
+    "npcsAte100m": 71,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 15,
+   "phasesMs": {
+    "updateCars": 12.18,
+    "updatePeds": 8.4,
+    "updatePolice": 0.77,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.3,
+    "updateTrafficLights": 0.01,
+    "drawMinimap": 0.17,
+    "updateCamera": 0.01,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.09,
+    "updateSfx": 0.14,
+    "updateRadio": 0.11,
+    "postRender": 20.87
+   }
+  },
+  {
+   "carsWanted": 200,
+   "npcsWanted": 300,
+   "carsAlive": 200,
+   "npcsAlive": 300,
+   "frames": 144,
+   "fps": 14.56,
+   "fps1pLow": 9.98,
+   "intervalMs": {
+    "p50": 66.9,
+    "p95": 86,
+    "p99": 100.2,
+    "max": 108.1
+   },
+   "cpuMs": {
+    "mean": 66.86,
+    "p50": 66.1,
+    "p95": 76.8,
+    "p99": 98.4,
+    "max": 110.1
+   },
+   "simMsMean": 41.49,
+   "renderSubmitMsMean": 25.37,
+   "gpuMs": {
+    "p50": 17.15,
+    "p95": 19.38,
+    "p99": 20.61,
+    "n": 146
+   },
+   "drawCalls": {
+    "mean": 1116,
+    "max": 1373
+   },
+   "triangles": {
+    "mean": 2072301,
+    "max": 2499556
+   },
+   "heapMB": {
+    "mean": 655.12,
+    "max": 678.35
+   },
+   "charGovernorScale": 1,
+   "census": {
+    "objetosNaCena": 20666,
+    "malhas": 5042,
+    "malhasVisiveis": 933,
+    "skinned": 358,
+    "luzes": 6,
+    "geometrias": 2412,
+    "texturas": 696,
+    "programas": 82,
+    "carros": 227,
+    "carrosTrafego": 200,
+    "carrosNoFrustum": 57,
+    "carrosAte100m": 25,
+    "npcs": 300,
+    "npcsAndando": 300,
+    "npcsNoFrustum": 87,
+    "npcsAte100m": 66,
+    "npcsEmFisica": 0
+   },
+   "fillMs": 19,
+   "phasesMs": {
+    "updateCars": 26.38,
+    "updatePeds": 12.39,
+    "updatePolice": 0.85,
+    "updateWeapons": 0.02,
+    "updateVegetationCulling": 0.3,
+    "updateTrafficLights": 0.01,
+    "drawMinimap": 0.18,
+    "updateCamera": 0.01,
+    "updateSky": 0.04,
+    "updateWaterVisual": 0.14,
+    "updateSfx": 0.15,
+    "updateRadio": 0.13,
+    "postRender": 25.37
+   }
+  }
+ ]
+}
