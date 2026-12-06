@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_fluence_pmpr",
+  "status": "draft",
+  "displayName": "Renault Fluence PMPR",
+  "model": {
+    "asset": "gtav_fluence_pmpr",
+    "hash": "7b33966c3ddf582820688116fc74973f40af0ebf4f61c9dc0a50b949afea4334"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_tor",
+  "status": "draft",
+  "displayName": "Viatura TOR",
+  "model": {
+    "asset": "gtav_tor",
+    "hash": "a79e27febc94d6334c4aac5d181283814d55a03437097c20384e149d02c6a437"
+  }
+}

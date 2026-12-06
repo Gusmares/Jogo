@@ -184,7 +184,7 @@ if(renderer) iniciar();
 function iniciar(){
   renderer.setPixelRatio(Math.min(2,devicePixelRatio));
   document.body.append(renderer.domElement);
-  cena.add(new THREE.HemisphereLight('#f0ffe4','#546360',2));
+  const ambiente=new THREE.HemisphereLight('#f0ffe4','#546360',2);cena.add(ambiente);
   const sol=new THREE.DirectionalLight('#fff7df',.75);sol.position.set(-350,500,-250);cena.add(sol);
   function malha(geometry,cor){
     const mesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color:cor}));
@@ -216,6 +216,9 @@ function iniciar(){
   geometria.computeVertexNormals();
   malha(geometria,'#ffffff').material.vertexColors=true;
   const agua=malha(new THREE.PlaneGeometry(18000,18000),'#336a84');agua.rotation.x=-Math.PI/2;agua.position.y=-.5;
+  const clima=criarClimaIlha(cena,ambiente,sol,agua,{
+    seletor:document.getElementById('clima'),rotulo:document.getElementById('climaAtual')
+  });
   const cores={br:'#343a46',rua:'#565f65',terra:'#ad7961'};
   const larguras={br:12,rua:8,terra:6};
   const ruas={vertices:[],indices:[]};
@@ -471,20 +474,17 @@ function iniciar(){
   }
   const lateral=new THREE.Vector3();
   const vista=new THREE.Vector3(0,9200,2050);
-  const neblina=cena.fog;
   const nomes={br:'Rodovia asfaltada',rua:'Rua asfaltada',terra:'Estrada de chão','':'Fora da pista'};
   let ultima=performance.now();
   function quadro(agora){
     requestAnimationFrame(quadro);
     const dt=Math.min(.04,(agora-ultima)/1000);ultima=agora;
     if(modo==='mapa'){
-      cena.fog=null;
       foco.y=Math.max(0,alturaEm(foco.x,foco.z))*suave(.7,.2,distancia);
       camera.position.copy(vista).multiplyScalar(distancia*Math.min(1.6,Math.max(1,1.15/camera.aspect))).add(foco);
       camera.lookAt(foco);
       status.textContent='Role para aproximar · arraste para mover';
     }else{
-      cena.fog=neblina;
       if(keys.has('KeyR'))reiniciar();
       const tipo=pista(), max=tipo==='terra'?19:tipo?34:10;
       const gas=pressionado('KeyW','ArrowUp')-pressionado('KeyS','ArrowDown');
@@ -505,6 +505,7 @@ function iniciar(){
       const inclinacao=(declive*100).toLocaleString('pt-BR',{maximumFractionDigits:1,signDisplay:'always'});
       status.textContent=Math.round(Math.abs(vel)*3.6)+' km/h · '+nomes[tipo]+' · Inclinação '+inclinacao+'% · WASD ou setas · R reinicia';
     }
+    clima.atualizar(dt,camera,modo==='mapa');
     renderer.render(cena,camera);
   }
   function ajustar(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);}

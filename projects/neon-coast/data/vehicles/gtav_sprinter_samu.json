@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_sprinter_samu",
+  "status": "draft",
+  "displayName": "Mercedes-Benz Sprinter SAMU",
+  "model": {
+    "asset": "gtav_sprinter_samu",
+    "hash": "8051836c06ac549b08cfc13a2b670229fc2c824536c5b61a9719f421e5eb8ea0"
+  }
+}

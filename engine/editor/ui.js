@@ -59,7 +59,11 @@ function libItems() {
   if (libTab === 'prefab') return Object.entries(MAP_PREFABS).filter(([k, v]) => m(v.name + ' ' + v.cat)).map(([k, v]) => ({ key: 'p:' + k, cat: v.cat, name: v.name, tpl: { type: 'prefab', ref: k },
     thumb: () => mapBuildObject({ type: 'prefab', ref: k }) }));
   const kinds = libTab === 'model' ? ['object3d', 'object', 'prop'] : ['car', 'bike', 'bus'];
-  const group = model => libTab === 'vehicle' ? VEHICLE_CATALOG_GROUPS[model.catalogClass || 'other'] : model.cat || KIND_NAME[model.kind] || model.kind;
+  const group = model => {
+    if (libTab !== 'vehicle') return model.cat || KIND_NAME[model.kind] || model.kind;
+    if (model.id.startsWith('gtav_')) return 'Novos modelos de veículos';
+    return VEHICLE_CATALOG_GROUPS[model.catalogClass || 'other'] || VEHICLE_CATALOG_GROUPS.other;
+  };
   const compareGroup = libTab === 'vehicle'
     ? (a, b) => group(a).localeCompare(group(b), 'pt-BR')
     : (a, b) => kinds.indexOf(a.kind) - kinds.indexOf(b.kind) || String(a.cat || '').localeCompare(String(b.cat || ''));
@@ -82,20 +86,81 @@ function renderLib() {
 }
 
 /* ---------------- cena (lista) ---------------- */
+const layerKinds = {
+  spawn: ['Partida', 'M12 22V3m0 1h9l-3 4 3 4h-9'],
+  vehicle: ['Veículo', 'M5 11l2-5h10l2 5 2 2v5h-3v2h-3v-2H9v2H6v-2H3v-5zM5 11h14M6 15h2m8 0h2'],
+  road: ['Via', 'M4 21Q4 11 14 11t6-8M11 21q0-4 6-4t4-4'],
+  object: ['Objeto', 'm12 3 8 4.5v9L12 21l-8-4.5v-9L12 3zM4 7.5l8 4.5 8-4.5M12 12v9'],
+  world: ['Original', 'm12 3 9 5-9 5-9-5zM3 12l9 5 9-5M3 16l9 5 9-5']
+};
+let layerRows = [], layerAnchor = null, layerTransient = null;
+function layerText(text) {
+  return text.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+}
+function selectLayer(id, event) {
+  const anchor = ED.selection.has(layerAnchor) ? layerAnchor : ED.sel;
+  const start = layerRows.findIndex(row => row.id === anchor);
+  const end = layerRows.findIndex(row => row.id === id);
+  if (event.shiftKey && start >= 0 && end >= 0) {
+    layerAnchor = anchor;
+    edSelect(id, layerRows.slice(Math.min(start, end), Math.max(start, end) + 1).map(row => row.id));
+  } else if (event.ctrlKey || event.metaKey) {
+    const ids = new Set(ED.selection);
+    if (ids.has(id)) ids.delete(id); else ids.add(id);
+    layerAnchor = ids.has(id) ? id : null;
+    edSelect(id, [...ids]);
+  } else {
+    layerAnchor = id;
+    edSelect(id);
+  }
+}
+function paintLayerSelection() {
+  for (const row of $e('edOutliner').querySelectorAll('[data-layer]')) {
+    row.setAttribute('aria-pressed', ED.selection.has(row.dataset.layer));
+  }
+  const count = ED.selection.size;
+  const visible = layerRows.filter(row => ED.selection.has(row.id)).length;
+  $e('edOutDelete').disabled = !count;
+  $e('edLayerSelection').textContent = count
+    ? count.toLocaleString('pt-BR') + (count === 1 ? ' selecionado' : ' selecionados') + (visible < count ? ' · ' + (count - visible) + ' fora do filtro' : '')
+    : 'Shift + clique seleciona um intervalo';
+}
+function transientLayer() {
+  return isW(ED.sel) && !ED.map.world[ED.sel.slice(2)] ? ED.sel : null;
+}
 function renderOutliner() {
-  const box = $e('edOutliner'), q = $e('edOutSearch').value.trim().toLowerCase(); box.textContent = '';
+  const box = $e('edOutliner'), top = box.scrollTop;
+  const query = layerText($e('edOutSearch').value.trim()), category = $e('edOutKind').value;
   const rows = [];
-  if (ED.map.spawn) rows.push(['spawn', 'Ponto de partida', 'partida']);
-  for (const d of ED.map.vehicles) rows.push([d.id, edLabel(d), 'carro']);
-  for (const d of ED.map.objects) rows.push([d.id, edLabel(d), d.type === 'model' ? 'modelo' : (MAP_PREFABS[d.ref] || {}).cat || '']);
-  const W = Object.entries(ED.map.world || {}); if (ED.sel && ED.sel.startsWith('w:') && !ED.map.world[ED.sel.slice(2)]) W.unshift([ED.sel.slice(2), {}]);
-  for (const [wid, ov] of W) rows.push(['w:' + wid, edLabel(null, 'w:' + wid), ov.del ? 'original · apagado' : Object.keys(ov).length ? 'original · alterado' : 'original']);
-  $e('edCount').textContent = ED.map.objects.length + ' objetos · ' + ED.map.vehicles.length + ' carros · ' + Object.keys(ED.map.world || {}).length + ' alterações no original';
-  const shown = rows.filter(r => !q || (r[1] + ' ' + r[0] + ' ' + r[2]).toLowerCase().includes(q));
-  if (!shown.length) box.append(el('p', { class: 'ed-empty' }, rows.length ? 'Nada com esse nome.' : 'O mapa ainda não tem objetos colocados. Escolha algo na biblioteca à esquerda.'));
-  for (const [id, name, tag] of shown.slice(0, 600))
-    box.append(el('div', { class: 'ed-row' + (ED.sel === id ? ' on' : ''), onclick: () => edSelect(id), ondblclick: () => { edSelect(id); edFocus(); } }, el('span', {}, name), el('small', {}, tag + ' · ' + id)));
-  if (shown.length > 600) box.append(el('p', { class: 'ed-empty' }, '… e mais ' + (shown.length - 600) + '. Use o filtro.'));
+  const add = (id, name, kind, tag = layerKinds[kind][0], deleted = false) => rows.push({id, name, kind, tag, deleted});
+  if (ED.map.spawn) add('spawn', 'Ponto de partida', 'spawn');
+  for (const d of ED.map.vehicles) add(d.id, edLabel(d), 'vehicle');
+  for (const d of ED.map.objects) {
+    const kind = d.ref === 'via-spline' ? 'road' : 'object';
+    add(d.id, edLabel(d), kind, kind === 'road' ? 'Via modular' : ['model', 'gltf'].includes(d.type) ? 'Modelo 3D' : MAP_PREFABS[d.ref]?.cat);
+  }
+  layerTransient = transientLayer();
+  if (layerTransient) add(layerTransient, edLabel(null, layerTransient), 'world');
+  for (const [wid, ov] of Object.entries(ED.map.world)) {
+    const id = 'w:' + wid;
+    add(id, edLabel(null, id), 'world', ov.del ? 'Original · apagado' : 'Original · alterado', !!ov.del);
+  }
+  layerRows = rows.filter(row => (!category || row.kind === category) && (!query || layerText(row.name + ' ' + row.id + ' ' + row.tag).includes(query)));
+  $e('edCount').textContent = layerRows.length.toLocaleString('pt-BR') + (layerRows.length === rows.length ? ' itens' : ' de ' + rows.length.toLocaleString('pt-BR'));
+  $e('edOutSelectAll').disabled = !layerRows.length;
+  const fragment = document.createDocumentFragment();
+  for (const { id, name, kind, tag, deleted } of layerRows) {
+    const icon = el('span', { class: 'ed-layer-icon', 'aria-hidden': 'true' });
+    icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="' + layerKinds[kind][1] + '"/></svg>';
+    const row = el('button', { type: 'button', class: 'ed-layer-row', 'data-layer': id, 'data-kind': kind, 'data-deleted': deleted ? 'true' : null, title: name + ' · ' + tag + ' · ' + id,
+      onclick: event => selectLayer(id, event), ondblclick: event => { if (!event.shiftKey && !event.ctrlKey && !event.metaKey) edFocus(); } },
+      icon, el('span', { class: 'ed-layer-name' }, name), el('small', {}, tag));
+    fragment.append(row);
+  }
+  if (!layerRows.length) fragment.append(el('p', { class: 'ed-empty' }, 'Nenhuma camada neste filtro.'));
+  box.replaceChildren(fragment);
+  box.scrollTop = top;
+  paintLayerSelection();
 }
 
 /* ---------------- propriedades ---------------- */
@@ -136,6 +201,10 @@ function renderInspector() {
   if (TT.on) return renderTerrainPanel(box);
   if (VB.on) return renderVegPanel(box);
   if (ED.placing) { box.append(el('p', { class: 'ed-empty' }, 'Colocando: ', el('b', {}, edLabel(ED.placing.def)), '. Clique no mapa. R gira 15°, Shift+clique coloca vários, Esc ou botão direito cancela.')); return; }
+  if (ED.selection.size > 1) {
+    box.append(el('p', { class: 'ed-empty' }, 'Selecione uma camada para editar suas propriedades.'));
+    return;
+  }
   if (!def) {
     box.append(el('p', { class: 'ed-empty' }, 'Nada selecionado. Clique num objeto do mapa ou da lista.'),
       el('div', { class: 'ed-actions' }, el('button', { onclick: edSetSpawnHere }, 'Ponto de partida aqui'), el('button', { onclick: () => edSelect('spawn'), disabled: !ED.map.spawn }, 'Ver ponto de partida')),
@@ -326,24 +395,119 @@ function onCursor(p) {
 }
 function setLibTab(t) { libTab = t; document.querySelectorAll('[data-lib]').forEach(b => b.classList.toggle('on', b.dataset.lib === t)); renderLib(); }
 
+function edWeatherSync() {
+  const slider=$e('edHour'), output=$e('edHourVal');
+  const minutes=Math.floor(hour*60+1e-6)%1440;
+  const label=String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+  if(output.value!==label){output.value=label;slider.value=hour;}
+}
+
 function edUiStart() {
   // a interface do editor não repassa teclado/mouse para o jogo que está carregado por baixo
   for (const id of ['edTop', 'edLeft', 'edRight', 'edStatus', 'edModal']) for (const t of ['keydown', 'keyup', 'mousedown', 'mouseup', 'mousemove', 'wheel', 'click']) $e(id).addEventListener(t, e => e.stopPropagation());
   document.querySelectorAll('[data-tool]').forEach(b => b.addEventListener('click', () => edSetTool(b.dataset.tool)));
   document.querySelectorAll('[data-lib]').forEach(b => b.addEventListener('click', () => setLibTab(b.dataset.lib)));
+  document.querySelectorAll('[data-lib-open]').forEach(b => b.addEventListener('click', () => {
+    setLibTab(b.dataset.libOpen);
+    $e('edLibSearch').focus();
+  }));
+  const menus = [...document.querySelectorAll('.ed-command-menu')];
+  document.addEventListener('click', e => {
+    for (const menu of menus) if (!menu.contains(e.target)) menu.open = false;
+  }, true);
+  for (const menu of menus) {
+    const summary = menu.querySelector('summary');
+    menu.addEventListener('toggle', () => {
+      if (menu.open) for (const other of menus) if (other !== menu) other.open = false;
+    });
+    menu.addEventListener('click', e => {
+      if (e.target.closest('button:not(:disabled)')) {
+        if (menu.contains(document.activeElement)) summary.focus();
+        menu.open = false;
+      }
+    });
+    menu.addEventListener('keydown', e => {
+      if (e.key === 'Escape' && menu.open) {
+        e.preventDefault();
+        menu.open = false;
+        summary.focus();
+      }
+    });
+  }
   $e('edLibSearch').addEventListener('input', renderLib); $e('edOutSearch').addEventListener('input', renderOutliner);
+  $e('edOutKind').addEventListener('change', renderOutliner);
+  $e('edOutSelectAll').addEventListener('click', () => {
+    layerAnchor = layerRows[0]?.id;
+    edSelect(layerAnchor, layerRows.map(row => row.id));
+  });
+  $e('edOutDelete').addEventListener('click', edDelete);
   $e('edSnap').addEventListener('click', () => edSetSnap(!ED.snap)); $e('edSpace').addEventListener('click', () => edSetSpace(ED.space === 'world' ? 'local' : 'world'));
   $e('edTopView').addEventListener('click', () => edSetTop(!ED.top));
   $e('edUndo').addEventListener('click', edUndo); $e('edRedo').addEventListener('click', edRedo);
   $e('edSave').addEventListener('click', edSave); $e('edPlay').addEventListener('click', edPlay); $e('edBuild').addEventListener('click', openBuild);
+  $e('edRoads').disabled = typeof mapRoadSpline !== 'function';
+  $e('edRoads').addEventListener('click', () => edViaAbrir());
+  viaCampo('Type').addEventListener('change', () => {
+    const perfil = MAP_ROAD_PROFILES[viaCampo('Type').value];
+    viaCampo('Width').min = perfil.larguraMin;
+    viaCampo('Width').value = perfil.largura;viaCampo('Sidewalk').value = perfil.calcada;
+    edViaRedesenhar();
+  });
+  for (const campo of ['Width','Sidewalk','Smooth']) viaCampo(campo).addEventListener('input', edViaRedesenhar);
+  viaCampo('Height').addEventListener('change',()=>{
+    const campo=viaCampo('Height');
+    if(campo.validity.badInput||campo.validity.rangeOverflow||campo.validity.rangeUnderflow){edViaRedesenhar();return;}
+    edViaAltura(edVia.ponto,campo.valueAsNumber);
+  });
+  viaCampo('Lower').addEventListener('click',()=>edViaAjustarAltura(-1));
+  viaCampo('Raise').addEventListener('click',()=>edViaAjustarAltura(1));
+  viaCampo('AutoHeight').addEventListener('click',()=>edViaAltura(edVia.ponto));
+  viaCampo('Point').addEventListener('change', () => {
+    edVia.ponto = viaCampo('Point').value === '' ? -1 : Number(viaCampo('Point').value);edViaRedesenhar();
+  });
+  viaCampo('Remove').addEventListener('click', () => {
+    if (!edVia || edVia.ponto < 0) return;
+    edVia.pontos.splice(edVia.ponto,1);edVia.ponto = -1;edViaRedesenhar();
+  });
+  viaCampo('Apply').addEventListener('click', edViaAplicar);
+  viaCampo('Cancel').addEventListener('click', edViaFechar);
+  viaCampo('Branch').addEventListener('click', () => { edViaFechar(); edViaAbrir(true); });
+  viaCampo('Loop').addEventListener('click', () => {
+    edVia.fechada=!edVia.fechada;
+    edVia.ponto=-1;
+    edViaRedesenhar();
+  });
   $e('edPlayInterior').addEventListener('click', () => edPlay(undefined, 'interior'));
   $e('edPlan').addEventListener('click', openPlan); $e('edExport').addEventListener('click', openExport); $e('edTerrain').addEventListener('click', () => ttSetOn(!TT.on)); $e('edVeg').addEventListener('click', () => vbSetOn(!VB.on)); edOn('terrain', renderInspector); $e('edImport').addEventListener('click', openImport3D);
   $e('edModalClose').addEventListener('click', closeModal); $e('edModal').addEventListener('pointerdown', e => { if (e.target === $e('edModal')) closeModal(); });
   $e('edModal').addEventListener('keydown', e => { if (e.code === 'Escape') closeModal(); });
-  const hr = $e('edHour'); hr.addEventListener('input', () => { hour = +hr.value; updateSky(0); const h = Math.floor(hour) % 24, m = Math.round((hour % 1) * 60); $e('edHourVal').textContent = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0'); });
+  const weather=$e('edWeather'), hr=$e('edHour');
+  $e('edSea').addEventListener('change',e=>setWaterMode(e.target.value));
+  $e('edCoastWave').addEventListener('click',()=>{
+    edToast(testarOndaCosteira(camera.position.x,camera.position.z)
+      ? 'O mar começou a recuar. Observe a costa.'
+      : 'Aproxime a câmera da costa para testar a onda.',3500);
+  });
+  $e('edCoastReset').addEventListener('click',encerrarOndaCosteira);
+  $e('edTornado').addEventListener('click',()=>{
+    if(!climaMapa.iniciarTornado())return;
+    edToast('Tornado em formação à frente da câmera.',3500);
+  });
+  $e('edTornadoReset').addEventListener('click',climaMapa.pararTornado);
+  weather.addEventListener('change',()=>{climaMapa.selecionar(weather.value,true);edWeatherSync();});
+  hr.addEventListener('input',()=>{
+    weather.value='manual';
+    climaMapa.selecionar('manual',true,hr.valueAsNumber);
+    edWeatherSync();
+  });
   { const m = ED.project && ED.project.manifest; $e('edProjName').textContent = (m && m.name) || 'Projeto'; $e('edMapName').textContent = ED.file + (ED.desktop ? '' : ED.api ? ' · navegador' : ' · sem servidor'); }
   $e('edProject').addEventListener('click', openProjects);
-  edOn('scene', renderOutliner); edOn('select', () => { renderOutliner(); renderInspector(); }); edOn('transform', refreshInspectorNumbers);
+  edOn('scene', renderOutliner);
+  edOn('select', () => {
+    if (layerTransient !== transientLayer()) renderOutliner(); else paintLayerSelection();
+    renderInspector();
+  });
+  edOn('transform', refreshInspectorNumbers);
   edOn('placing', () => { renderInspector(); renderLib(); }); edOn('models', renderLib); edOn('cursor', onCursor);
   edOn('fps', f => { $e('edStFps').textContent = Math.round(f) + ' fps'; $e('edStCam').textContent = 'câmera ' + Math.round(fly.speed) + ' m/s'; });
   edOn('history', () => { $e('edUndo').disabled = !ED.undo.length; $e('edRedo').disabled = !ED.redo.length; });

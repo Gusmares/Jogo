@@ -2,6 +2,27 @@
 :root{--ink:#0a1117;--paper:#f0f3eb;--muted:#9faeb4;--lime:#c9f583;--line:#ffffff20}
 button,input,select{font:inherit}button{cursor:pointer}button:disabled{cursor:default;opacity:.4}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--lime);outline-offset:5px}button{transition:background .15s,color .15s,border-color .15s}input,select{color:var(--paper);color-scheme:dark}kbd{font-size:.75rem;border-radius:3px;font-weight:600}
 .in-menu #hud,.in-menu #dead{visibility:hidden}.wheel-open #crosshair,.wheel-open #prompt,.wheel-open #toast{visibility:hidden}
+#toast.area-discovery {
+  width: max-content;
+  padding: 0;
+  background: transparent;
+  pointer-events: none;
+}
+#toast.area-discovery img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  max-height: 25vh;
+  object-fit: contain;
+  margin-inline: auto;
+}
+#toast.area-discovery span {
+  display: inline-block;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: var(--hud-surface);
+  color: var(--hud-text);
+}
 #overlay{box-sizing:border-box;display:flex;align-items:stretch;justify-content:flex-start;text-align:left;cursor:default;overflow:hidden;padding:30px 5vw 24px;background:radial-gradient(ellipse at 80% 30%,#214243 0,transparent 58%),linear-gradient(115deg,#0a1017 28%,#111f26 100%);color:var(--paper)}
 .menu-top,.menu-footer{display:flex;align-items:center;justify-content:space-between;font-size:.72rem;font-weight:600;letter-spacing:.15em;z-index:2;color:#b3c0c4;flex-shrink:0}.menu-top{padding-bottom:20px;border-bottom:1px solid var(--line)}.brand-small{font-weight:800;letter-spacing:.13em;color:var(--paper)}.brand-small span{padding:0 18px;color:var(--lime)}.menu-footer{margin-top:auto;padding-top:18px;border-top:1px solid var(--line)}.muted{color:#5a747c;padding:0 12px}
 .menu-panel{position:relative;z-index:2;min-height:0;flex:1;display:flex;flex-direction:column;padding:28px 0}.home-panel{justify-content:center;max-width:590px;padding:24px 0}.eyebrow{font-size:.75rem;letter-spacing:.2em;font-weight:700;color:var(--lime)}

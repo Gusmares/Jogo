@@ -2,12 +2,73 @@
 'use strict';
 /* ============================ HUD ============================ */
 let toastT=0,money=0;
-function toast(msg,ms=2200){const t=$('toast');t.textContent=msg;t.style.opacity=1;clearTimeout(toastT);toastT=setTimeout(()=>t.style.opacity=0,ms);}
+const areaDiscoveryImages = new Set([
+  '25_de_marco', 'areia_branca', 'av_paulista', 'bom_retiro', 'centro',
+  'diamante', 'ganchinho', 'ibirapuera', 'itaim_bibi', 'lagoinha', 'liberdade',
+  'luz', 'mandirituba', 'marginal_pinheiros', 'mooca', 'morro_da_esperanca',
+  'morro_do_alemao', 'morumbi', 'pacaembu', 'pantano', 'ponte_estaiada',
+  'queimados', 'rio_de_janeiro', 'rocinha', 'sao_paulo', 'se',
+  'serra_das_araras', 'via_dutra', 'vila_madalena'
+]);
+const areaDiscoveryStorageKey='neon-discovered-areas';
+const discoveredAreas=new Set();
+try{
+  const savedAreas=JSON.parse(localStorage.getItem(areaDiscoveryStorageKey));
+  if(Array.isArray(savedAreas)){
+    for(const key of savedAreas)if(areaDiscoveryImages.has(key))discoveredAreas.add(key);
+  }
+}catch{}
+
+function toast(msg,ms=2200){
+  // Os avisos de mudança de área chegam em maiúsculas e duram 2600 ms.
+  const [name,warning]=ms===2600&&typeof msg==='string'?msg.split(' — '):[];
+  const key=name&&name===name.toUpperCase()
+    ?name.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'_')
+    :null;
+  const isDiscovery=areaDiscoveryImages.has(key);
+  if(isDiscovery){
+    if(discoveredAreas.has(key))return;
+    discoveredAreas.add(key);
+    try{localStorage.setItem(areaDiscoveryStorageKey,JSON.stringify([...discoveredAreas]));}catch{}
+  }
+
+  const t=$('toast');
+  t.classList.remove('area-discovery');
+  t.textContent=msg;
+  t.style.opacity=1;
+  clearTimeout(toastT);
+  toastT=setTimeout(()=>t.style.opacity=0,ms);
+
+  if(!isDiscovery)return;
+
+  const image=document.createElement('img');
+  image.alt=name;
+  image.hidden=true;
+  image.onload=()=>{
+    if(image.parentNode!==t)return;
+    image.hidden=false;
+    t.replaceChildren(image);
+    if(warning){
+      const detail=document.createElement('span');
+      detail.textContent=warning;
+      t.append(detail);
+    }
+    t.classList.add('area-discovery');
+  };
+  t.append(image);
+  image.src='css/area-discovery/'+key+'.png';
+}
 const fmt=s=>Math.max(0,Math.ceil(s));
 const clockStr=()=>{const h=Math.floor(hour),m=Math.floor((hour-h)*60);return String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');};
 
 /* nome da região onde o jogador está */
 function zoneName(x,z){
+  if(WORLD_HEIGHTFIELD){
+    for(const zone of MAPDATA.zones || []){
+      if(Math.abs(x-zone.x)<=zone.width/2&&Math.abs(z-zone.z)<=zone.depth/2)return zone.name;
+    }
+    return MAPDATA.name;
+  }
   if(favelaMask(x,z)>0.25)return favAt(x,z).name;
   {const b=spBairro(x,z);if(b)return b;}                 // bairros e marcos de São Paulo
   const c=cityAt(x,z,10);if(c)return c.name;
@@ -17,7 +78,7 @@ function zoneName(x,z){
   return x>HALF+120?'Serra das Araras':'São Paulo';
 }
 /* minimapa do relevo */
-const MAPR=2,mapW=Math.ceil((X1-X0)/MAPR),mapH=Math.ceil((Z1-Z0)/MAPR),mapCv=mkCanvas(mapW,mapH);
+const MAPR=WORLD_HEIGHTFIELD ? CS : 2,mapW=Math.ceil((X1-X0)/MAPR),mapH=Math.ceil((Z1-Z0)/MAPR),mapCv=mkCanvas(mapW,mapH);
 {
   const g=mapCv.getContext('2d'),img=g.createImageData(mapW,mapH);
   for(let py=0;py<mapH;py++)for(let px=0;px<mapW;px++){
@@ -32,6 +93,7 @@ const MAPR=2,mapW=Math.ceil((X1-X0)/MAPR),mapH=Math.ceil((Z1-Z0)/MAPR),mapCv=mkC
   }
   g.putImageData(img,0,0);
   g.setTransform(1/MAPR,0,0,1/MAPR,-X0/MAPR,-Z0/MAPR);
+  if(LEGACY_CITY){
   g.fillStyle='#7d8798';for(const c of CITIES)g.fillRect(c.x0,c.z0,c.x1-c.x0,c.z1-c.z0);g.fillRect(-6,HALF,12,SWD-30);
   g.fillRect(HWY.x0,HWY.z-RW/2,HWY.x1-HWY.x0,RW);
   for(const c of CITIES)for(let i=c.i0;i<c.i0+c.ni;i++)for(let j=c.j0;j<c.j0+c.nj;j++){g.fillStyle=parkSet.has(i+','+j)?'#2d6a4f':'#232c3a';g.fillRect(blockC(i)-B/2,blockC(j)-B/2,B,B);}
@@ -40,6 +102,7 @@ const MAPR=2,mapW=Math.ceil((X1-X0)/MAPR),mapH=Math.ceil((Z1-Z0)/MAPR),mapCv=mkC
     g.strokeStyle='#c9b79c';g.lineWidth=1.6;for(const al of FV.alleys){g.beginPath();al.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.stroke();}
     g.fillStyle='#b5714f';for(const h of FV.houses){g.save();g.translate(h.x,h.z);g.rotate(h.yaw);g.fillRect(-h.w/2,-h.d/2,h.w,h.d);g.restore();}
   }
+}
 }
 const mg=$('mm').getContext('2d'),MS=200,MSC=1.15;
 let obj=null;const gators=[];

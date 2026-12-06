@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_trailblazer",
+  "status": "draft",
+  "displayName": "Chevrolet Trailblazer",
+  "model": {
+    "asset": "gtav_trailblazer",
+    "hash": "f9d3b6f1c643c9ab146265e193f2331b5cad1a0856ab755f0b14a892f3105be4"
+  }
+}

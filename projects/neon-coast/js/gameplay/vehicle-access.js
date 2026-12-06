@@ -112,7 +112,7 @@ window.vehicleAccess = (() => {
     const cargoDoors = kind === 'trunk' && entry.rearDoors;
     const cabinDoors = kind === 'doors';
     const pickup = kind === 'trunk' && !cargoDoors &&
-      (vehicleType(car) === 'pickup' || assetKey(car) === 'br_walton');
+      (entry.tailgate || vehicleType(car) === 'pickup' || assetKey(car) === 'br_walton');
     const ranges = cabinDoors ? entry.doors : cargoDoors || [entry[kind]];
     const count = ranges.length, owners = new Uint8Array(pos.count);
     const boxes = Array.from({ length: count }, () => new THREE.Box3());
@@ -142,7 +142,7 @@ window.vehicleAccess = (() => {
     grouped.forEach((groups, i) => {
       const bounds = boxes[i - 1];
       const depth = bounds ? bounds.max.z - bounds.min.z : 0;
-      const tailgate = !!bounds && pickup && bounds.max.y - bounds.min.y > depth && depth < .55;
+      const tailgate = !!bounds && pickup && (entry.tailgate || bounds.max.y - bounds.min.y > depth && depth < .55);
       const materials = i && (kind === 'hood' || tailgate) ? body.material.map((material, index) => {
         if (material.side === THREE.DoubleSide || !groups.some(group => group.materialIndex === index)) return material;
         const panelMaterial = material.clone();

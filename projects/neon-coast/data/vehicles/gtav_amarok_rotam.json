@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_amarok_rotam",
+  "status": "draft",
+  "displayName": "Volkswagen Amarok ROTAM",
+  "model": {
+    "asset": "gtav_amarok_rotam",
+    "hash": "93109ded1d18fc9b304323da5e7328ad8e167bb0166cf85aca201657589ea838"
+  }
+}

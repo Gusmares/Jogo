@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_trailblazer_pmesp",
+  "status": "draft",
+  "displayName": "Chevrolet Trailblazer PMESP",
+  "model": {
+    "asset": "gtav_trailblazer_pmesp",
+    "hash": "d20a8e7c49509790c60bc13ef1fb9a6197c65be14e27e046f10e71ada701c017"
+  }
+}

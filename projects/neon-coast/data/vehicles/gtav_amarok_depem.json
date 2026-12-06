@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_amarok_depem",
+  "status": "draft",
+  "displayName": "Volkswagen Amarok DEPEM",
+  "model": {
+    "asset": "gtav_amarok_depem",
+    "hash": "30513738e012691f0a6331d12c51861fe245580d122dc2a777589dd050a54ae2"
+  }
+}

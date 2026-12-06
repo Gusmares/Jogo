@@ -67,7 +67,8 @@ function plateTexture(k) {
 function makeTexMaterial(m, base, man, extra) {
   const mat = new THREE.MeshStandardMaterial(Object.assign({
     color: new THREE.Color(m.color[0] / 255, m.color[1] / 255, m.color[2] / 255),
-    roughness: m.glass ? 0.08 : 0.55, metalness: m.glass ? 0.6 : 0.25,
+    roughness: m.roughness ?? (m.glass ? 0.08 : 0.55),
+    metalness: m.metalness ?? (m.glass ? 0.6 : 0.25),
     side: (m.glass || m.opacity < 1) ? THREE.DoubleSide : THREE.FrontSide
   }, extra || {}));
   if (m.tex) {

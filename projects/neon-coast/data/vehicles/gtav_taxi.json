@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_taxi",
+  "status": "draft",
+  "displayName": "Táxi",
+  "model": {
+    "asset": "gtav_taxi",
+    "hash": "808fd46eaeb680c4249625d463a3c1456f3256140ccaec88095a36d893236776"
+  }
+}

@@ -22,11 +22,16 @@ button{cursor:pointer}.controles{display:flex;flex-wrap:wrap;gap:5px;margin-top:
 <option value="copacabana">Copacabana</option><option value="ipanema">Ipanema</option>
 <option value="mandirituba">Mandirituba</option><option value="ilhas">Arquipélagos do Pantanal</option>
 </select></div>
+<div class="controles"><select id="clima" aria-label="Clima">
+<option value="auto">Clima automático</option><option value="0">Sol</option>
+<option value="1">Fim de tarde</option><option value="2">Tempestade</option>
+</select><span id="climaAtual"></span></div>
 <p id="status" role="status">Carregando cenário…</p><span id="erro" role="alert"></span><a href="editor.html">Editor do mapa</a></aside>
 <script src="../../projects/neon-coast/vendor/three.min.js"></script>
 <script src="blueprint-base.js"></script>
 <script src="blueprint.js"></script>
 <script src="elevacao-mandirituba.js"></script>
 <script src="elevacao-rio.js"></script>
+<script src="clima.js"></script>
 <script src="prototipo.js"></script>
 </html>

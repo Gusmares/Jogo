@@ -62,8 +62,8 @@ function updateNpcDriver(c, dcam, dt) {
   if (near && !c.driver) {
     // motorista civil: uma das roupas dos pedestres (quem desce do carro, rendido ou puxado no roubo, é a mesma pessoa que dirigia)
     let type = c.driverType || null;
-    if (!type && !c.unit && !c.cop && typeof pedestrianTypes !== 'undefined' && pedestrianTypes.length) type = pedestrianTypes[Math.floor(Math.random() * pedestrianTypes.length)];
-    if (!type) { const ids = c.unit ? unitSkinReady(c.unit) : PLAYER_SKINS.filter(id => skinReady[id]); if (!ids.length) return; type = skinReady[ids[Math.floor(Math.random() * ids.length)]]; }
+    if (!type && !c.unit && !c.cop && typeof pedestrianTypes !== 'undefined' && pedestrianTypes.length) { const pool = typeof CharacterDefs !== 'undefined' ? pedestrianTypes.filter(t => CharacterDefs.allows(t.id, 'ocupante')) : pedestrianTypes; if (pool.length) type = pool[Math.floor(Math.random() * pool.length)]; }   // registro de personagens: só quem pode ser ocupante
+    if (!type) { const ids = c.unit ? unitSkinReady(c.unit) : PLAYER_SKINS.filter(id => skinReady[id] && (typeof CharacterDefs === 'undefined' || CharacterDefs.allows(id, 'ocupante'))); if (!ids.length) return; type = skinReady[ids[Math.floor(Math.random() * ids.length)]]; }
     c.driverType = type;
     const a = makeSeatedActor(type, isBikeCar(c));
     seatActor(a, c.mesh.userData.tilt, vehicleSeat(c), 1);

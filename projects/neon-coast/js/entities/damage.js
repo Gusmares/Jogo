@@ -383,8 +383,8 @@ function makeVehicleSmokeTexture() {
   }
   return new THREE.CanvasTexture(canvas);
 }
-function emitVehicleSmoke(x, y, z, color, strength, vx, vy, vz, life, size, growth) {
-  if (activeVehicleSmoke.length >= 96) return;
+function emitVehicleSmoke(x, y, z, color, strength, vx, vy, vz, life, size, growth, dust = false) {
+  if (activeVehicleSmoke.length >= (dust ? 64 : 96)) return;
   let puff = freeVehicleSmoke.pop();
   if (!puff) {
     const map = vehicleSmokeTexture || (vehicleSmokeTexture = makeVehicleSmokeTexture());
@@ -392,7 +392,7 @@ function emitVehicleSmoke(x, y, z, color, strength, vx, vy, vz, life, size, grow
     puff = { sprite };
     scene.add(sprite);
   }
-  Object.assign(puff, { strength, vx, vy, vz, life, age: 0, size, growth, twist: R2(-.45, .45) });
+  Object.assign(puff, { strength, vx, vy, vz, life, age: 0, size, growth, dust, twist: R2(-.45, .45) });
   puff.sprite.position.set(x, y, z);
   puff.sprite.scale.setScalar(size);
   puff.sprite.material.color.setHex(color);
@@ -401,11 +401,11 @@ function emitVehicleSmoke(x, y, z, color, strength, vx, vy, vz, life, size, grow
   puff.sprite.visible = true;
   activeVehicleSmoke.push(puff);
 }
-function updateVehicleSmoke(dt) {
+function updateVehicleSmoke(dt, dryness) {
   for (let i = activeVehicleSmoke.length - 1; i >= 0; i--) {
     const puff = activeVehicleSmoke[i], sprite = puff.sprite;
     puff.age += dt;
-    if (puff.age >= puff.life) {
+    if (puff.age >= puff.life || (puff.dust && dryness === 0)) {
       sprite.visible = false;
       freeVehicleSmoke.push(puff);
       activeVehicleSmoke[i] = activeVehicleSmoke[activeVehicleSmoke.length - 1];
@@ -420,13 +420,25 @@ function updateVehicleSmoke(dt) {
     sprite.material.opacity = puff.strength * Math.min(1, .15 + t * 7) * (1 - t) ** 1.35;
   }
 }
-function updateSkidEffects(dt) {
+const tireDustNext = new WeakMap();
+function updateSkidEffects(dt, dryness) {
   skidClock.value += dt;
   if (skidBatch && skidClock.value - skidBatch.lastMark > 44) skidBatch.mesh.visible = false;
   for (const c of cars) {
     const p = c.physics;
     if (!p || p.bike || c.sleep || Math.hypot(c.x - camera.position.x, c.z - camera.position.z) > 65) continue;
+    const speed = Math.hypot(p.vx, p.vz);
     for (const w of p.wheels) {
+      if (dryness > 0 && w.contact && !w.lost && w.g?.name === 'terra' &&
+          speed > 1.5 && skidClock.value >= (tireDustNext.get(w) || 0) &&
+          typeof roadSurfaceAt === 'function' && roadSurfaceAt(w.mx, w.mz)?.tipo === 'terra') {
+        const motion = Math.min(1, (speed - 1.5) / 12 + (w.skidEffect || 0) * .35);
+        const amount = motion * dryness;
+        tireDustNext.set(w, skidClock.value + .065 + .31 * (1 - amount) + R2(0, .06));
+        emitVehicleSmoke(w.mx, w.g.height + .12, w.mz, 0xb49a77, .58 * amount,
+          p.vx * .23 + R2(-.35, .35), R2(.24, .68), p.vz * .23 + R2(-.35, .35),
+          R2(1.2, 2.1), R2(.33, .52), R2(1.15, 2.1), true);
+      }
       let track = skidTracks.get(w);
       if (!w.contact || w.lost || !(w.skidEffect > .15)) {
         if (track) track.active = false;
@@ -442,9 +454,9 @@ function updateSkidEffects(dt) {
       if (!fresh || distance >= .16) { track.x = x; track.z = z; }
       track.active = paved;
       track.at = skidClock.value;
-      if (w.g.name === 'lama' || skidClock.value < track.smoke) continue;
+      if (!paved || skidClock.value < track.smoke) continue;
       track.smoke = skidClock.value + .06 + (1 - w.skidEffect) * .16;
-      emitVehicleSmoke(x, w.g.height + .17, z, paved ? 0xe2e6ec : 0xb69b78, .42 + w.skidEffect * .34,
+      emitVehicleSmoke(x, w.g.height + .17, z, 0xe2e6ec, .42 + w.skidEffect * .34,
         p.vx * .14 + R2(-.75, .75), R2(.32, .72), p.vz * .14 + R2(-.75, .75),
         R2(.9, 1.6), R2(.38, .62), R2(1.3, 2.3));
     }
@@ -453,9 +465,11 @@ function updateSkidEffects(dt) {
 
 /* a cada quadro: rodas soltas, faíscas, destroços e fumaça */
 function updateDamageEffects(dt) {
-  updateVehicleSmoke(dt);
+  const dryness = typeof climaMapa === 'undefined' ? 1 :
+    climaMapa.intensidade > .025 ? 0 : Math.max(0, 1 - climaMapa.umidadeSolo / .48) ** 2;
+  updateVehicleSmoke(dt, dryness);
   updateDestruction(dt);
-  updateSkidEffects(dt);
+  updateSkidEffects(dt, dryness);
   for (const c of cars) { if (c.dmgCd > 0) c.dmgCd -= dt; if (c.scrapeCd > 0) c.scrapeCd -= dt; }
   for (let i = deformedCars.length - 1; i >= 0; i--) if (!cars.includes(deformedCars[i])) deformedCars.splice(i, 1);
   for (let i = wheelDebris.length - 1; i >= 0; i--) {
@@ -814,7 +828,7 @@ function engineFront(c) {
 }
 function stepCarEngine(c, st, dt) {
   const M = VehDamageModel, near = Math.hypot(c.x - camera.position.x, c.z - camera.position.z) < 130;
-  st.wet = typeof carGroundHeight === 'function' && carGroundHeight(c.x, c.z) < WL - 0.15;           // dentro d'água o fogo apaga
+  st.wet = typeof carGroundHeight === 'function' && carGroundHeight(c.x, c.z) < (typeof waterLevelAt === 'function' ? waterLevelAt(c.x, c.z) : WL) - 0.15;           // dentro d'água o fogo apaga
   const evs = M.stepEngine(st, dt), mine = c === player.car;
   for (const e of evs) {
     if (e === 'stall') { if (typeof sfxPartBreak === 'function') sfxPartBreak(c, 'stall'); if (mine) toast('O motor está falhando!', 1400); }

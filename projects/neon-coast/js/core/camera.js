@@ -62,7 +62,7 @@ function updateCamera(dt){
 /* atmosfera do pântano */
 const swTint=new THREE.Color(0x5d7a52),tmpC=new THREE.Color();
 function applySwamp(){
-  const f=smooth(HALF-20,HALF+70,camera.position.z)*(1-smooth(HALF+200,HALF+400,Math.abs(camera.position.x)));
+  const f=WORLD_HEIGHTFIELD?0:smooth(HALF-20,HALF+70,camera.position.z)*(1-smooth(HALF+200,HALF+400,Math.abs(camera.position.x)));
   scene.fog.near=lerp(150,40,f);scene.fog.far=lerp(1200,420,f);
   tmpC.copy(swTint).multiplyScalar(0.12+0.88*dayF);scene.fog.color.lerp(tmpC,f*0.75);scene.background.lerp(scene.fog.color,f*0.8);
 }

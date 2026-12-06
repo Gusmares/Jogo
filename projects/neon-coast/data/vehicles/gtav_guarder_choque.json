@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_guarder_choque",
+  "status": "draft",
+  "displayName": "Guarder Choque PMESP",
+  "model": {
+    "asset": "gtav_guarder_choque",
+    "hash": "a5c7009768b14a27abc79ce261cc59457fd14f3f7be0ca54d4b34c6e4a70833b"
+  }
+}

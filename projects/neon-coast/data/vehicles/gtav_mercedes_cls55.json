@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_mercedes_cls55",
+  "status": "draft",
+  "displayName": "Mercedes-Benz CLS 55 AMG 2008",
+  "model": {
+    "asset": "gtav_mercedes_cls55",
+    "hash": "079875bcf5c0a0f7d7ef90c86a8a4a9ffb0bd7010207b55dec8bc0b550f6cf0d"
+  }
+}

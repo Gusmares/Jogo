@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_amarok_pcpr",
+  "status": "draft",
+  "displayName": "Volkswagen Amarok PCPR",
+  "model": {
+    "asset": "gtav_amarok_pcpr",
+    "hash": "4c37e00c34947963d6582b09242cfe174bfc477612cc44a427e69ea6487864ed"
+  }
+}

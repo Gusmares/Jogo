@@ -94,8 +94,10 @@ const removeCar = c => { if (typeof disposeDeform === 'function') disposeDeform(
 
 /* ---------- carregamento sob demanda ---------- */
 const unitModelReady = k => UNITS[k].models.filter(id => vehReady[id] && !vehReady[id].man.disabled);
-const unitSkinReady = k => UNITS[k].skins.filter(id => skinReady[id]);
-function prefetchUnit(k) { return Promise.all([...UNITS[k].models.map(loadVehicleType), ...UNITS[k].skins.map(loadSkin)]).catch(e => console.warn('falha ao carregar unidade', k, e)); }
+/* fardamentos da unidade menos os aposentados no registro de personagens (character-defs.js); se todos fossem aposentados, fica o primeiro */
+const unitSkins = k => typeof CharacterDefs === 'undefined' ? UNITS[k].skins : CharacterDefs.unitSkins(UNITS[k].skins);
+const unitSkinReady = k => unitSkins(k).filter(id => skinReady[id]);
+function prefetchUnit(k) { return Promise.all([...UNITS[k].models.map(loadVehicleType), ...unitSkins(k).map(loadSkin)]).catch(e => console.warn('falha ao carregar unidade', k, e)); }
 function prefetchTier(s) { const px = player.car ? player.car.x : player.x; Object.keys(regionWant(CHASE_WANT[s] || {}, px)).forEach(prefetchUnit); }
 
 /* ---------- crimes ---------- */

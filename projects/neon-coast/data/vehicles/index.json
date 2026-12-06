@@ -16,6 +16,66 @@
         "yawInertia": 2000,
         "cgHeight": 0.28
       }
+    },
+    "gtav_amarok_depem": {
+      "asset": "gtav_amarok_depem",
+      "name": "Volkswagen Amarok DEPEM",
+      "status": "draft"
+    },
+    "gtav_amarok_depen": {
+      "asset": "gtav_amarok_depen",
+      "name": "Volkswagen Amarok DEPEN",
+      "status": "draft"
+    },
+    "gtav_amarok_pcpr": {
+      "asset": "gtav_amarok_pcpr",
+      "name": "Volkswagen Amarok PCPR",
+      "status": "draft"
+    },
+    "gtav_amarok_rotam": {
+      "asset": "gtav_amarok_rotam",
+      "name": "Volkswagen Amarok ROTAM",
+      "status": "draft"
+    },
+    "gtav_fluence_pmpr": {
+      "asset": "gtav_fluence_pmpr",
+      "name": "Renault Fluence PMPR",
+      "status": "draft"
+    },
+    "gtav_guarder_choque": {
+      "asset": "gtav_guarder_choque",
+      "name": "Guarder Choque PMESP",
+      "status": "draft"
+    },
+    "gtav_mercedes_cls55": {
+      "asset": "gtav_mercedes_cls55",
+      "name": "Mercedes-Benz CLS 55 AMG 2008",
+      "status": "draft"
+    },
+    "gtav_sprinter_samu": {
+      "asset": "gtav_sprinter_samu",
+      "name": "Mercedes-Benz Sprinter SAMU",
+      "status": "draft"
+    },
+    "gtav_taxi": {
+      "asset": "gtav_taxi",
+      "name": "Táxi",
+      "status": "draft"
+    },
+    "gtav_tor": {
+      "asset": "gtav_tor",
+      "name": "Viatura TOR",
+      "status": "draft"
+    },
+    "gtav_trailblazer": {
+      "asset": "gtav_trailblazer",
+      "name": "Chevrolet Trailblazer",
+      "status": "draft"
+    },
+    "gtav_trailblazer_pmesp": {
+      "asset": "gtav_trailblazer_pmesp",
+      "name": "Chevrolet Trailblazer PMESP",
+      "status": "draft"
     }
   }
 }

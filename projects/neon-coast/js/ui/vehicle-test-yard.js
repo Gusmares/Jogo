@@ -1,9 +1,9 @@
 /* NEON COAST — catálogo e acerto rápido da pista de testes. */
 'use strict';
 if (!window.NEON_EDITOR && TestTrack.active) (() => {
-  const groups = { street: 'Carros de rua', sport: 'Esportivos', service: 'Serviço', truck: 'Caminhões',
+  const groups = { newModels: 'Novos modelos de veículos', street: 'Carros de rua', sport: 'Esportivos', service: 'Serviço', truck: 'Caminhões',
     bus: 'Ônibus', van: 'Vans', pickup: 'Picapes', suv: 'SUVs', motorcycle: 'Motos', other: 'Outros' };
-  const group = v => ['service', 'sport'].includes(v.catalogClass) ? v.catalogClass :
+  const group = v => v.id.startsWith('gtav_') ? 'newModels' : ['service', 'sport'].includes(v.catalogClass) ? v.catalogClass :
     groups[v.vehicleType] ? v.vehicleType : v.vehicleType === 'automobile' ? 'street' : 'other';
   const values = [['maxSpeed', 'Velocidade máxima (km/h)', 'vmax', 3.6], ['mass', 'Massa (kg)', 'mass', 1],
     ['power', 'Potência (cv)', 'power', 1 / 735.49875], ['brakeDecel', 'Frenagem (m/s²)', 'brakeA', 1],

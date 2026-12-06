@@ -1,0 +1,82 @@
+{
+  "textura": "capim-atlas.png",
+  "tamanhoPx": [
+    1254,
+    1254
+  ],
+  "origemDosRecortes": "superior-esquerda",
+  "material": {
+    "espacoDeCor": "sRGB",
+    "corteAlfaInicial": 0.5,
+    "duplaFace": true
+  },
+  "variantes": [
+    {
+      "id": "curto",
+      "recortePx": [
+        30,
+        730,
+        349,
+        196
+      ],
+      "alturaM": [
+        0.06,
+        0.13
+      ],
+      "uso": "Bordas de trilhas e manchas ralas de terra com grama."
+    },
+    {
+      "id": "pequeno",
+      "recortePx": [
+        380,
+        537,
+        454,
+        389
+      ],
+      "alturaM": [
+        0.15,
+        0.32
+      ],
+      "uso": "Campos, solo com gravetos e clareiras."
+    },
+    {
+      "id": "grande",
+      "recortePx": [
+        843,
+        325,
+        394,
+        601
+      ],
+      "alturaM": [
+        0.38,
+        0.75
+      ],
+      "uso": "Moitas isoladas em solo fértil, longe da faixa de passagem."
+    }
+  ],
+  "distribuicao": {
+    "cobertura": "Usar o peso da grama na mistura do terreno como base para a densidade. Agrupar em manchas irregulares, com clareiras e queda gradual na borda.",
+    "soloMisto": "Em terra com gravetos ou cascalho, usar poucos tufos onde a máscara de grama permitir. Em rocha exposta, gerar apenas em bolsões de solo.",
+    "exclusoes": "Asfalto, leito das vias de terra, praias, água e superfícies construídas.",
+    "variacao": "Sortear escala, rotação e tom de forma estável pela posição. Manter as raízes no chão e aplicar vento mais forte nas pontas.",
+    "renderizacao": "Instanciar dois planos cruzados perto do jogador. Reduzir para um plano e suavizar o desaparecimento com a distância."
+  },
+  "biomas": {
+    "campoSeco": {
+      "textura": "capim-campo.png",
+      "tom": "Oliva com pontas de palha",
+      "uso": "Campos secos e transição para cerrado."
+    },
+    "mataUmida": {
+      "textura": "capim-mata.png",
+      "tom": "Verde musgo discreto",
+      "uso": "Bordas de mata e clareiras úmidas."
+    },
+    "brejo": {
+      "textura": "capim-brejo.png",
+      "tom": "Verde acinzentado",
+      "uso": "Margem acima da água, em solo úmido."
+    }
+  },
+  "transicaoBiomas": "Alternar os atlas na faixa onde os biomas se encontram, com probabilidade proporcional ao peso de cada bioma. As três alturas compartilham os mesmos recortes."
+}

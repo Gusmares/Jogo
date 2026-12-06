@@ -35,9 +35,12 @@ function loadPlayerOutfit(i, announce) {
   }).catch(e => { console.warn('skin do jogador não carregou', e); return false; });
 }
 /* todas as roupas civis do catálogo (packs de skins) entram na troca de roupa (O = próxima, Shift+O = anterior) */
-const outfitCatalogReady = fetch('assets/models/skins/catalog.json').then(r => { if (!r.ok) throw Error('Catálogo de skins ausente'); return r.json(); }).then(list => {
-  for (const sk of list) if (sk.available !== false && !PLAYER_SKINS.includes(sk.id)) PLAYER_SKINS.push(sk.id);
-  return list;
+const outfitCatalogReady = fetch('assets/models/skins/catalog.json').then(r => { if (!r.ok) throw Error('Catálogo de skins ausente'); return r.json(); }).then(async list => {
+  /* registro de personagens (character-defs.js): roupa aposentada, ou fora do uso "jogador", não entra na troca de roupa nem na loja (as roupas-padrão ficam sempre) */
+  if (typeof characterDefsReady !== 'undefined') await characterDefsReady;
+  const base = PLAYER_SKINS.slice(), shown = typeof CharacterDefs === 'undefined' ? list : list.filter(sk => base.includes(sk.id) || CharacterDefs.allows(sk.id, 'jogador'));
+  for (const sk of shown) if (sk.available !== false && !PLAYER_SKINS.includes(sk.id)) PLAYER_SKINS.push(sk.id);
+  return shown;
 });
 function cycleOutfit(back) {
   if(player.dead||player.car||player.trans||economy.busy)return;

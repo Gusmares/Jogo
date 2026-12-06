@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "gtav_amarok_depen",
+  "status": "draft",
+  "displayName": "Volkswagen Amarok DEPEN",
+  "model": {
+    "asset": "gtav_amarok_depen",
+    "hash": "2c3a8197175e8cce8e72b445cfc41ad8dd607e4edcf779faf3d554c55752249f"
+  }
+}

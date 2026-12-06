@@ -155,7 +155,7 @@ function updateGator(g,dt){
   /* visual */
   g.sub+=(subT-g.sub)*Math.min(1,dt*1.5);
   const ground=Hq(g.x,g.z);
-  const ty=(ground<WL)?WL-0.37*g.s+0.05-0.06*g.sub+Math.sin(g.t*1.4)*0.012:ground-0.02;
+  const wlG=waterLevelAt(g.x,g.z),ty=(ground<WL)?wlG-0.37*g.s+0.05-0.06*g.sub+Math.sin(g.t*1.4)*0.012:ground-0.02;
   g.y+=(ty-g.y)*Math.min(1,dt*5);
   const fh=Hq(g.x+Math.sin(g.h)*1.5,g.z+Math.cos(g.h)*1.5),bh=Hq(g.x-Math.sin(g.h)*1.5,g.z-Math.cos(g.h)*1.5);
   g.mesh.position.set(g.x,g.y,g.z);g.mesh.rotation.y=g.h;

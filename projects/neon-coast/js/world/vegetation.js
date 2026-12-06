@@ -21,6 +21,8 @@ const IN={
 };
 ivTexture('capim_verde',M.grass);                                      // a grama de sempre ganha a textura do IV
 const AX=new THREE.Vector3(0,1,0);
+const CAPIM_PROCEDURAL_ANTIGO=new Set(['grass','tallGrass','darkGrass','dryTuft','weeds']);
+const CAPIM_PACK_ANTIGO=new Set([...CAPIM_PROCEDURAL_ANTIGO,'tall','dark','dry','park','parkweed']);
 /* ============================ VEGETAÇÃO DOS PACKS NO LUGAR DA PROCEDURAL (PACK_VEG) ============================
    A procedural abaixo (árvores de rua, carvalhos, ciprestes, pinheiros, arbustos, tufos e capim) sempre é calculada, com a MESMA sequência de rnd/rr
    (o mundo de fundo não muda), e cada posição fica anotada em VEGREC (entidades editáveis) e VEGREC_G (tufos/capim). O gerador
@@ -110,7 +112,9 @@ function clump(cx,cz,n,rad,inst,hmin,hmax,smin){
   for(let k=0;k<n;k++){
     const a=rr(0,6.283),d=Math.sqrt(rnd())*rad,x=cx+Math.cos(a)*d,z=cz+Math.sin(a)*d,h=Hq(x,z);
     if(h<hmin||h>hmax||(inCity(x,z,8)||spWestBusy(x,z)||onHighway(x,z,14))||(Math.abs(x)<7&&z>HALF-5&&z<HALF+SWD))continue;
-    const sh=rr(0.7,1.15),sc=rr(0.7,1.5);inst.add(x,h-0.03,z,sc,sc*rr(0.8,1.3),sc,rr(0,6.283),0,col(sh*0.95,sh,sh*0.7));ax+=x;az+=z;ah+=h;as+=sc;ac++;
+    const sh=rr(0.7,1.15),sc=rr(0.7,1.5),sy=sc*rr(0.8,1.3),yaw=rr(0,6.283);
+    if(roadSurfaceAt(x,z))continue;
+    inst.add(x,h-0.03,z,sc,sy,sc,yaw,0,col(sh*0.95,sh,sh*0.7));ax+=x;az+=z;ah+=h;as+=sc;ac++;
   }
   if(ac)VEGREC_G.push([inst===IN.fern?'fern':'grass',ax/ac,az/ac,ah/ac,ac,as/ac,rad]);
 }
@@ -122,16 +126,51 @@ pick(650,60000,ALL,(x,z,h)=>h>WL+0.1&&(gridAt(SWG,x,z)>0.4||(gridAt(HFG,x,z)>0.2
 function tufts(n,box,pred,inst,cnt,rad,smin,smax,tint){
   const tk=Object.keys(IN).find(q=>IN[q]===inst);
   pick(n,n*40,box,pred).forEach(([cx,cz])=>{let ax=0,az=0,ah=0,as=0,ac=0;for(let k=0;k<cnt;k++){const a=rr(0,6.283),d=Math.sqrt(rnd())*rad,x=cx+Math.cos(a)*d,z=cz+Math.sin(a)*d,h=Hq(x,z);if(h<WL+0.15)continue;
-    const sc=rr(smin,smax),sh=rr(0.8,1.1);inst.add(x,h-0.04,z,sc,sc*rr(0.85,1.25),sc,rr(0,6.283),0,tint?col(sh*tint[0],sh*tint[1],sh*tint[2]):col(sh,sh,sh));ax+=x;az+=z;ah+=h;as+=sc;ac++;}
+    const sc=rr(smin,smax),sh=rr(0.8,1.1),sy=sc*rr(0.85,1.25),yaw=rr(0,6.283);
+    if(roadSurfaceAt(x,z))continue;
+    inst.add(x,h-0.04,z,sc,sy,sc,yaw,0,tint?col(sh*tint[0],sh*tint[1],sh*tint[2]):col(sh,sh,sh));ax+=x;az+=z;ah+=h;as+=sc;ac++;}
     if(ac)VEGREC_G.push([tk,ax/ac,az/ac,ah/ac,ac,as/ac,rad]);});
 }
 const outside=(x,z)=>!(inCity(x,z,6)||spWestBusy(x,z)||(Math.abs(x)<7&&z>HALF-5&&z<HALF+SWD));
+/* Plantas FBX convertidas para malhas compactas. A vegetação-base continua disponível sem o pacote local. */
+async function carregarPlantasTropicais(){
+  if(!SceneRuntime.city)return;
+  const raiz='assets/world/vegetacao-local/';
+  try{
+    const resposta=await fetch(raiz+'tropical.json');
+    if(!resposta.ok)return;
+    const dados=await resposta.json();
+    if(dados.version!==1||!Array.isArray(dados.plants))return;
+    const pontos=VEGREC_G.filter(([tipo,x,z])=>
+      (tipo==='fern'||(!SceneRuntime.city&&tipo==='darkGrass'))&&outside(x,z)&&!onHighway(x,z,14)&&Math.abs(x)>9);
+    await Promise.all(dados.plants.map(async planta=>{
+      const textura=await new THREE.TextureLoader().loadAsync(raiz+'tropical-'+planta.id+'.png').catch(()=>null);
+      if(!textura)return;
+      textura.encoding=THREE.sRGBEncoding;textura.anisotropy=4;
+      const geo=new THREE.BufferGeometry();
+      geo.setAttribute('position',new THREE.Float32BufferAttribute(planta.position,3));
+      geo.setAttribute('normal',new THREE.Float32BufferAttribute(planta.normal,3));
+      geo.setAttribute('uv',new THREE.Float32BufferAttribute(planta.uv,2));
+      const grupo=new Inst(geo,cardMat(textura,.32));
+      for(let i=planta.id-1;i<pontos.length;i+=12){
+        const [,x,z,y,,,r]=pontos[i];
+        const a=i*2.399963,desloc=Math.min(1,r);
+        const px=x+Math.cos(a)*desloc,pz=z+Math.sin(a)*desloc,py=Hq(px,pz);
+        if(Math.abs(py-y)>.6||py<WL+.12)continue;
+        const altura=.55+.78*(.5+.5*Math.sin(i*3.12));
+        grupo.add(px,py-.025,pz,altura,altura,altura,a);
+      }
+      grupo.build(false,190);
+    }));
+  }catch(erro){console.warn('Plantas tropicais locais:',erro.message);}
+}
 tufts(900,ALL,(x,z,h)=>h>WL+0.6&&h<30&&outside(x,z)&&!onHighway(x,z,5)&&(onHighway(x,z,26)||fbm(x*0.02+11,z*0.02,3)>0.5)&&slopeAt(x,z)<0.5,IN.tallGrass,6,3.5,0.8,1.4);
 tufts(500,ALL,(x,z,h)=>h>WL+0.6&&h<35&&outside(x,z)&&fbm(x*0.03+21,z*0.03,3)>0.52&&slopeAt(x,z)<0.6,IN.weeds,4,2.5,0.7,1.2);
 tufts(700,ALL,(x,z,h)=>h>4&&outside(x,z)&&(slopeAt(x,z)>0.3||h>28)&&gridAt(SWG,x,z)<0.2,IN.dryTuft,5,3,0.8,1.5);
 tufts(350,ALL,(x,z,h)=>h>6&&outside(x,z)&&slopeAt(x,z)>0.25&&gridAt(SWG,x,z)<0.2,IN.twigs,3,2.5,0.8,1.6);
 tufts(260,ALL,(x,z,h)=>h>WL+0.5&&h<WL+4&&outside(x,z)&&gridAt(SWG,x,z)<0.2&&slopeAt(x,z)<0.4,IN.agave,3,3,0.9,1.6);
 tufts(800,SWBOX,(x,z,h)=>h>WL+0.2&&gridAt(SWG,x,z)>0.3&&fbm(x*0.03+5,z*0.03,3)>0.45,IN.darkGrass,6,3,0.9,1.5,[0.95,1,0.85]);
+const plantasTropicaisReady=carregarPlantasTropicais();
 /* parques e praças da cidade: tufos esparsos de grama no gramado (a calçada fica limpa) */
 for(const b of CITY_BLOCKS){if(b.type!=='P'&&b.type!=='R')continue;const half=b.type==='P'?(B-10)/2:(B-11.5)/2,n=b.type==='P'?60:22;
   for(let k=0;k<n;k++){const x=b.cx+rr(-half,half),z=b.cz+rr(-half,half),sc=rr(0.45,0.8),sh=rr(0.85,1.05);const gw=rnd()<0.85;(gw?IN.grass:IN.weeds).add(x,0.29,z,sc,sc*rr(0.8,1.1),sc,rr(0,6.283),0,col(sh,sh,sh*0.9));VEGREC_G.push([gw?'park':'parkweed',x,z,0.29,1,sc,0]);}}
@@ -153,7 +192,7 @@ pick(45,40000,SWBOX,(x,z,h)=>gridAt(SWG,x,z)>0.5&&h>WL-0.3&&h<WL+0.5&&Math.abs(x
   const rg=new THREE.IcosahedronGeometry(1,1),pa=rg.attributes.position,rv=mulberry32(123);
   for(let i=0;i<pa.count;i++){const k=0.78+0.4*rv();pa.setXYZ(i,pa.getX(i)*k,pa.getY(i)*k*0.8,pa.getZ(i)*k);}
   rg.computeVertexNormals();
-  const rocks=new Inst(rg,M.rock);
+  const rocks=new Inst(rg,SceneRuntime.city?soloPBR.pedra(M.rock):M.rock);
   pick(150,60000,ALL,(x,z,h)=>!(inCity(x,z,10)||spWestBusy(x,z)||onHighway(x,z,16))&&gridAt(SWG,x,z)<0.4&&((h>WL&&h<WL+1.2)||(slopeAt(x,z)>0.35&&gridAt(HFG,x,z)>0.1))).forEach(([x,z,h])=>{
     const s=rr(0.8,3.6),g=rr(0.45,0.62);rocks.add(x,h+s*0.15,z,s*rr(0.9,1.4),s*rr(0.6,1),s*rr(0.9,1.4),rr(0,6.283),rr(-0.2,0.2),col(g,g*0.97,g*0.92));addRound(x,z,s*0.8);
   });
@@ -170,7 +209,7 @@ const fireflies=(()=>{
 /* construir todas as instâncias */
 IN.trunk.build(true);IN.palmTrunk.build(true);IN.branch.build(true);IN.log.build(true);
 ['needle','leaf','moss','knee','frond'].forEach(k=>IN[k].build(false,520));
-['bush','grass','fern','reed','pad','flower','tallGrass','darkGrass','weeds','dryTuft','twigs','agave'].forEach(k=>IN[k].build(false,190));
+['bush','grass','fern','reed','pad','flower','tallGrass','darkGrass','weeds','dryTuft','twigs','agave'].forEach(k=>{if(!SceneRuntime.city||!CAPIM_PROCEDURAL_ANTIGO.has(k))IN[k].build(false,190);});
 /* farol */
 const lhMat=new THREE.MeshStandardMaterial({color:0xfff2b0,emissive:0xffe08a,emissiveIntensity:0}),lhBeam=new THREE.Mesh(
   new THREE.ConeGeometry(14,160,18,1,true).rotateX(-Math.PI/2).translate(0,0,80),
@@ -188,3 +227,247 @@ if(SceneRuntime.city) {
   }
 }
 
+
+/* Capim: amostra as mesmas manchas de terra, pedra e areia do material do terreno. */
+function capimCobertura(x,z,h,inclinacao) {
+  const frac=n=>n-Math.floor(n);
+  const hash=(a,b)=>{
+    let q=frac(a*.1031),r=frac(b*.1030),s=frac(a*.0973);
+    const d=q*(r+33.33)+r*(s+33.33)+s*(q+33.33);
+    q+=d;r+=d;s+=d;
+    return frac((q+r)*s);
+  };
+  const ruido=(a,b)=>{
+    const i=Math.floor(a),j=Math.floor(b),u=smooth(0,1,frac(a)),v=smooth(0,1,frac(b));
+    return lerp(lerp(hash(i,j),hash(i+1,j),u),lerp(hash(i,j+1),hash(i+1,j+1),u),v);
+  };
+  const cobertura=(a,b)=>.58*ruido(a,b)+.28*ruido(a*2.13+16.4,b*2.13+16.4)+.14*ruido(a*4.67+51.7,b*4.67+51.7);
+  const macro=cobertura(x*.047,z*.047),local=cobertura(x*.1598+29.1,z*.1598+17.7);
+  const pedra=smooth(.105,.34,inclinacao+(local-.5)*.16);
+  const solo=smooth(.49,.76,macro*.74+local*.26);
+  const areia=(1-smooth(WL+1.5,WL+3.4,h+(local-.55)*.76))*(1-smooth(.08,.21,inclinacao));
+  return (1-pedra)*(1-solo)*(1-areia);
+}
+
+const capimRasteiro=(()=>{
+  const lado=12,tiles=new Map(),parques=new Map();
+  const camadas=[
+    {amostras:26,fade:48,alcance:67,planos:1},
+    {amostras:52,fade:19,alcance:32,planos:4}
+  ];
+  const chave=(i,j)=>i+','+j;
+  let material=null,variantes=[],biomas=[],palitos=[],filas=null,origemFila=null;
+  const tr=new THREE.Object3D();
+  const cor=new THREE.Color();
+  function amostraTerreno(x,z,dados,canal) {
+    const gx=(x-X0)/CS,gz=(z-Z0)/CS,ix=Math.floor(gx),iz=Math.floor(gz);
+    const tx=gx-ix,tz=gz-iz,i=(iz*W1+ix)*3+canal,linha=W1*3;
+    return tx+tz<=1?dados[i]*(1-tx-tz)+dados[i+3]*tx+dados[i+linha]*tz:
+      dados[i+linha+3]*(tx+tz-1)+dados[i+3]*(1-tz)+dados[i+linha]*(1-tx);
+  }
+  function incluirParques() {
+    for(const b of CITY_BLOCKS){
+      if(b.type!=='P'&&b.type!=='R')continue;
+      const raio=(B-(b.type==='P'?10:11.5))/2;
+      for(let i=Math.floor((b.cx-raio)/lado);i<=Math.floor((b.cx+raio)/lado);i++)
+        for(let j=Math.floor((b.cz-raio)/lado);j<=Math.floor((b.cz+raio)/lado);j++){
+          const id=chave(i,j);
+          if(!parques.has(id))parques.set(id,[]);
+          parques.get(id).push({x:b.cx,z:b.cz,raio});
+        }
+    }
+  }
+  function desenharPalitos(ctx,bloco,tam) {
+    const tamanho=224;
+    return Array.from({length:3},(_,bioma)=>Array.from({length:4},(_,variante)=>{
+      const x=bloco+12+variante*240,y=bloco+16+bioma*256;
+      const rng=mulberry32(8179+bioma*34+variante*699);
+      const quantidade=7+variante%3;
+      ctx.save();ctx.translate(x,y);
+      for(let i=0;i<quantidade;i++){
+        const raiz=15+(i+.5)*(tamanho-30)/quantidade+(rng()-.5)*12;
+        const base=tamanho-3-rng()*8,altura=38+Math.pow(rng(),.7)*156;
+        const largura=2.8+rng()*5,curva=(rng()-.5)*(22+altura*.24);
+        const ponta=clamp(raiz+curva,6,tamanho-6),ombro=lerp(raiz,ponta,.26),topo=base-altura;
+        const luz=.88+rng()*.12;
+        const grad=ctx.createLinearGradient(0,base,0,topo);
+        const cinza=v=>'rgb('+Array(3).fill(Math.round(v*luz)).join(',')+')';
+        grad.addColorStop(0,cinza(170));grad.addColorStop(.42,cinza(226));grad.addColorStop(1,cinza(245));
+        ctx.fillStyle=grad;ctx.beginPath();
+        ctx.moveTo(raiz-largura*.34,base);
+        ctx.bezierCurveTo(raiz-largura*.65,base-altura*.26,ombro-largura*.54,topo+altura*.19,ponta,topo);
+        ctx.bezierCurveTo(ombro+largura*.35,topo+altura*.31,raiz+largura*.55,base-altura*.36,raiz+largura*.34,base);
+        ctx.closePath();ctx.fill();
+      }
+      ctx.restore();
+      return new THREE.Vector4(x/tam,1-(y+tamanho)/tam,tamanho/tam,tamanho/tam);
+    }));
+  }
+  async function iniciar() {
+    const raiz='data/vegetacao-rasteira/';
+    const resposta=await fetch(raiz+'capim.json');
+    if(!resposta.ok)throw Error('configuração indisponível');
+    const cfg=await resposta.json(),loader=new THREE.ImageLoader();
+    const nomes=['campoSeco','mataUmida','brejo'];
+    const imagens=await Promise.all(nomes.map(nome=>loader.loadAsync(raiz+cfg.biomas[nome].textura)
+      .catch(()=>loader.loadAsync(raiz+cfg.textura))));
+    const bloco=1024,tam=bloco*2,tela=mkCanvas(tam,tam),ctx=tela.getContext('2d');
+    const [w,h]=cfg.tamanhoPx;
+    biomas=imagens.map((img,i)=>{
+      const ox=i%2*bloco,oy=Math.floor(i/2)*bloco;
+      ctx.drawImage(img,ox,oy,bloco,bloco);
+      return cfg.variantes.map(({recortePx:[x,y,largura,altura]})=>new THREE.Vector4(
+        (ox+x/w*bloco+1)/tam,1-(oy+(y+altura)/h*bloco-1)/tam,
+        (largura/w*bloco-2)/tam,(altura/h*bloco-2)/tam));
+    });
+    variantes=cfg.variantes.map(({alturaM,recortePx})=>({alturaM,aspecto:recortePx[2]/recortePx[3]}));
+    palitos=desenharPalitos(ctx,bloco,tam);
+    const tex=new THREE.CanvasTexture(tela);
+    tex.premultiplyAlpha=true;
+    tex.anisotropy=4;
+    material=cardMat(tex,.78);
+    material.alphaTest=cfg.material.corteAlfaInicial*.58;
+    const compilar=material.onBeforeCompile;
+    material.onBeforeCompile=sh=>{
+      compilar(sh);
+      sh.vertexShader='attribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
+        .replace('#include <uv_vertex>','#include <uv_vertex>\nvUv=recorteCapim.xy+uv*recorteCapim.zw;')
+        .replace('#include <project_vertex>','#include <project_vertex>\ndistanciaCapim=length(mvPosition.xyz); faixaCapim=alcanceCapim;');
+      sh.fragmentShader='varying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.fragmentShader
+        .replace('#include <map_fragment>',`
+          // Recompõe a cor depois do filtro: os texels transparentes não escurecem as folhas.
+          vec4 folhaCapim=texture2D(map,vUv);
+          folhaCapim.rgb=clamp(folhaCapim.rgb/max(folhaCapim.a,.001),0.0,1.0);
+          diffuseColor*=folhaCapim;
+        `)
+        .replace('#include <alphatest_fragment>',
+          'diffuseColor.a*=1.0-smoothstep(faixaCapim.x,faixaCapim.y,distanciaCapim);\n#include <alphatest_fragment>');
+    };
+    material.customProgramCacheKey=()=> 'capim-rasteiro-palitos-bioma';
+    incluirParques();
+  }
+  function pesoNoPonto(x,z,parquesLocais) {
+    if(x<X0||x>=X1||z<Z0||z>=Z1||roadSurfaceAt(x,z))return null;
+    const parque=parquesLocais.find(p=>Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<p.raio);
+    if(!parque&&(inCity(x,z,3)||spWestBusy(x,z)||onHighway(x,z,6)))return null;
+    const y=parque ? .302 : alturaTrianguloTerreno(x,z);
+    if(y<=WL+.12||mapGroundAt(x,z)>y-.02)return null;
+    for(const b of nearby(x,z)){
+      if(b.h===undefined||x<b.x0||x>b.x1||z<b.z0||z>b.z1)continue;
+      const base=b.y0??y;
+      if(base<=y+.45&&base+b.h>y-.05)return null;
+    }
+    let cobertura=parque?smooth(0,1.3,parque.raio-Math.max(Math.abs(x-parque.x),Math.abs(z-parque.z))):
+      capimCobertura(x,z,y,1-amostraTerreno(x,z,TERRAIN.geo.attributes.normal.array,1));
+    if(!parque){
+      cobertura*=smooth(WL+.12,WL+.4,y);
+      const margem=.65;
+      if(roadSurfaceAt(x+margem,z)||roadSurfaceAt(x-margem,z)||roadSurfaceAt(x,z+margem)||roadSurfaceAt(x,z-margem))cobertura*=.25;
+    }
+    return {y,cobertura,parque:!!parque};
+  }
+  function criar(i,j,camada) {
+    const {amostras,fade,alcance,planos}=camadas[camada],passo=lado/amostras;
+    const x0=i*lado,z0=j*lado,recortes=[],faixas=[],posicoes=[],parquesLocais=parques.get(chave(i,j))||[];
+    const rndLocal=mulberry32((Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(camada,83492791))>>>0);
+    for(let z=0;z<amostras;z++)for(let x=0;x<amostras;x++){
+      const px=x0+(x+rndLocal())*passo,pz=z0+(z+rndLocal())*passo;
+      const densidade=rndLocal(),tipo=rndLocal(),bioma=rndLocal(),escala=rndLocal(),giro=rndLocal(),tom=rndLocal();
+      const solo=pesoNoPonto(px,pz,parquesLocais);
+      if(!solo)continue;
+      const cobertura=smooth(.2,.67,solo.cobertura);
+      const manchas=lerp(.72,1,smooth(.25,.72,fbm(px*.31+31,pz*.31+13,3)));
+      if(densidade>=cobertura*manchas)continue;
+      const umidade=gridAt(SWG,px,pz);
+      const brejo=smooth(.21,.67,umidade)*(1-smooth(WL+.3,WL+1.4,solo.y));
+      const mata=smooth(.12,.54,gridAt(HFG,px,pz))*(1-brejo);
+      const atlas=bioma<brejo?2:bioma<brejo+mata?1:0;
+      const alto=camada===0&&cobertura>.85&&tipo>.994;
+      const moita=alto||(camada===0&&tipo>.974);
+      const k=alto?2:1,v=variantes[k];
+      const altura=moita?lerp(v.alturaM[0],v.alturaM[1]*.87,escala):
+        lerp(.135,.32,escala)*lerp(.56,1,cobertura)*lerp(.91,1.13,brejo+mata*.5);
+      const largura=moita?altura*v.aspecto:lerp(.21,.4,cobertura)*lerp(.8,1.17,tipo);
+      const recorte=moita?biomas[atlas][k]:palitos[atlas][Math.floor(tipo*4)];
+      recortes.push(recorte.x,recorte.y,recorte.z,recorte.w);
+      faixas.push(fade,alcance);
+      posicoes.push({x:px,y:solo.y,z:pz,altura,largura,giro:giro*6.283,tom,brejo,mata,moita,parque:solo.parque});
+    }
+    if(!posicoes.length)return null;
+    const g=cardsGeo(1,1,planos,0);
+    if(planos===4){
+      // O X usa os planos a 0° e 90°. As diagonais completam o asterisco no primeiro plano.
+      const indices=g.index.array;
+      const plano45=indices.slice(6,12);
+      indices.copyWithin(6,12,18);indices.set(plano45,12);
+    }
+    g.setAttribute('recorteCapim',new THREE.InstancedBufferAttribute(new Float32Array(recortes),4));
+    g.setAttribute('alcanceCapim',new THREE.InstancedBufferAttribute(new Float32Array(faixas),2));
+    const mesh=new THREE.InstancedMesh(g,material,posicoes.length);
+    mesh.name='capim rasteiro';mesh.frustumCulled=false;
+    const dados=TERRAIN.geo.attributes.color.array;
+    posicoes.forEach((p,k)=>{
+      tr.position.set(p.x,p.y-.012,p.z);
+      tr.rotation.y=p.giro;
+      tr.scale.set(p.largura,p.altura,p.largura);
+      tr.updateMatrix();mesh.setMatrixAt(k,tr.matrix);
+      const terraR=p.parque ? .34 : amostraTerreno(p.x,p.z,dados,0);
+      const terraG=p.parque ? .5 : amostraTerreno(p.x,p.z,dados,1);
+      const terraB=p.parque ? .24 : amostraTerreno(p.x,p.z,dados,2);
+      const campo=1-p.brejo-p.mata,variacao=lerp(.89,1.14,p.tom);
+      const r=lerp(Math.min(terraR,terraG*.99),campo*.39+p.mata*.23+p.brejo*.27,.3);
+      const g=lerp(terraG,campo*.48+p.mata*.39+p.brejo*.4,.3);
+      const b=lerp(Math.min(terraB,terraG*.82),campo*.2+p.mata*.16+p.brejo*.24,.3);
+      const compensacao=p.moita?1.35:1;
+      mesh.setColorAt(k,cor.setRGB(r*variacao*compensacao,g*variacao*compensacao,b*variacao*compensacao));
+    });
+    scene.add(mesh);
+    return mesh;
+  }
+  function descartar(tile,id) {
+    if(tile.mesh){
+      scene.remove(tile.mesh);tile.mesh.geometry.dispose();tile.mesh.dispose();
+    }
+    tiles.delete(id);
+  }
+  function atualizar(cp) {
+    if(!material||!TERRAIN.geo)return;
+    if(!origemFila||Math.hypot(cp.x-origemFila.x,cp.z-origemFila.z)>lado*.5){
+      origemFila={x:cp.x,z:cp.z};
+      const ic=Math.floor(cp.x/lado),jc=Math.floor(cp.z/lado);
+      filas=camadas.map(({alcance},camada)=>{
+        const raio=Math.ceil((alcance+lado)/lado),fila=[];
+        for(let j=jc-raio;j<=jc+raio;j++)for(let i=ic-raio;i<=ic+raio;i++){
+          const d=Math.hypot((i+.5)*lado-cp.x,(j+.5)*lado-cp.z),id=camada+'|'+chave(i,j);
+          if(d<alcance+lado&&!tiles.has(id))fila.push({i,j,d,id});
+        }
+        return fila.sort((a,b)=>b.d-a.d);
+      });
+    }
+    const inicio=performance.now();
+    for(const camada of [1,0]){
+      const fila=filas[camada];
+      const {alcance,planos}=camadas[camada];
+      for(let k=0;k<(camada===0?2:1)&&fila.length&&performance.now()-inicio<4;k++){
+        const {i,j,id}=fila.pop();
+        tiles.set(id,{i,j,alcance,planos,mesh:criar(i,j,camada)});
+      }
+    }
+    for(const [id,t] of tiles){
+      const x=(t.i+.5)*lado,z=(t.j+.5)*lado,d=Math.hypot(x-cp.x,z-cp.z);
+      if(d>t.alcance+lado*2){descartar(t,id);continue;}
+      if(t.mesh){
+        _vs.center.set(x,Hq(x,z),z);
+        _vs.radius=lado*1.5;
+        t.mesh.visible=d<t.alcance+lado&&(_vf.intersectsSphere(_vs)||d<lado*1.5);
+        if(t.planos===4)t.mesh.geometry.setDrawRange(0,d<12?24:d<24?12:6);
+      }
+    }
+  }
+  function invalidar(x0,z0,x1,z1) {
+    origemFila=null;
+    for(const [id,t] of tiles)if((t.i+1)*lado>=x0-1&&t.i*lado<=x1+1&&(t.j+1)*lado>=z0-1&&t.j*lado<=z1+1)descartar(t,id);
+  }
+  if(SceneRuntime.city)iniciar().catch(e=>console.warn('Capim rasteiro:',e.message));
+  return {atualizar,invalidar};
+})();

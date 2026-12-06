@@ -21,7 +21,7 @@ function die(why){
   player.stun=0;player.trans=null;player.mesh.visible=true;changeMoney(-150);
 }
 function respawn(){
-  player.dead=false;player.hp=100;player.stam=100;player.exhausted=false;player.x=20;player.z=0;player.y=Hq(20,0);player.vx=player.vz=player.vy=0;player.stun=0;
+  player.dead=false;player.hp=100;player.stam=100;player.exhausted=false;const pos=WORLD_HEIGHTFIELD&&MAPDATA.spawn?.pos;player.x=pos?pos[0]:20;player.z=pos?pos[2]:0;player.y=Hq(player.x,player.z);player.vx=player.vz=player.vy=0;player.stun=0;
   player.mesh.rotation.x=0;$('dead').style.display='none';cam.a=Math.PI/2;toast('Você foi atendido no hospital  -$150',2800);
 }
 

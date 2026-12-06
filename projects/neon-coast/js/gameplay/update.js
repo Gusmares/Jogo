@@ -31,7 +31,7 @@ function updateFootBody(dt,rt){
   if(wantSprint){player.stam-=22*dt;if(player.stam<=0){player.stam=0;player.exhausted=true;toast('Sem fôlego!',900);}}
   else{player.stam=Math.min(100,player.stam+(l>0?10:16)*dt);if(player.exhausted&&player.stam>25)player.exhausted=false;}
   const cfg=window.NEON_GAME_CONFIG&&window.NEON_GAME_CONFIG.player||{walkSpeed:4.8,sprintSpeed:9,aimSpeed:2.7,jumpSpeed:7.5};
-  const wade=Hq(player.x,player.z)<WL;
+  const wlP=typeof waterLevelAt==='function'?waterLevelAt(player.x,player.z):WL,wade=Hq(player.x,player.z)<wlP;   // G5: nível real da onda (WL fixo com ?noocean2=1)
   /* 2) velocidade desejada */
   const areia=!wade&&typeof sampleCarGround==='function'&&areiaDoTerreno(player.x,player.z)&&sampleCarGround(player.x,player.z).name==='areia';
   const piso=wade?.6:areia?lerp(wantSprint?.84:.90,.98,umidadeAreia(gy0)):1;
@@ -57,7 +57,7 @@ function updateFootBody(dt,rt){
   if(typeof Balance!=='undefined'&&Balance.playerTerrain(dt,spd))return;      // ladeira muito íngreme em velocidade: tropeça (balance.js)
   if(stunned&&player.grabbedBy)player.h=Locomotion.turnTo(player.h,Math.atan2(player.grabbedBy.x-player.x,player.grabbedBy.z-player.z),8,dt);
   player.phase+=spd*dt*2.4;animPerson(player.mesh,player.phase,Math.min(spd/6,1)*0.9);
-  const wy=(player.y<gy+0.3&&gy<WL)?Math.min(0.55,0.15+(WL-gy)*0.8):0;
+  const wy=(player.y<gy+0.3&&gy<wlP)?Math.min(0.55,0.15+(wlP-gy)*0.8):0;
   const jit=stunned?(Math.random()-0.5)*0.18:0;
   player.mesh.rotation.x=0;player.mesh.position.set(player.x+jit,player.y-wy,player.z+jit);player.mesh.rotation.y=player.h;
   if(IA&&!IA.walking&&Interactions.game.session)Interactions.game.post(dt);          // objeto carregado acompanha a posição nova (interactions.js)

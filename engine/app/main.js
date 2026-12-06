@@ -86,6 +86,8 @@ async function start() {
         if (r.ok && process.argv.indexOf('--script') < 0) {      // Character Studio (P8b; só no selftest simples, não nos --script): abre a janela, aplica impulso, pausa/avança quadro, replay e exporta telemetria sem erro
           const cs = await editorWin.webContents.executeJavaScript(`(typeof edCharStudioSelfTest==='function')?edCharStudioSelfTest():Promise.resolve({ok:false,erro:'edCharStudioSelfTest ausente'})`);
           console.log('CHARACTER STUDIO SELFTEST', JSON.stringify(cs)); if (!cs.ok) r.ok = false;
+          const cl = await editorWin.webContents.executeJavaScript(`(typeof edCharacterLibrarySelfTest==='function')?edCharacterLibrarySelfTest():Promise.resolve({ok:false,erro:'edCharacterLibrarySelfTest ausente'})`);      // Biblioteca de personagens: só lê, não grava no projeto
+          console.log('CHARACTER LIBRARY SELFTEST', JSON.stringify(cl)); if (!cl.ok) r.ok = false;
         }
         console.log('EDITOR SELFTEST', JSON.stringify(r));
         const si = process.argv.indexOf('--script');                   // teste extra: roda um script dentro do editor e imprime o resultado
@@ -99,7 +101,7 @@ async function start() {
 /* "Testar": abre o jogo do projeto numa janela própria, começando onde a câmera do editor está */
 function openGame(b) {
   const m = P.readManifest(current) || {}, entry = m.entry || 'index.html';
-  const q = 'test=' + [b.x, b.y, b.z, b.h].map(v => (+v || 0).toFixed(2)).join(',') + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : '');
+  const q = 'test=' + [b.x, b.y, b.z, b.h].map(v => (+v || 0).toFixed(2)).join(',') + (b.map ? '&map=' + encodeURIComponent(b.map) : '') + (b.car ? '&car=' + encodeURIComponent(b.car) : '') + (b.track ? '&track=' + encodeURIComponent(b.track) : '') + (b.weather ? '&weather=' + encodeURIComponent(b.weather) + '&weatherHour=' + encodeURIComponent(b.weatherHour) : '') + (b.sea ? '&sea=' + encodeURIComponent(b.sea) : '');
   if (playWin && !playWin.isDestroyed()) playWin.close();
   playWin = new BrowserWindow({ width: 1600, height: 900, backgroundColor: '#000000', title: (m.name || 'Jogo') + ' — teste', autoHideMenuBar: true, webPreferences: { contextIsolation: true, backgroundThrottling: false } });   // sem o preload do jogo: o save de carreira (IPC síncrono) não existe aqui, o teste usa o localStorage
   playWin.webContents.on('before-input-event', (e, input) => { if (input.type === 'keyDown' && input.key === 'F12') playWin.webContents.toggleDevTools(); if (input.type === 'keyDown' && input.key === 'F11') playWin.setFullScreen(!playWin.isFullScreen()); });
