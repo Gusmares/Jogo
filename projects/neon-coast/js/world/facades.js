@@ -55,6 +55,27 @@ for (const k of ['glass', 'concrete', 'brick', 'shop', 'ware', 'house', 'brise',
   FACADE[k] = new THREE.MeshLambertMaterial({ color: 0xffffff, vertexColors: true, map: t.map, emissiveMap: t.em, emissive: 0xffd9a0, emissiveIntensity: 0 });
   bMats.push(FACADE[k]);                                          // o céu liga as janelas à noite (sky.js percorre bMats)
 }
+FACADE.office=materialMolhado(new THREE.MeshStandardMaterial({
+  color:0xffffff,vertexColors:true,map:FACADE.glass.map,emissiveMap:FACADE.glass.emissiveMap,
+  emissive:0xffe4c1,emissiveIntensity:0,metalness:.28,roughness:.74
+}),.52);
+bMats.push(FACADE.office);
+{
+  const loader=new THREE.TextureLoader(), pasta='assets/world/texturas-pbr/escritorio-';
+  const mapas={map:'basecolor.jpg',normalMap:'normal.png',roughnessMap:'roughness.jpg',emissiveMap:'emission.jpg',metalnessMap:'metallic.jpg'};
+  FACADE.office.userData.pacotesReady=Promise.all(Object.entries(mapas).map(async ([canal,arquivo])=>{
+    const tex=await loader.loadAsync(pasta+arquivo);
+    tex.wrapS=tex.wrapT=THREE.RepeatWrapping;
+    tex.anisotropy=4;
+    if(canal==='map'||canal==='emissiveMap')tex.encoding=THREE.sRGBEncoding;
+    return [canal,tex];
+  })).then(texturas=>{
+    Object.assign(FACADE.office,Object.fromEntries(texturas));
+    FACADE.office.normalScale.set(.46,.46);
+    FACADE.office.needsUpdate=true;
+    return true;
+  }).catch(()=>false);
+}
 /* atlas de placas (letreiros das lojas): 4 colunas × 3 linhas de 256×128 */
 const SIGNS = ['PADARIA', 'FARMÁCIA', 'MERCADO', 'BAR DO ZÉ', 'LANCHONETE', 'BANCO', 'ÓTICA', 'CAFÉ', 'PIZZARIA', 'ACADEMIA', 'HOTEL', 'LOJA 24H'];
 const signMat = (() => {

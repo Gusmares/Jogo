@@ -8,6 +8,64 @@ const stars=(()=>{const n=1400,pos=new Float32Array(n*3);
   for(let i=0;i<n;i++){const u=Math.random()*Math.PI*2,v=Math.acos(Math.random()*0.98),r=2200;pos[i*3]=r*Math.sin(v)*Math.cos(u);pos[i*3+1]=r*Math.cos(v);pos[i*3+2]=r*Math.sin(v)*Math.sin(u);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
   const p=new THREE.Points(g,new THREE.PointsMaterial({color:0xffffff,size:1.8,sizeAttenuation:false,transparent:true,opacity:0,fog:false,depthWrite:false}));p.frustumCulled=false;p.renderOrder=-60;scene.add(p);return p;})();   // renderOrder<nuvens(-50): as nuvens cobrem as estrelas
+/* ============================ G4 — CHUVA E SUPERFÍCIES MOLHADAS (rain.js) ============================
+   `?norain2=1` (ou sem Rain/textura de vértice) => RAIN2_ON=false: nada abaixo é criado nem ligado e o comportamento é o do G3, exatamente.
+   Com RAIN2_ON: Rain mantém, só ao redor do jogador, a água da superfície por célula de 2 m (película, solo, poça, exposição a telhados). Aqui ficam os hooks do jogo
+   (altura do terreno, permeabilidade da superfície, cobertura vinda dos colisores colocados, precipitação local de Env.sample) e as duas texturas de janela 128x128 (256 m)
+   que o render lê: rainMapU.wet (R molhado, G poça, B saturação, A exposição; bilinear) e rainMapU.cover (topo da cobertura em 16 bits, fração coberta; nearest).
+   Quem lê: solo-pbr.js (materialMolhado e a pista de terra: película, poça com ondulação e reflexo, escurecimento) e o shader das gotas (gotas não atravessam telhados). */
+const RAIN2_ON=(()=>{
+  if(typeof Rain==='undefined'||/[?&]norain2=1/.test(location.search))return false;
+  try{return renderer.capabilities.vertexTextures>0;}catch(e){return false;}
+})();
+const rainMapU=RAIN2_ON?(()=>{
+  const n=Rain.WIN,mk=filtro=>{const t=new THREE.DataTexture(new Uint8Array(n*n*4),n,n,THREE.RGBAFormat);t.minFilter=t.magFilter=filtro;t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;t.generateMipmaps=false;t.needsUpdate=true;return t;};
+  return {wet:{value:mk(THREE.LinearFilter)},cover:{value:mk(THREE.NearestFilter)},org:{value:new THREE.Vector3(0,0,1/(n*Rain.CELL))},
+    sky:{value:new THREE.Color(.5,.55,.62)},any:{value:0},far:{value:0},on:{value:0},time:{value:0},rainy:{value:0}};
+})():null;
+if(RAIN2_ON){
+  const COL=CELL;   /* CELL = grade de colisão (collision.js, 48 m); o Rain tem a própria célula de 2 m */
+  const candidatos=[],vistos=new Set();
+  /* telhados = caixas de colisão com área >= 6 m², lados >= 1,8 m e altura >= 2,4 m (prédios/galpões colocados no editor; postes, árvores e cercas não cobrem nada) */
+  function rainTelhados(x0,z0,x1,z1,out){
+    out.length=0;vistos.clear();
+    for(let bx=Math.floor((x0-4)/COL);bx<=Math.floor((x1+4)/COL);bx++)for(let bz=Math.floor((z0-4)/COL);bz<=Math.floor((z1+4)/COL);bz++){
+      const l=grid.get(bx+','+bz);if(!l)continue;
+      for(const b of l){
+        if(vistos.has(b))continue;vistos.add(b);
+        const w=b.x1-b.x0,d=b.z1-b.z0;
+        if(!(b.h>0)||w<1.8||d<1.8||w*d<6)continue;
+        const base=b.y0!==undefined?b.y0:Hq((b.x0+b.x1)/2,(b.z0+b.z1)/2),top=b.y0!==undefined?b.h:base+b.h;
+        if(top-base<2.4)continue;
+        out.push({x0:b.x0,x1:b.x1,z0:b.z0,z1:b.z1,top});
+      }
+    }
+    return out;
+  }
+  Rain.bind({
+    height:(x,z)=>Hq(x,z),waterLevel:WL-.02,
+    perm:(x,z)=>{const v=typeof roadSurfaceAt==='function'?roadSurfaceAt(x,z):null;return v?(v.tipo==='terra'?.35:.04):Hq(x,z)<WL+3.4?1:.75;},   // pista de terra compactada 0,35; asfalto 0,04; areia 1; resto (grama/solo) 0,75
+    cover:(x0,z0,n,cell,frac,top)=>{
+      const lista=rainTelhados(x0,z0,x0+n*cell,z0+n*cell,candidatos);
+      for(const b of lista){
+        const i0=Math.max(0,Math.floor((b.x0-x0)/cell)),i1=Math.min(n-1,Math.floor((b.x1-x0)/cell)),j0=Math.max(0,Math.floor((b.z0-z0)/cell)),j1=Math.min(n-1,Math.floor((b.z1-z0)/cell));
+        for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+          const cx0=x0+i*cell,cz0=z0+j*cell,ox=Math.min(b.x1,cx0+cell)-Math.max(b.x0,cx0),oz=Math.min(b.z1,cz0+cell)-Math.max(b.z0,cz0);
+          if(ox<=0||oz<=0)continue;
+          const k=j*n+i;frac[k]=Math.min(1,frac[k]+ox*oz/(cell*cell));if(b.top>top[k])top[k]=b.top;
+        }
+      }
+    },
+    precip:(x,z)=>Env.sample(x,z,Env.t).precipitationMmH
+  });
+  Rain.seed=Env.seed;
+  /* assinatura dos telhados ao redor do foco: quando objetos são colocados/movidos/apagados, refaz a exposição dos blocos (a cada ~2 s de jogo) */
+  Rain.coverSignature=(x,z)=>{
+    const l=rainTelhados(x-160,z-160,x+160,z+160,candidatos);let s=l.length;
+    for(const b of l)s+=b.x0*.37+b.x1*.71+b.z0*1.13+b.z1*.53+b.top*1.7;
+    return Math.round(s*100);
+  };
+}
 let hour=13.5,nightF=0,dayF=1;
 const climaMapa=(()=>{
   const modos=[
@@ -21,6 +79,7 @@ const climaMapa=(()=>{
   ];
   const seletor=document.getElementById('settingWeather');
   let modo=window.NEON_EDITOR?'manual':'auto',indice=0,duracao=0,tempo=0,chuva=0,umidadeSolo=0,flash=0,espera=2,distanciaFrente=4500;
+  let umidadeReg=0,flashK=1,r2Ambiente=0;   // G4: umidade regional (integrador legado, semeia blocos novos), escala do clarão pela distância do raio, cadência do ambiente de secagem
   const origemFrente=new THREE.Vector2();
   function selecionar(id, imediato=false, horaManual=hour){
     const perfil=modos.findIndex(m=>m.id===id);
@@ -31,7 +90,13 @@ const climaMapa=(()=>{
     else {distanciaFrente=3200;origemFrente.set(camera.position.x,camera.position.z);}
     if(id==='manual')hour=clamp(horaManual,0,24)%24;
     else if(imediato)hour=alvo.hora;
-    if(imediato||id==='manual')chuva=umidadeSolo=alvo.chuva;
+    if(imediato||id==='manual'){
+      chuva=umidadeSolo=alvo.chuva;
+      if(RAIN2_ON){   /* G4: a grade de água vai ao equilíbrio do perfil; tempestade imediata cobre a câmera (origem da frente = câmera) */
+        umidadeReg=alvo.chuva;Rain.regional(alvo.chuva,true);
+        if(alvo.id==='tempestade'&&imediato)origemFrente.set(camera.position.x,camera.position.z);
+      }
+    }
     return true;
   }
   if(seletor)seletor.addEventListener('change',()=>selecionar(seletor.value));
@@ -217,8 +282,12 @@ const climaMapa=(()=>{
         vec4 cur=vec4(0.);
         if(A>.003){
           vec3 d=srgb(aces(col/A*uExp));
-          d=mix(d,uFog,.88*(1.-exp(-pow((tw/A)/3600.,1.4))));                     // perspectiva aérea: as nuvens distantes tendem à cor do horizonte (a mesma do fog/domo)
-          d=mix(d,vec3(dot(d,vec3(.30,.59,.11)))*.85,uCover*.55)+uFlash*vec3(.36,.40,.49);
+          d=mix(d,vec3(dot(d,vec3(.30,.59,.11)))*.85,uCover*.55);                  // céu fechado: dessatura ANTES da névoa (senão a nuvem distante fica mais cinza que o horizonte e a borda aparece)
+          float tm=tw/A;
+          d=mix(d,uFog,.88*(1.-exp(-pow(tm/3600.,1.4))));                          // perspectiva aérea: as nuvens distantes tendem à cor do horizonte (a mesma do fog/domo)
+          d+=uFlash*vec3(.36,.40,.49);
+          float vis=exp(-pow(tm/9000.,2.2))*(1.-ncSm(NC_FAR*.84,NC_FAR,tm));      // extinção atmosférica: a cobertura some devagar com a distância (a camada acaba no alcance de NC_FAR sem borda reta)
+          A*=vis;
           cur=vec4(d*A,A);
         }
         /* reconstrução temporal: reprojeta a direção do raio para o quadro anterior (nuvens a >300 m: o paralaxe de um quadro é desprezível) */
@@ -304,7 +373,7 @@ const climaMapa=(()=>{
     tSombra=t;
     sunLight.intensity*=1-(1-sombraSuave)*(1-encoberto)*smooth(.04,.2,sunDir.y)*.6;   // (1-encoberto): o escurecimento do céu fechado já está em enquadrar
   }
-  const luzNuvem={E:[0,0,0],tmp:[0,0,0]};
+  const luzNuvem={E:[0,0,0],tmp:[0,0,0]},corFriaCeu=new THREE.Color();
   function atualizarNuvens3D(raio,encoberto){
     const T=Env.t,m=Env.windMean(),vs=Env.config.cloudVisualMps/Env.config.windBaseMps;
     const primeiro=tNuvAnt<0,dt=nuvDt(T);
@@ -498,9 +567,8 @@ const climaMapa=(()=>{
   geo.setAttribute('seed',new THREE.InstancedBufferAttribute(sementes,4));
   geo.instanceCount=0;
   const chuvaFX={tempo:{value:0},intensidade:{value:0},vento:{value:new THREE.Vector2()},deriva:{value:new THREE.Vector2()},cor:{value:new THREE.Color()}};
-  const gotas=new THREE.Mesh(geo,new THREE.ShaderMaterial({
-    uniforms:chuvaFX,transparent:true,depthWrite:false,side:THREE.DoubleSide,
-    vertexShader:`
+  if(RAIN2_ON){chuvaFX.rainCover=rainMapU.cover;chuvaFX.rainOrg=rainMapU.org;}
+  const vertexGotas=`
       uniform float tempo,intensidade;
       uniform vec2 vento,deriva;   // vento: m/s horizontal das gotas; deriva: deslocamento acumulado (Env)
       attribute vec4 seed;
@@ -525,7 +593,19 @@ const climaMapa=(()=>{
         dropAlpha*=mix(.22,.69,intensidade)*mix(.45,1.0,seed.w);
         dropUV=position.xy;
         gl_Position=projectionMatrix*vec4(eye,1.0);
-      }`,
+      }`;
+  /* G4: gota que cai dentro da pegada de um telhado e abaixo do topo dele não aparece (máscara de cobertura da janela; nearest, ~2 m) */
+  const vertexGotas2=vertexGotas.replace('uniform vec2 vento,deriva;','precision highp sampler2D; uniform sampler2D rainCover; uniform vec3 rainOrg; uniform vec2 vento,deriva;')
+    .replace('dropUV=position.xy;',`vec3 wdrop=cameraPosition+local;
+        vec2 ruv=(wdrop.xz-rainOrg.xy)*rainOrg.z;
+        float inWin=step(0.0,min(ruv.x,ruv.y))*step(max(ruv.x,ruv.y),1.0);
+        vec4 cv=texture2D(rainCover,clamp(ruv,vec2(.002),vec2(.998)));
+        float coverTop=((cv.r*255.0*256.0+cv.g*255.0)/65535.0)*1024.0-200.0;
+        dropAlpha*=1.0-cv.b*inWin*(1.0-smoothstep(coverTop-.7,coverTop+.1,wdrop.y));
+        dropUV=position.xy;`);
+  const gotas=new THREE.Mesh(geo,new THREE.ShaderMaterial({
+    uniforms:chuvaFX,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    vertexShader:RAIN2_ON?vertexGotas2:vertexGotas,
     fragmentShader:`
       uniform vec3 cor;
       varying vec2 dropUV;
@@ -537,6 +617,93 @@ const climaMapa=(()=>{
       }`
   }));
   gotas.visible=false;gotas.frustumCulled=false;gotas.renderOrder=9;scene.add(gotas);
+  /* ---------- G4: ligação do jogo com Rain (sem efeito com ?norain2=1) ---------- */
+  const rainE=[0,0,0];
+  const rain2=RAIN2_ON?(()=>{
+    const n=Rain.WIN,metade=n*Rain.CELL/2,wetTex=rainMapU.wet.value,covTex=rainMapU.cover.value,wetBuf=wetTex.image.data,covBuf=covTex.image.data;
+    const est={ox:1e9,oz:1e9,t:-1,assin:null,assinT:-9,sujo:false,tS:0,acc:0,slot:0,pack:0,spawns:0};
+    const rnd=mulberry32(4419),zen=new THREE.Color(.40,.58,.92),branco=new THREE.Color(1,1,1);
+    /* respingos por contato: piscina de N instâncias (posição, instante de nascimento; tamanho e opacidade) desenhada em 2 malhas que dividem os dados: anel no chão e coroa de gotículas */
+    const N=224,VIDA=.55,sp=new Float32Array(N*4),sz=new Float32Array(N*2);
+    for(let i=0;i<N;i++)sp[i*4+3]=-1e9;
+    const g=new THREE.InstancedBufferGeometry(),q=new THREE.PlaneGeometry(2,2);
+    g.index=q.index;g.setAttribute('position',q.attributes.position);
+    const aSp=new THREE.InstancedBufferAttribute(sp,4).setUsage(THREE.DynamicDrawUsage),aSz=new THREE.InstancedBufferAttribute(sz,2).setUsage(THREE.DynamicDrawUsage);
+    g.setAttribute('sp',aSp);g.setAttribute('sz',aSz);g.instanceCount=N;
+    const U={tempo:{value:0},cor:{value:new THREE.Color()}};
+    const cab='attribute vec4 sp; attribute vec2 sz; uniform float tempo; varying vec2 vUv; varying float vA;\n';
+    const mat=(vs,fs)=>new THREE.ShaderMaterial({uniforms:U,vertexShader:cab+vs,fragmentShader:'uniform vec3 cor; varying vec2 vUv; varying float vA;\n'+fs,transparent:true,depthWrite:false});
+    const anel=new THREE.Mesh(g,mat(`void main(){
+        float age=(tempo-sp.w)/${VIDA.toFixed(2)};
+        if(age<0.0||age>1.0){gl_Position=vec4(2.0,2.0,2.0,1.0);vUv=vec2(0.0);vA=0.0;return;}
+        float R=sz.x*(.30+age*1.1);
+        gl_Position=projectionMatrix*viewMatrix*vec4(sp.x+position.x*R,sp.y+.012,sp.z+position.y*R,1.0);
+        vUv=position.xy;vA=(1.0-age)*(1.0-age)*sz.y;
+      }`,`void main(){float r=length(vUv);gl_FragColor=vec4(cor,vA*smoothstep(.55,.8,r)*(1.0-smoothstep(.8,1.0,r))*.75);}`));
+    const coroa=new THREE.Mesh(g,mat(`void main(){
+        float age=(tempo-sp.w)/${VIDA.toFixed(2)};
+        if(age<0.0||age>1.0){gl_Position=vec4(2.0,2.0,2.0,1.0);vUv=vec2(0.0);vA=0.0;return;}
+        vec3 toC=normalize(vec3(cameraPosition.x-sp.x,0.0,cameraPosition.z-sp.z)+vec3(1e-4,0.0,0.0));
+        vec3 rt=vec3(-toC.z,0.0,toC.x);
+        float up=position.y*.5+.5,hgt=sz.x*(.9+.9*sin(age*3.1416));
+        gl_Position=projectionMatrix*viewMatrix*vec4(sp.xyz+rt*position.x*sz.x*.55+vec3(0.0,up*hgt+.012,0.0),1.0);
+        vUv=vec2(position.x,up);vA=(1.0-age)*(1.0-smoothstep(.45,1.0,age))*sz.y;
+      }`,`void main(){float f=exp(-vUv.x*vUv.x*7.0)*(1.0-vUv.y)*smoothstep(.0,.12,vUv.y);gl_FragColor=vec4(cor,vA*f*.85);}`));
+    for(const m of [anel,coroa]){m.frustumCulled=false;m.renderOrder=10;m.visible=false;scene.add(m);}
+    return {est,U,anel,coroa,N,VIDA,aSp,aSz,sp,sz,rnd,zen,branco,n,metade,wetTex,covTex,wetBuf,covBuf};
+  })():null;
+  function rain2Ambiente(){
+    const p=camera.position,smp=Env.sample(p.x,p.z,Env.t),m=Env.windMean();
+    let sun;
+    if(atm&&typeof Atmos!=='undefined'){Atmos.sunIrradiance(Math.min(2000,Math.max(0,p.y-WL)),sunDir.y,rainE);sun=clamp(Math.max(rainE[0],rainE[1],rainE[2])/atm.ref.sunMax,0,1);}
+    else sun=smooth(0,.6,sunDir.y);
+    const cob=Math.max(chuva,(1-smooth(-900,1700,distanciaFrente))*.43);
+    Rain.setEnv({sun01:sun*(1-.8*cob),windMps:m.speed,humidity:smp.humidity,tempC:smp.temperatureC});   // secagem: irradiância solar (Atmos) x nuvens, vento (Env), umidade e temperatura (Env.sample)
+  }
+  function rain2Avanca(dt){
+    Rain.setFocus(camera.position.x,camera.position.z);
+    r2Ambiente-=dt;
+    if(r2Ambiente<=0){r2Ambiente=.5;rain2Ambiente();}
+    Rain.advance(dt);
+  }
+  /* depois da câmera final do quadro: janela de texturas, uniformes e respingos */
+  function rain2Quadro(raio){
+    const R=rain2,est=R.est,p=camera.position,n=R.n;
+    const ox=Math.floor((p.x-R.metade)/16)*16,oz=Math.floor((p.z-R.metade)/16)*16,moveu=ox!==est.ox||oz!==est.oz;
+    if(est.assinT<0||tempo-est.assinT>=2||tempo<est.assinT){   // objetos colocados/movidos/apagados: refaz a exposição
+      est.assinT=tempo;const sg=Rain.coverSignature(p.x,p.z);
+      if(est.assin!==null&&sg!==est.assin){Rain.refreshCover();est.sujo=true;}
+      est.assin=sg;
+    }
+    if(moveu||est.sujo||tempo-est.t>=.3||tempo<est.t){
+      const info=Rain.pack(ox,oz,n,R.wetBuf,R.covBuf);
+      R.wetTex.needsUpdate=true;R.covTex.needsUpdate=true;est.pack++;
+      est.ox=ox;est.oz=oz;est.t=tempo;est.sujo=false;
+      Rain.regional(Math.max(umidadeReg,info.mean),false);   // blocos novos nascem tão molhados quanto a vizinhança (e não menos que o integrador legado)
+      rainMapU.org.value.set(ox,oz,1/(n*Rain.CELL));rainMapU.any.value=info.any;rainMapU.far.value=info.mean;rainMapU.on.value=1;
+    }
+    rainMapU.time.value=tempo;rainMapU.rainy.value=chuva;
+    rainMapU.sky.value.copy(scene.fog.color).lerp(R.zen,.32*dayF*(1-chuva)).addScalar(raio*.25);
+    /* respingos: só ao redor da câmera, só em célula exposta, no chão (ou no nível d'água), maiores em poça */
+    const vis=chuva>.04;R.anel.visible=R.coroa.visible=vis;R.U.tempo.value=tempo;
+    if(!vis)return;
+    R.U.cor.value.copy(rainMapU.sky.value).lerp(R.branco,.5);
+    const dts=Math.min(.1,Math.max(0,tempo-est.tS));est.tS=tempo;
+    if(dts>0){
+      const quer=380*Math.pow(chuva,1.3)*dts+est.acc,k=Math.floor(quer);est.acc=quer-k;
+      const sp=R.sp,sz=R.sz,rnd=R.rnd;
+      for(let i=0;i<k;i++){
+        const ang=rnd()*6.2832,rad=1.4+11*Math.pow(rnd(),.7),x=p.x+Math.cos(ang)*rad,z=p.z+Math.sin(ang)*rad;
+        if(Rain.exposedAt(x,z)<.6)continue;
+        const h=Hq(x,z),agua=h<WL-.04;
+        const y=agua?WL:(typeof carGroundHeight==='function'?carGroundHeight(x,z):h),pud=agua?1:Rain.puddleAt(x,z);
+        const e=est.slot=(est.slot+1)%R.N;
+        sp[e*4]=x;sp[e*4+1]=y;sp[e*4+2]=z;sp[e*4+3]=tempo;
+        sz[e*2]=(.10+.10*rnd())*(1+.7*pud+.35*(agua?1:0));sz[e*2+1]=(.45+.55*rnd())*(.55+.45*Math.min(1,chuva*1.4));est.spawns++;
+      }
+      if(k){R.aSp.needsUpdate=true;R.aSz.needsUpdate=true;}
+    }
+  }
   function avanca(dt){
     if(!SceneRuntime.city)return;
     tempo+=dt;duracao+=dt;
@@ -554,11 +721,24 @@ const climaMapa=(()=>{
     if(alvo.id==='tempestade'||(modo==='auto'&&proximo.id==='tempestade'&&distanciaFrente<4499))
       distanciaFrente=Math.max(-1700,distanciaFrente-dt*146);
     else distanciaFrente=lerp(distanciaFrente,4500,1-Math.exp(-dt*.11));
-    const chuvaAlvo=alvo.id==='tempestade' ? 1-smooth(-520,460,distanciaFrente) : alvo.chuva;
+    /* G4 (auditoria #6): a chuva da tempestade passa a seguir a POSIÇÃO da câmera em relação à frente (a mesma geometria de Env.sample e do bank() das nuvens), não só a distância à origem fixada no disparo */
+    const chuvaAlvo=alvo.id==='tempestade' ? 1-smooth(-520,460,distanciaFrente-(RAIN2_ON?(camera.position.x-origemFrente.x)*.81-(camera.position.z-origemFrente.y)*.586:0)) : alvo.chuva;
     chuva=lerp(chuva,chuvaAlvo,1-Math.exp(-dt*.57));
-    umidadeSolo=lerp(umidadeSolo,chuva,1-Math.exp(-dt*(chuva>umidadeSolo?.35:1/22)));
-    if(alvo.id==='tempestade'&&chuva>.58&&(espera-=dt)<=0){flash=.42;espera=7+sementes[Math.floor(tempo)%sementes.length]*11;}
+    if(RAIN2_ON){
+      /* umidadeSolo vira o escalar de compatibilidade do modelo novo: molhado local na posição da câmera (Rain), suavizado; o integrador legado continua em umidadeReg e semeia blocos novos */
+      umidadeReg=lerp(umidadeReg,chuva,1-Math.exp(-dt*(chuva>umidadeReg?.35:1/22)));
+      let wLocal=Rain.wetnessAt(camera.position.x,camera.position.z);
+      /* G6: a faixa molhada da costa (alimentada pela lâmina da SWE) é LOCAL: com a câmera sobre ela o escalar global não pode molhar o mundo todo; limita ao molhado médio da janela / regional */
+      if(typeof SHORE_ON!=='undefined'&&SHORE_ON&&Shore.active)wLocal=Math.min(wLocal,Math.max(rainMapU.far.value,umidadeReg));
+      umidadeSolo=lerp(umidadeSolo,wLocal,1-Math.exp(-dt*4));
+    }else umidadeSolo=lerp(umidadeSolo,chuva,1-Math.exp(-dt*(chuva>umidadeSolo?.35:1/22)));
+    if(alvo.id==='tempestade'&&chuva>.58&&(espera-=dt)<=0){
+      espera=7+sementes[Math.floor(tempo)%sementes.length]*11;
+      if(RAIN2_ON){const ev=Rain.lightning(Env.t,chuva);if(ev){flash=.42;flashK=ev.flash01;}}   /* raio com distância: clarão escalado e trovão atrasado em dist/343 s (Rain.popThunder -> sfx.js); limite de raios por minuto */
+      else flash=.42;
+    }
     flash=Math.max(0,flash-dt);
+    if(RAIN2_ON)rain2Avanca(dt);
   }
   function atualizarNuvens(segundos, raio=0, encoberto=0){
     if(!SceneRuntime.city)return;
@@ -599,15 +779,25 @@ const climaMapa=(()=>{
   function enquadrar(){
     if(!SceneRuntime.city)return;
     if(atm)atm.deslocamento();   /* G2: tinta extra aplicada por fora (pântano) antes do clima */
-    const raio=flash>.33?1:flash>.23?.16:flash>.13?.68:flash*2;
+    const raio=(flash>.33?1:flash>.23?.16:flash>.13?.68:flash*2)*(RAIN2_ON?flashK:1);
     const sombraFrente=(1-smooth(-900,1700,distanciaFrente))*.43;
     const encoberto=Math.max(chuva,sombraFrente);
     scene.fog.near*=1-.51*chuva;scene.fog.far*=1-.57*chuva;
+    const visibilidade=HorizonteVale.relevo?(1-smooth(.06,.58,chuva))*smooth(.25,.78,dayF):0;
+    scene.fog.near+=190*visibilidade;
+    scene.fog.far+=1000*visibilidade;
+    if(typeof FOGDIR!=='undefined'&&FOGDIR.uniforms)FOGDIR.uniforms.uFdHorizonte.value=visibilidade;
     scene.background.lerp(cinza,encoberto*.86).addScalar(raio*.12);
     scene.fog.color.lerp(cinza,encoberto*.86).addScalar(raio*.12);
     if(atm)atm.cobertura(encoberto*.86,raio*.12);   /* o domo recebe a mesma mistura de clima que o fog/background */
     sunLight.intensity=sunLight.intensity*(1-.81*encoberto)+raio*1.9;
     hemi.intensity=hemi.intensity*(1-.38*encoberto)+raio*.45;
+    if(RAIN2_ON&&encoberto>.01){   /* retoque G4: luz de céu coberto: o que sobra do sol direto e o hemisférico ganham o tom azul-cinza do horizonte (o chão em tempestade não fica neutro/marrom) */
+      const m=Math.max(scene.fog.color.r,scene.fog.color.g,scene.fog.color.b,1e-3);
+      corFriaCeu.setRGB(Math.pow(scene.fog.color.r/m,1.2),Math.pow(scene.fog.color.g/m,1.1),scene.fog.color.b/m);
+      sunLight.color.lerp(corFriaCeu,Math.min(1,encoberto*1.1)*.85);
+      if(atm)hemi.color.lerp(corFriaCeu,encoberto*.7);   // (sem Atmos o hemi.color não é recalculado por quadro: não acumular)
+    }
     waterMat.color.copy(aguaDia).lerp(aguaChuva,chuva);
     sunMesh.visible=sunMesh.visible&&chuva<.55;moonMesh.visible=moonMesh.visible&&chuva<.55;
     atualizarNuvens(tempo,raio,encoberto);
@@ -616,6 +806,7 @@ const climaMapa=(()=>{
     umidadeVisual.valor.value=umidadeSolo;
     umidadeVisual.chuva.value=chuva;
     umidadeVisual.tempo.value=tempo;
+    if(RAIN2_ON)rain2Quadro(raio);
     gotas.visible=chuva>.025;
     geo.instanceCount=Math.round(total*chuva**.8);
     chuvaFX.tempo.value=tempo;
@@ -625,9 +816,25 @@ const climaMapa=(()=>{
   }
   /* fixarHora: congela o relógio em `h` sem mexer em perfil/frente/chuva (o modo 'auto' não desfaz depois). */
   function fixarHora(h){modo='manual';hour=clamp(Number(h)||0,0,24)%24;}
+  /* Persistência (save do jogo, world-save.js). selecionar() não serve para restaurar: no 'auto' ele perderia a hora e viraria perfil fixo, e semearia a água do chão (Rain.regional).
+     exportar: estado completo do clima; restaurar: valida tudo antes de tocar o estado (false = nada mudou). Campos além de modo/estado/hora são opcionais. */
+  function exportar(){return {modo,estado:modos[indice].id,hora:hour,duracao,chuva,umidadeSolo,umidadeReg,frente:distanciaFrente,origem:[origemFrente.x,origemFrente.y]};}
+  function restaurar(o){
+    if(!o||typeof o!=='object')return false;
+    const perfil=modos.findIndex(m=>m.id===o.estado),fin=Number.isFinite,opc=(v,d)=>v===undefined?d:v;
+    if(perfil<0||!(o.modo==='auto'||o.modo==='manual'||modos.some(m=>m.id===o.modo)))return false;
+    const alvo=modos[perfil],og=o.origem===undefined?[undefined,undefined]:Array.isArray(o.origem)&&o.origem.length===2?o.origem:[NaN,NaN],ox=og[0],oz=og[1];
+    const dur=opc(o.duracao,0),ch=opc(o.chuva,alvo.chuva),us=opc(o.umidadeSolo,alvo.chuva),ur=opc(o.umidadeReg,alvo.chuva),fr=opc(o.frente,alvo.id==='tempestade'?-1700:4500),px=opc(ox,camera.position.x),pz=opc(oz,camera.position.z);
+    if(![o.hora,dur,ch,us,ur,fr,px,pz].every(v=>typeof v==='number'&&fin(v)))return false;
+    modo=o.modo;indice=perfil;duracao=clamp(dur,0,1e5);hour=((o.hora%24)+24)%24;
+    chuva=clamp(ch,0,1);umidadeSolo=clamp(us,0,1);umidadeReg=clamp(ur,0,1);distanciaFrente=clamp(fr,-1700,4500);origemFrente.set(px,pz);espera=2;flash=0;
+    return true;
+  }
   /* NOTA (auditoria #6, NÃO corrigido): chuvaAlvo da tempestade usa só `distanciaFrente` (relativo à origemFrente fixada no disparo),
      não a posição atual da câmera: depois de disparar a frente, a chuva no jogador e a nuvem (bank) podem divergir. Env.sample usa a posição real. */
-  return {avanca,enquadrar,selecionar,fixarHora,get cinza(){return cinza;},get origemFrente(){return origemFrente;},iniciarTornado,pararTornado,neblina,get modo(){return modo;},get estado(){return modos[indice].id;},get frente(){return distanciaFrente;},get intensidade(){return chuva;},get umidadeSolo(){return umidadeSolo;},get nuvens3d(){return nuv3;},get sombraSolo(){return sombraSuave;}};
+  return {avanca,enquadrar,selecionar,fixarHora,exportar,restaurar,get cinza(){return cinza;},get origemFrente(){return origemFrente;},iniciarTornado,pararTornado,neblina,get modo(){return modo;},get estado(){return modos[indice].id;},get frente(){return distanciaFrente;},get intensidade(){return chuva;},get umidadeSolo(){return umidadeSolo;},get nuvens3d(){return nuv3;},get sombraSolo(){return sombraSuave;},get rain2(){return rain2;},get umidadeRegional(){return umidadeReg;},
+    /* dispara um raio agora (testes/capturas); com Rain devolve o evento {dist,tHear,flash01...} ou null se o limite de raios por minuto negar */
+    relampago(){if(RAIN2_ON){const ev=Rain.lightning(Env.t,1);if(ev){flash=.42;flashK=ev.flash01;}return ev;}flash=.42;return null;}};
 })();
 const sunDir=new THREE.Vector3(),skyCol=new THREE.Color(),cDay=new THREE.Color(0x7cc4ff),cDusk=new THREE.Color(0xff8a5c),cNight=new THREE.Color(0x060a1c);
 const headMat=new THREE.MeshStandardMaterial({color:0xffffff,emissive:0xfff2c0,emissiveIntensity:0.2});
@@ -694,7 +901,7 @@ const atm=ATM_ON?(()=>{
   const tabFd=Array.from({length:FD_N},()=>new THREE.Vector3()),lumFd=[0,0,0],dispFd=[0,0,0];
   const tabHdr=Array.from({length:FD_N},()=>new THREE.Vector3());
   const FD={uFdTab:{value:tabFd},uFdHdr:{value:tabHdr},uFdSun:U.uSun,uFdCinza:U.uCinza,uFdCover:U.uCover,uFdRaio:U.uRaio,uFdShift:U.uShift,uFdRef:{value:new THREE.Color()},uFdAmt:{value:1},
-    uFdHeightK:{value:0},uFdHeightBase:{value:0},uFdHeightFall:{value:FOGDIR.heightFall}};
+    uFdHeightK:{value:0},uFdHeightBase:{value:0},uFdHeightFall:{value:FOGDIR.heightFall},uFdHorizonte:{value:0}};
   if(typeof FOGDIR!=='undefined'&&THREE.ShaderChunk&&THREE.ShaderChunk.fog_fragment&&/fogDepth/.test(THREE.ShaderChunk.fog_fragment)){
     const SC=THREE.ShaderChunk;
     SC.fog_pars_vertex='#ifdef USE_FOG\n\tvarying float fogDepth;\n\tvarying vec3 fogDir;\n#endif';
@@ -715,7 +922,7 @@ const atm=ATM_ON?(()=>{
 		uniform vec3 uFdHdr[ FD_N ];
 	#endif
 	uniform vec3 uFdSun, uFdCinza, uFdShift, uFdRef;
-	uniform float uFdCover, uFdRaio, uFdAmt, uFdHeightK, uFdHeightBase, uFdHeightFall;
+	uniform float uFdCover, uFdRaio, uFdAmt, uFdHeightK, uFdHeightBase, uFdHeightFall, uFdHorizonte;
 	vec3 fdColor( vec3 d, out vec3 exc ){   // cor do céu na direção de visão: interpolação linear na tabela de azimutes (u = sqrt(azimute rel. ao sol / PI), mesma convenção da LUT/domo); sem textura
 		vec2 hv = d.xz, hs = normalize( uFdSun.xz );
 		float lh = length( hv ), cphi = lh > 1e-4 ? clamp( dot( hv / lh, hs ), -1.0, 1.0 ) : 1.0;
@@ -737,6 +944,10 @@ const atm=ATM_ON?(()=>{
 		float fogFactor = 1.0 - exp( - fogDensity * fogDensity * fogDepth * fogDepth );
 	#else
 		float fogFactor = smoothstep( fogNear, fogFar, fogDepth );
+		// Preserva o contraste das serras até perto do limite de corte.
+		float fundo = fogNear + ( fogFar - fogNear ) * 0.77;
+		float fogHorizonte = fogFactor * 0.42 + smoothstep( fundo, fogFar, fogDepth ) * 0.58;
+		fogFactor = mix( fogFactor, fogHorizonte, uFdHorizonte * smoothstep( 1200.0, 1850.0, fogFar ) );
 	#endif
 	if ( uFdHeightK > 0.0 ) {   // névoa de altura exponencial: densidade K*exp(-fall*(h-base)) integrada no raio câmera->fragmento (fogDir = vetor em mundo)
 		float fdL = length( fogDir ), fdH0 = max( cameraPosition.y - uFdHeightBase, -40.0 ), fdX = clamp( uFdHeightFall * fogDir.y, -20.0, 20.0 );

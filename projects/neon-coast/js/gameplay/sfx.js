@@ -325,7 +325,7 @@ function sfxPlayerTires(c, dt) {
   for (const [name, id] of [['terra', 'pneu.terra'], ['areia', 'pneu.areia'], ['lama', 'pneu.lama']])
     sfxLoop('ground:' + name, id, t.surface === name ? sfxSmooth(0.5, 16, v) * t.ground : 0, 0.75 + v / 60);
   sfxLoop('rattle', 'carro.lataria', paved ? 0 : sfxSmooth(5, 22, v) * t.ground, 0.9 + v / 120);
-  sfxLoop('wind', 'carro.vento', Math.pow(sfxSmooth(12, 50, v), 1.5), 0.8 + v / 110);
+  sfxLoop('wind', 'carro.vento', Math.pow(sfxSmooth(12, 50, v), 1.5)*.48, 0.8 + v / 110);
   const sliding = t.burn + t.brake;
   s.chirpCd -= dt;
   if (paved && !s.skidding && sliding > 0.4 && v > 3 && s.chirpCd <= 0) { sfxPlay('pneu.chiado', { vol: Math.min(1, sliding) * tv, rate: tp }); s.chirpCd = 1.6; }
@@ -448,8 +448,8 @@ function sfxSurroundings(px, pz) {
   const city = inCity(px, pz, 40) ? 1 : 0, sea = swamp ? 0 : sfxSmooth(0.4, 7, water), day = 1 - nightF;
   return {
     'ambiente.transito_medio': city * day, 'ambiente.transito_leve': city ? nightF * 0.9 : 0.2,
-    'ambiente.multidao': day * Math.max(city * 0.8, sea), 'ambiente.ondas': sea,
-    'ambiente.vento': city ? 0.15 : 0.75, 'ambiente.arvores': swamp ? 0.8 : city ? 0.1 : 0.6,
+    'ambiente.multidao': day * city * .8, 'ambiente.ondas': sea*.46,
+    'ambiente.vento': city ? 0.09 : 0.35, 'ambiente.arvores': swamp ? 0.8 : city ? 0.1 : 0.6,
     'ambiente.grilos': nightF * (swamp ? 1 : city ? 0.18 : 0.8), city, sea, day, swamp
   };
 }
@@ -457,7 +457,7 @@ function sfxAmbient(dt) {
   const px = player.car ? player.car.x : player.x, pz = player.car ? player.car.z : player.z;
   sfx.ambientT -= dt;
   if (sfx.ambientT <= 0) { sfx.ambientT = 0.5; sfx.amb = sfxSurroundings(px, pz); }
-  const a = sfx.amb, cabin = player.car ? 0.45 : 1;
+  const a = sfx.amb, cabin = .62*(player.car ? 0.45 : 1);
   for (const id of ['transito_medio', 'transito_leve', 'multidao', 'ondas', 'vento', 'arvores', 'grilos']) {
     const key = 'ambiente.' + id;
     sfxLoop(key, key, (a[key] || 0) * cabin, 1, { slow: 0.8 });
@@ -473,6 +473,57 @@ function sfxAmbient(dt) {
   chirp('ambiente.passaros', a.day > 0.5 && !a.sea, a.city ? 4 : 1.5, a.city ? 11 : 5);
   chirp('ambiente.gaivotas', a.day > 0.4 && a.sea > 0.25, 5, 16);
   chirp('ambiente.corujas', a.day < 0.3 && (!a.city || a.swamp), 14, 40);
+}
+
+/* ---------- chuva e trovão (G4): síntese procedural, sem arquivos de som novos ----------
+   Chuva = 4 camadas de ruído filtrado (chiado agudo no chão, corpo médio, tamborilar no telhado e ronco grave de tempestade) com ganho pela intensidade da chuva NA POSIÇÃO do jogador
+   (climaMapa.intensidade) e abafamento pela cobertura (Rain.exposedAt na câmera: sob telhado o chiado fecha e o tamborilar sobe; dentro do carro abafa). Trovão = ruído
+   passa-baixa com envelope de estalo + rolamento, atrasado em distância/343 m/s pelo relógio de Env (Rain.lightning agenda, Rain.popThunder entrega). Só com RAIN2_ON (?norain2=1 = mudo, como antes). */
+function sfxRainBuild() {
+  const ac = sfx.ac, out = sfx.bus.ambiente || sfx.master, noise = sfxNoiseBuffer();
+  const layer = (rate, filters) => {
+    const src = ac.createBufferSource(), g = ac.createGain(), nodes = [];
+    src.buffer = noise; src.loop = true; src.playbackRate.value = rate; g.gain.value = 0;
+    let prev = src;
+    for (const [type, f, q] of filters) { const n = ac.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; prev.connect(n); prev = n; nodes.push(n); }
+    prev.connect(g); g.connect(out); src.start(ac.currentTime + Math.random() * 0.9);
+    return { src, nodes, g };
+  };
+  return { hiss: layer(1.0, [['highpass', 1800, 0.5], ['lowpass', 9000, 0.4]]), body: layer(0.8, [['bandpass', 650, 0.7]]),
+    roof: layer(1.3, [['bandpass', 2600, 1.1]]), rumble: layer(0.5, [['lowpass', 170, 0.5]]), cov: 0 };
+}
+function sfxThunder(ev) {
+  const ac = sfx.ac, t = ac.currentTime, out = sfx.bus.ambiente || sfx.master, near = 1 - sfxSmooth(300, 5000, ev.dist);
+  const dur = 2.8 + 4.4 * (1 - near * 0.4), v = ev.gain * (player.car ? 0.6 : 1) * 0.95;
+  const src = ac.createBufferSource(), lp = ac.createBiquadFilter(), g = ac.createGain();
+  src.buffer = sfxNoiseBuffer(); src.loop = true; src.playbackRate.value = 0.55 + near * 0.3;
+  lp.type = 'lowpass'; lp.frequency.setValueAtTime(260 + near * 1800, t); lp.frequency.exponentialRampToValueAtTime(70, t + dur);
+  g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(v, t + (near > 0.6 ? 0.02 : 0.35));
+  g.gain.exponentialRampToValueAtTime(v * 0.35, t + dur * 0.25); g.gain.linearRampToValueAtTime(v * 0.7, t + dur * 0.42);
+  g.gain.exponentialRampToValueAtTime(v * 0.2, t + dur * 0.65); g.gain.linearRampToValueAtTime(v * 0.35, t + dur * 0.8); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let tail = g; if (ac.createStereoPanner) { const p = ac.createStereoPanner(); p.pan.value = ev.pan * 0.5; g.connect(p); tail = p; }
+  src.connect(lp); lp.connect(g); tail.connect(out); src.start(t); src.stop(t + dur + 0.1);
+  if (near > 0.35) {   // estalo seco do raio próximo
+    const c = ac.createBufferSource(), hp = ac.createBiquadFilter(), cg = ac.createGain();
+    c.buffer = sfxNoiseBuffer(); hp.type = 'highpass'; hp.frequency.value = 900;
+    cg.gain.setValueAtTime(v * 0.9 * near, t); cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    c.connect(hp); hp.connect(cg); cg.connect(out); c.start(t); c.stop(t + 0.3);
+  }
+  src.onended = () => { g.disconnect(); lp.disconnect(); if (tail !== g) tail.disconnect(); };
+}
+function sfxRain(dt) {
+  if (typeof RAIN2_ON === 'undefined' || !RAIN2_ON || !sfx.master) return;
+  const a = sfx.rain || (sfx.rain = sfxRainBuild()), t = sfx.ac.currentTime, i = climaMapa.intensidade;
+  const ex = Rain.exposedAt(camera.position.x, camera.position.z);
+  a.cov += ((1 - ex) - a.cov) * Math.min(1, dt * 3);
+  const cov = Math.max(a.cov, player.car ? 0.45 : 0), cab = player.car ? 0.6 : 1, w = i > 0.01 ? Math.pow(i, 0.85) : 0;
+  const set = (L, v) => L.g.gain.setTargetAtTime(v, t, 0.3);
+  set(a.hiss, 0.42 * w * cab * (1 - 0.75 * cov));
+  a.hiss.nodes[1].frequency.setTargetAtTime(9000 - 7600 * cov, t, 0.3);
+  set(a.body, 0.34 * w * cab * (1 - 0.35 * cov));
+  set(a.roof, 0.30 * w * cov * (player.car ? 0.7 : 1));
+  set(a.rumble, 0.22 * sfxSmooth(0.5, 1, i) * cab);
+  for (const ev of Rain.popThunder(Env.t)) sfxThunder(ev);
 }
 
 /* ---------- quadro ---------- */
@@ -509,6 +560,7 @@ function updateSfx(elapsed) {
   }
   sfxFootsteps(dt);
   sfxAmbient(dt);
+  sfxRain(dt);
   for (const [key, v] of sfx.loops) if (v.seen !== sfx.frame) sfxStopLoop(key, v);
   for (const [key, e] of sfx.engines) if (sfx.frame - e.seen > 120) { e.input.disconnect(); if (e.filter) e.filter.disconnect(); if (e.pan) e.pan.disconnect(); sfx.engines.delete(key); }
 }

@@ -6,7 +6,7 @@
   "engine": "0.2",
   "created": "2026-11-23",
   "entry": "index.html",
-  "map": "maps/world.json",
+  "map": "maps/vale-do-sul.json",
   "build": {
     "name": "NEON COAST",
     "include": ["index.html", "package.json", "neon.project.json", "css", "js", "vendor", "electron", "maps", "data", "assets/models", "assets/objects", "assets/physics", "assets/anims", "assets/rigs", "assets/radio", "assets/audio", "assets/world", "assets/catalog.json"]

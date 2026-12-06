@@ -23,8 +23,18 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 async function createWindow() {
   const port = await startServer();
+  /* sempre abre na SEGUNDA tela (a primeira que não é a principal); com um monitor só, abre nele.
+     Para escolher outra: --display=N (1 = principal, 2 = segunda...) ou a variável NEON_DISPLAY. */
+  const { screen } = require('electron');
+  const displays = screen.getAllDisplays().slice().sort((a, b) => a.bounds.x - b.bounds.x || a.bounds.y - b.bounds.y);
+  const primaryId = screen.getPrimaryDisplay().id;
+  const pedido = Number((process.argv.find(a => a.startsWith('--display=')) || '').slice(10) || process.env.NEON_DISPLAY);
+  let alvo = displays.find(d => d.id !== primaryId) || screen.getPrimaryDisplay();
+  if (Number.isInteger(pedido) && pedido >= 1 && pedido <= displays.length) alvo = pedido === 1 ? screen.getPrimaryDisplay() : displays.filter(d => d.id !== primaryId)[pedido - 2] || alvo;
+  const wa = alvo.workArea;
   const win = new BrowserWindow({
-    width: 1600, height: 900, minWidth: 960, minHeight: 540, backgroundColor: '#000000', title: 'NEON COAST', show: false,
+    x: wa.x + Math.round((wa.width - Math.min(1600, wa.width)) / 2), y: wa.y + Math.round((wa.height - Math.min(900, wa.height)) / 2),
+    width: Math.min(1600, wa.width), height: Math.min(900, wa.height), minWidth: 960, minHeight: 540, backgroundColor: '#000000', title: 'NEON COAST', show: false,
     autoHideMenuBar: true, webPreferences: { contextIsolation: true, backgroundThrottling: false, preload: path.join(__dirname, 'preload.js') }
   });
   if (!isDev) Menu.setApplicationMenu(null);

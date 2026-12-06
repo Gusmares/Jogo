@@ -33,14 +33,47 @@ function rememberPersonalCar() {
   economy.garage.active=c.careerId;
   economy.garage.pos={x:round2(c.x), z:round2(c.z), h:round2(c.h)};
 }
+/* ---------- mundo dinâmico no save: campo `world` do career-v2 (js/world/world-save.js: hora/clima/relógio, água do chão, deformação do solo) ----------
+   Nos mesmos gatilhos do save da carreira (compra, carro pessoal, ao sair); a captura é limitada a 1 a cada 20 s e sempre forçada ao sair.
+   Sem `world` o save antigo carrega normal. No editor e com ?test= não se restaura nem se grava: o bloco lido é só repassado como está
+   (idem menu sem jogar, mapa diferente e `world` de versão mais nova: nunca é apagado por quem não o entende). */
+const WORLD_SAVE_ON = !window.NEON_EDITOR && typeof WorldSave !== 'undefined' && !new URLSearchParams(location.search).has('test');
+const WORLD_CAPTURE_MS = 20000;
+let storedWorld = null, worldBlock = null, worldCapturedAt = -1e9;
+const worldMapId = () => (typeof MAPDATA !== 'undefined' && MAPDATA && MAPDATA.__file) || null;
+function captureWorld(force) {
+  if(!WORLD_SAVE_ON||!started||economy.locked) return;
+  if(storedWorld&&storedWorld.v>WorldSave.VERSION) return;                   // de um jogo mais novo: não tocar
+  const t=performance.now();
+  if(!force&&t-worldCapturedAt<WORLD_CAPTURE_MS) return;
+  try {
+    const f=player.car||player;
+    worldBlock=WorldSave.snapshot({x:f.x, z:f.z, map:worldMapId(), carry:storedWorld});
+    worldCapturedAt=t;
+  } catch(e) { console.warn('Mundo dinâmico: não foi possível capturar o estado',e); }
+}
+/* ao abrir: antes do primeiro quadro (o mundo só avança com started). Rain refaz a cobertura quando os colisores dos objetos do mapa ficam prontos. */
+function restoreWorld() {
+  if(!WORLD_SAVE_ON||!storedWorld) return null;
+  try {
+    const result=WorldSave.restore(storedWorld,{map:worldMapId()});
+    if(!result.ok) console.info('Mundo dinâmico do save ignorado:',result.reason);
+    const sel=document.getElementById('settingWeather');
+    if(result.applied.clima&&sel&&[...sel.options].some(o=>o.value===climaMapa.modo)) sel.value=climaMapa.modo;
+    if(result.applied.rain&&typeof mapObjects!=='undefined') Promise.allSettled(mapObjects.map(o=>o.userData.ready)).then(()=>Rain.refreshCover());
+    return result;
+  } catch(e) { console.warn('Mundo dinâmico: falha ao restaurar',e); return null; }
+}
 function careerSnapshot(changes) {
   rememberPersonalCar();
-  return Object.assign({version:2, money, ownedSkins:economy.ownedSkins, ownedVehicles:economy.ownedVehicles, equipped:economy.equipped, deliveries:economy.deliveries, earned:economy.earned, garage:economy.garage}, changes);
+  const world=worldBlock||storedWorld;
+  return Object.assign({version:2, money, ownedSkins:economy.ownedSkins, ownedVehicles:economy.ownedVehicles, equipped:economy.equipped, deliveries:economy.deliveries, earned:economy.earned, garage:economy.garage}, world?{world}:null, changes);
 }
 let savedGarage='';
 function saveCareer(changes) {
   try {
     if(economy.locked) throw Error('Carreira protegida: o save existente não pôde ser lido');
+    captureWorld(false);
     const data=careerSnapshot(changes);
     if(window.neonDesktop?.saveCareer){if(!window.neonDesktop.saveCareer(data))throw Error('Gravação recusada');}
     else localStorage.setItem(ECONOMY_KEY, JSON.stringify(data));
@@ -76,10 +109,12 @@ function readCareer() {
     economy.deliveries=amount(data.deliveries); economy.earned=amount(data.earned);
     economy.garage=readGarage(data.garage);                                     // v1 não tem garagem: começa vazia
     savedGarage=JSON.stringify(economy.garage);
+    if(data.world&&typeof data.world==='object'&&!Array.isArray(data.world)) storedWorld=data.world;   // opcional: save antigo não tem
     if(ownsOutfit(data.equipped)) { economy.equipped=data.equipped; careerOutfitLoaded = true; }
   } catch(e) { console.warn('Progresso local não pôde ser lido:',e); }
 }
 readCareer();
+restoreWorld();
 function changeMoney(delta, delivery) {
   money=Math.max(0,money+Math.trunc(delta));
   if(delivery){ economy.deliveries++; economy.earned+=Math.max(0,Math.trunc(delta)); }
@@ -210,7 +245,7 @@ async function callPersonalVehicle(id) {
     console.warn('Entrega do veículo:',e); return {ok:false,message:'Não foi possível entregar o veículo. Tente novamente.'};
   } finally { economy.busy=false; }
 }
-addEventListener('pagehide',()=>{ if(!window.NEON_EDITOR) saveCareer(); });
+addEventListener('pagehide',()=>{ if(!window.NEON_EDITOR) { captureWorld(true); saveCareer(); } });
 /* o carro pessoal é salvo quando muda: de tempos em tempos e ao sair dele */
 function autosavePersonalCar() {
   if(window.NEON_EDITOR||!economy.personalCar) return;

@@ -35,7 +35,7 @@ const lineMat=new THREE.MeshBasicMaterial({map:dashTex,transparent:true});
 const lampMat=new THREE.MeshStandardMaterial({color:0x888888,emissive:0xffd9a0,emissiveIntensity:0});
 const poleMat=new THREE.MeshStandardMaterial({color:0x444a52,roughness:0.6});
 
-if (SceneRuntime.city) {
+if (LEGACY_CITY) {
 for(const C of CITIES){const am=C===SP?asphaltMat:asphaltMat.clone();if(C!==SP){am.map=asphaltMat.map.clone();am.map.repeat.set((C.x1-C.x0)/8,(C.z1-C.z0)/8);am.map.needsUpdate=true;addMacro(am,1/41,1/173,0.2,0.16);}
   const asphalt=new THREE.Mesh(new THREE.PlaneGeometry(C.x1-C.x0,C.z1-C.z0).rotateX(-Math.PI/2),am);asphalt.position.set(C.cx,0.06,C.cz);asphalt.receiveShadow=true;scene.add(asphalt);}
 {

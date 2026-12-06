@@ -55,7 +55,10 @@ function edViaRedesenhar() {
   viaCampo('Apply').disabled = !grade;
   viaCampo('Sidewalk').disabled = viaCampo('Type').value === 'terra';
   const tipo = MAP_ROAD_PROFILES[viaCampo('Type').value];
-  viaCampo('Lanes').textContent = viaCampo('Type').value === 'terra' ? 'Estrada de chão sem demarcação' :
+  const largura = clamp(viaCampo('Width').valueAsNumber||tipo.largura,tipo.larguraMin,32);
+  const carros = Math.max(1,Math.floor(largura/3));
+  viaCampo('Lanes').textContent = viaCampo('Type').value === 'terra' ?
+    'Sem demarcação · espaço estimado para '+carros+(carros===1?' carro':' carros lado a lado')+' (3 m por carro)' :
     '2 faixas por sentido · cerca de '+(Math.max(tipo.larguraMin,viaCampo('Width').valueAsNumber||tipo.largura)/4).toLocaleString('pt-BR',{maximumFractionDigits:2})+' m por faixa';
 }
 function edViaAbrir(novoRamal=false) {
@@ -102,14 +105,17 @@ function edViaPontoNoTerreno(e) {
     for(const id of bloqueadas)for(const filho of dependentes.get(id)||[])bloqueadas.add(filho);
   }
   const lista=ROAD_CELLS.get(Math.floor(hit.x/ROAD_CELL_SIZE)+','+Math.floor(hit.z/ROAD_CELL_SIZE))||[];
-  for(const {a,b,dx,dz,l2,pista,id,perfil} of lista){
+  for(const {a,b,dx,dz,l2,limite,id,perfil} of lista){
     if(bloqueadas.has(id))continue;
     const t=clamp(((hit.x-a.x)*dx+(hit.z-a.z)*dz)/l2,0,1);
     const x=a.x+t*dx,z=a.z+t*dz,d=Math.hypot(hit.x-x,hit.z-z);
-    const distanciaRelativa=d/pista;
-    if(distanciaRelativa>=menor||d>pista)continue;
+    if(d>limite)continue;
+    const s=lerp(a.roadS,b.roadS,t), raioPonta=Math.min(3,limite,perfil.comprimento/4);
+    const fracao=perfil.fechada?s/perfil.comprimento:s<raioPonta?0:perfil.comprimento-s<raioPonta?1:s/perfil.comprimento;
+    const distanciaRelativa=d/limite;
+    if(distanciaRelativa>=menor)continue;
     menor=distanciaRelativa;
-    ponto=[x,z,lerp(a.y,b.y,t),{id,fracao:lerp(a.roadS,b.roadS,t)/perfil.comprimento}];
+    ponto=[...pontoNaVia(perfil,fracao),{id,fracao}];
   }
   return ponto;
 }
@@ -270,6 +276,11 @@ function edReconcile() {
   if(mudou){
     ED.viasTerreno=chave;
     const pontos=aplicarTerrenoVias(vias);
+    if(typeof roadsLigar==='function'){
+      roadsLigar(vias);
+      if(ED.remendos)edDispose(ED.remendos);
+      ED.remendos=roadsRemendos(edRoot);
+    }
     if(pontos.size&&typeof ttRefresh==='function'){
       let x0=NX,x1=0,z0=NZ,z1=0;
       for(const i of pontos){const x=i%W1,z=(i-x)/W1;x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}

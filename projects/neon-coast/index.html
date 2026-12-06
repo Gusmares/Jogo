@@ -89,6 +89,7 @@
     <div class="settings-grid"><div class="settings-controls">
       <label for="settingVolume">Volume da rádio <output id="settingVolumeValue"></output></label><input id="settingVolume" type="range" min="0" max="100" step="1">
       <label for="settingSensitivity">Sensibilidade do mouse <output id="settingSensitivityValue"></output></label><input id="settingSensitivity" type="range" min="25" max="200" step="5">
+      <label for="settingWeather">Clima no mapa</label><select id="settingWeather"><option value="auto">Automático</option><option value="sol">Sol</option><option value="tarde">Fim de tarde</option><option value="garoa">Garoa</option><option value="chuva">Chuva</option><option value="tempestade">Tempestade</option><option value="amanhecer">Amanhecer com neblina</option><option value="noite">Noite com neblina</option></select>
       <label for="settingQuality">Qualidade gráfica</label><select id="settingQuality"><option value="auto">Automática</option><option value="performance">Desempenho</option><option value="high">Alta</option></select>
       <label class="check-label"><input id="settingHelp" type="checkbox"> Mostrar ajuda durante o jogo</label>
       <button id="fullscreenButton" class="quiet">Alternar tela cheia · F11</button><p class="subtle">As preferências são salvas automaticamente.</p>
@@ -120,7 +121,12 @@
 <script src="js/core/post.js"></script>
 
 <!-- Mundo (a ordem importa: cada arquivo usa o que o anterior definiu) -->
+<script src="js/world/soil.js"></script>
+<script src="js/world/roads.js"></script>
+<script src="js/world/solo-pbr.js"></script>
 <script src="js/world/terrain.js"></script>
+<script src="js/world/ocean.js"></script>
+<script src="js/world/shore.js"></script>
 <script src="js/world/water.js"></script>
 <script src="js/world/foliage-lib.js"></script>
 <script src="js/world/pavements.js"></script>
@@ -132,9 +138,14 @@
 <script src="js/world/city.js"></script>
 <script src="js/world/rio.js"></script>
 <script src="js/world/vegetation.js"></script>
+<script src="js/world/environment.js"></script>
+<script src="js/world/atmosphere.js"></script>
+<script src="js/world/clouds.js"></script>
+<script src="js/world/rain.js"></script>
 <script src="js/world/sky.js"></script>
 <script src="js/world/favela.js"></script>
 <script src="js/world/scenes.js"></script>
+<script src="js/world/world-save.js"></script>
 
 <!-- Entidades, entrada, interface e jogabilidade -->
 <script src="js/entities/models.js"></script>
@@ -160,6 +171,7 @@
 <script src="js/entities/vehicle-look.js"></script>
 <script src="js/entities/vehicle-defs.js"></script>
 <script src="js/entities/vehicle-models.js"></script>
+<script src="js/entities/character-defs.js"></script>
 <script src="js/entities/anim.js"></script>
 <script src="js/entities/anim-edit.js"></script>
 <script src="js/entities/skins.js"></script>

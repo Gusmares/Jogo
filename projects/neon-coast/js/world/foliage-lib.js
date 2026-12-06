@@ -159,7 +159,9 @@ const VEG_CHUNKS=[],_vf=new THREE.Frustum(),_vm=new THREE.Matrix4(),_vs=new THRE
 function updateVegetationCulling(){
   camera.updateMatrixWorld();_vm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);_vf.setFromProjectionMatrix(_vm);const cp=camera.position;
   for(const c of VEG_CHUNKS){const d=Math.hypot(c.cx-cp.x,c.cz-cp.z)-c.r;let v=d<c.range;if(v){_vs.center.set(c.cx,Hq(c.cx,c.cz)+6,c.cz);_vs.radius=c.r+22;v=_vf.intersectsSphere(_vs)||d<60;}c.mesh.visible=v;if(c.cast)c.mesh.castShadow=d<80;}
+  if(typeof capimRasteiro!=='undefined')capimRasteiro.atualizar(cp);
   if(FAR_CULL)updateFarCull();
+  if(typeof TERRAIN!=='undefined'&&TERRAIN.lod)TERRAIN.lod.update();   // LOD do terreno (G1B): só reavalia se a câmera andou >2 m ou mudou fov/tamanho
 }
 /* Blocos estáticos (FARC) inteiramente além da névoa (profundidade de vista > fog.far) saem só como cor de névoa = cor do fundo: não desenhar não muda um pixel.
    Só vale quando fundo e névoa têm a mesma cor (no pântano o fundo é misturado e a névoa encurta: aí tudo volta a ser desenhado). */

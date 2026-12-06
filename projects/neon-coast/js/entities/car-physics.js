@@ -5,26 +5,39 @@ CarPhysics.setMode('neon');
 const usesCarPhysics = c => c.kind !== 'prop';      // carro, ônibus e moto usam o mesmo solver (a moto tem o modelo de inclinação)
 function carGroundHeight(x,z){
   // Mesmos triângulos da malha visível: Hq é bilinear e diverge nas diagonais das colinas.
-  const fx=(x-X0)/CS,fz=(z-Z0)/CS;
-  if(fx<0||fz<0||fx>=NX||fz>=NZ)return -12;
-  const ix=Math.floor(fx),iz=Math.floor(fz),tx=fx-ix,tz=fz-iz,i=iz*W1+ix;
-  let height=tx+tz<=1?HG[i]+tx*(HG[i+1]-HG[i])+tz*(HG[i+W1]-HG[i]):HG[i+W1+1]+(1-tx)*(HG[i+W1]-HG[i+W1+1])+(1-tz)*(HG[i+1]-HG[i+W1+1]);
+  if(x<X0||z<Z0||x>=X1||z>=Z1)return -12;
+  let height=alturaTrianguloTerreno(x,z);
   if(cityAt(x,z)){
     const bi=Math.floor((x+HALF)/P),bj=Math.floor((z+HALF)/P);
     const slab=!!blockOK(bi,bj)&&Math.abs(x-blockC(bi))<=B/2&&Math.abs(z-blockC(bj))<=B/2;
     height=Math.max(height,slab?.3:.06);
   }
-  if(Math.abs(x)<6&&z>HALF&&z<HALF+SWD-30)height=Math.max(height,.12);
+  if(LEGACY_CITY&&Math.abs(x)<6&&z>HALF&&z<HALF+SWD-30)height=Math.max(height,.12);
+  const via=typeof roadSurfaceAt==='function'?roadSurfaceAt(x,z):null;
+  if(via)height=via.height;
+  else if(typeof marcasAreia!=='undefined')height+=marcasAreia.altura(x,z);
   if(typeof MAP_SURF!=='undefined'&&MAP_SURF.size)height=Math.max(height,mapGroundAt(x,z));   // rampas e pisos colocados no editor (placements.js)
   return height;
 }
 function sampleCarGround(x,z){
   const height=carGroundHeight(x,z),e=.3;
-  let name='terra',grip=.7,rolling=.45;
-  if(inCity(x,z)||onHighway(x,z)||onMorumbiRoad(x,z,2)||(Math.abs(x)<6&&z>HALF&&z<HALF+SWD-30)||onFavelaRoad(x,z)){name='asfalto';grip=1;rolling=0;}
-  else if(height<WL+.08){name='lama';grip=.38;rolling=1.3;}
-  else if(height<WL+1.3){name='areia';grip=.53;rolling=.95;}
-  return {height,name,grip,rolling,gx:(carGroundHeight(x+e,z)-carGroundHeight(x-e,z))/(2*e),gz:(carGroundHeight(x,z+e)-carGroundHeight(x,z-e))/(2*e)};
+  let name='terra',grip=.7,rolling=.45,lamaV=0,umidV=0;
+  const via=typeof roadSurfaceAt==='function'?roadSurfaceAt(x,z):null;
+  if(via?.tipo==='terra'){
+    const lama=typeof lamaEstradaEm==='function'?lamaEstradaEm(x,z):0;lamaV=lama;
+    name=lama>.54?'lama':'terra';
+    grip=lerp(.7,.43,lama);rolling=lerp(.45,1.45,lama);
+  }else{
+    if(via||(LEGACY_CITY&&(inCity(x,z)||onHighway(x,z)||onMorumbiRoad(x,z,2)||(Math.abs(x)<6&&z>HALF&&z<HALF+SWD-30)||onFavelaRoad(x,z)))){name='asfalto';grip=1;rolling=0;}
+    else if(height<WL+.08||(height<WL+(typeof SHORE_GRIP_M==='number'?SHORE_GRIP_M:1)&&typeof waterLevelAt==='function'&&height<waterLevelAt(x,z)+.08)){name='lama';grip=.38;rolling=1.3;}   // G5: a crista real da onda molha o chão (waterLevelAt = WL com ?noocean2=1)
+    else if(typeof areiaDoTerreno==='function'&&areiaDoTerreno(x,z,Hq(x,z))){
+      const umidade=Math.max(umidadeAreia(height),typeof shoreWetnessAt==='function'?shoreWetnessAt(x,z):0);   // G6: faixa molhada da costa (estado único do Rain, alimentado pela lâmina da SWE)
+      name='areia';grip=lerp(.51,.66,umidade);rolling=lerp(1.18,.63,umidade);umidV=umidade;
+    }
+  }
+  const r={height,name,grip,rolling,gx:(carGroundHeight(x+e,z)-carGroundHeight(x-e,z))/(2*e),gz:(carGroundHeight(x,z+e)-carGroundHeight(x,z-e))/(2*e)};
+  if(typeof soilAdaptGround==='function'&&soilAdaptGround)soilAdaptGround(r,x,z,via,lamaV,umidV);   // G7: o Soil só multiplica aderência/rolamento (sem força nova); nulo com ?nosoil2=1
+  return r;
 }
 function ensureCarPhysics(c){
   if(!usesCarPhysics(c))return null;
@@ -106,6 +119,8 @@ function advanceCarPhysics(c,dt,input){
   if(p.rest){if(idle&&carStillResting(c,p,input))return;p.rest=null;p.restT=0;}
   const drive=typeof damageDriveInput==='function'?damageDriveInput(c,input):input;      // motor machucado entrega menos (damage.js); sem dano é a mesma entrada
   CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46,slipScale:.4},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
+  if(typeof soilCarStep==='function'&&soilCarStep)soilCarStep(c,p,dt);   // G7: um ContactEvent por roda no passo fixo, com a carga real do solver (null com ?nosoil2=1)
+  if(typeof waterVehicleForces==='function')waterVehicleForces(c,p,dt);   // G5: arrasto/empuxo de casco com a onda real (water.js; no-op com ?noocean2=1 ou fora d'água)
   if(carGroundHeight(c.x,c.z)<-1.6){c.x=ox;c.z=oz;p.vx*=.5;p.vz*=.5;CarPhysics.syncSpeed(c);}
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
     const q={x:cx,z:cz},hit=pushOut(q,c.cr,nearby(cx,cz));

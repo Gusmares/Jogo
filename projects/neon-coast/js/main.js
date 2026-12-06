@@ -3,6 +3,12 @@
 /* ============================ LOOP ============================ */
 let last=performance.now(),trafficT=0,hudT=0,wasFav=false,lastZone='';
 let inspectorPublishAt=0;const runtimeInspectorEnabled=new URLSearchParams(location.search).has('test');
+if(runtimeInspectorEnabled)addEventListener('keydown',event=>{
+  if(event.code!=='F7'||event.repeat||!started||paused||!SceneRuntime.city)return;
+  event.preventDefault();
+  const pos=player.car||player;
+  toast(testarOndaCosteira(pos.x,pos.z)?'O mar está recuando.':'Aproxime-se da costa para testar a onda.',3000);
+});
 function publishRuntimeInspector(now) {
   if (!runtimeInspectorEnabled || !started || now - inspectorPublishAt < 500) return;
   inspectorPublishAt = now;
@@ -21,27 +27,28 @@ function frame(now){
   if(paused)window.vehicleAccess.update(Math.min(.05,elapsed));
   updateVehicleCabinPanel();
   if(!paused&&started){
-    windU.value=now/1000;
+    Env.advance(dt);windU.value=Env.t;   /* relógio único do mundo (respeita pausa/câmera lenta) */
     updateSky(dt);applySwamp();
     if(player.car){player.mesh.visible=false;if(player.actor)player.actor.group.visible=false;}else if(player.trans)updateVehicleTransition(dt);else if(!window.vehicleAccess.active)updateFoot(dt);
     updateCarDoors(dt);
     if(player.dead){player.deadT-=dt;if(player.deadT<=0)respawn();}
     else{player.regenDelay=Math.max(0,player.regenDelay-dt);if(player.regenDelay<=0&&player.hp<100)player.hp=Math.min(100,player.hp+2.5*dt);}
     updateCars(dt);
-    if(SceneRuntime.city){updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);}
+    atualizarMarcasAreia(player,cars);
+    if(LEGACY_CITY){updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);}
     updatePlayerSeat(dt);updateVehicleInteractions(dt);updateVehicleCabin(dt);updateWeapons(dt);
     {const zn=zoneName(player.car?player.car.x:player.x,player.car?player.car.z:player.z);if(zn!==lastZone){if(lastZone)toast(zn==='Pântano'?'PÂNTANO — cuidado com os jacarés!':favelaMask(player.car?player.car.x:player.x,player.car?player.car.z:player.z)>0.25?zn.toUpperCase()+' — a viatura não sobe, a polícia vem a pé':zn.toUpperCase(),2600);lastZone=zn;}}
     if(obj)updateObjective(dt);
     if(!window.vehicleAccess.camera(dt))updateCamera(dt);
+    climaMapa.enquadrar();
     updateVegetationCulling();
-    if(SceneRuntime.city){updateTrafficLights(dt);manageTraffic(dt);}
+    if(LEGACY_CITY){updateTrafficLights(dt);manageTraffic(dt);}
     window.vehicleAccess.update(Math.min(.05,elapsed));
     const fx=camTarget.x,fz=camTarget.z;
     sunLight.target.position.set(fx,0,fz);sunLight.position.set(fx+sunDir.x*160,Math.max(sunDir.y,0.15)*160,fz+sunDir.z*160);
     if(player.car){const c=player.car,sx=Math.sin(c.h),sz=Math.cos(c.h),gy=c.physics?c.physics.y-c.physics.cfg.cg:Hq(c.x,c.z);carSpot.intensity=vehicleCabinHeadlightIntensity(c,nightF)*2.6;carSpot.position.set(c.x+sx*2,gy+1,c.z+sz*2);carSpot.target.position.set(c.x+sx*22,gy,c.z+sz*22);}else carSpot.intensity=0;
-    sunMesh.position.copy(camera.position).addScaledVector(sunDir,2000);moonMesh.position.copy(camera.position).addScaledVector(sunDir,-2000);stars.position.copy(camera.position);
-    water.position.x=camera.position.x;water.position.z=camera.position.z;
-    waterNormal.offset.set(WREP*camera.position.x/6000+now*0.000004*60,-WREP*camera.position.z/6000+now*0.0000025*60);
+    sunMesh.position.copy(camera.position).addScaledVector(sunDir,2000);moonMesh.position.copy(camera.position).addScaledVector(moonDir,2000);stars.position.copy(camera.position);
+    updateWaterVisual(now,player,cars);
     lhBeam.rotation.y=now/1500;
     hudT+=dt;
     const px=player.car?player.car.x:player.x,pz=player.car?player.car.z:player.z,hd=player.car?player.car.h:player.h;
@@ -75,8 +82,8 @@ function frame(now){
   updatePhonePreview(elapsed);
   if(!SceneRuntime.loading)postRender(typeof weaponAim==='function'&&weaponAim());
 }
-updateSky(0);if(SceneRuntime.city&&!TestTrack.active)newObjective();else $('objective').hidden=true;camera.position.set(0,6,0);
-window.__game={setHour:h=>{hour=h;},player,cars,peds,gators,cam,scene,renderer,THREE,Hq,hurt,inWater,nearestWater,keys,get obj(){return obj;},start:startGame,interact,
+updateSky(0);if(LEGACY_CITY&&!TestTrack.active)newObjective();else $('objective').hidden=true;camera.position.set(0,6,0);
+window.__game={setHour:h=>{climaMapa.fixarHora(h);},player,cars,peds,gators,cam,scene,renderer,THREE,Hq,hurt,inWater,nearestWater,keys,get obj(){return obj;},start:startGame,interact,
   step:dt=>{updateFoot(dt);if(player.dead){player.deadT-=dt;if(player.deadT<=0)respawn();}else{player.regenDelay=Math.max(0,player.regenDelay-dt);if(player.regenDelay<=0&&player.hp<100)player.hp=Math.min(100,player.hp+2.5*dt);}updateCars(dt);updateGators(dt);updatePolice(dt);},police,crime,copCars,UNITS,officers,EMS,emsCall,spawnUnit,prefetchUnit,vehReady,skinReady,loadSkin,makeActor,animateActor,loadVehicleType,ifpReady,findClip,AnimPlayer,EMOTES,cycleEmote,cycleOutfit,updateNpcDriver,vehicleSeat};
 requestAnimationFrame(frame);
 Object.assign(window.__game,{radio,radioReady,trafficReady,trafficModels,assetCatalogReady,weaponReady,weapons,equipWeapon,updateWeapons,fireWeapon,updatePlayerSeat,updateRadio,changeStation,toggleRadio,leaveCar,makeVehicleMesh,applyVehDims,Car,animateSeatedActor});

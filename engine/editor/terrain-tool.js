@@ -61,6 +61,8 @@ function ttRefresh(ix0, ix1, iz0, iz1) {
     if (TERRAIN.color) TERRAIN.color(i, C.array);
   }
   const range = { offset: iz0 * W1 * 3, count: (iz1 - iz0 + 1) * W1 * 3 };
+  if(typeof capimRasteiro!=='undefined')capimRasteiro.invalidar(X0+ix0*CS,Z0+iz0*CS,X0+ix1*CS,Z0+iz1*CS);
+  if (typeof refreshWaterDepth === 'function') refreshWaterDepth(ix0, ix1, iz0, iz1);
   for (const a of [P, N, C]) { a.updateRange = Object.assign({}, range); a.needsUpdate = true; }
   for (const t of TERRAIN.tiles) {
     const tx0 = t.bx * TERRAIN.tw, tx1 = Math.min(NX, (t.bx + 1) * TERRAIN.tw), tz0 = t.bz * TERRAIN.th, tz1 = Math.min(NZ, (t.bz + 1) * TERRAIN.th);
@@ -69,6 +71,7 @@ function ttRefresh(ix0, ix1, iz0, iz1) {
     const x0 = X0 + tx0 * CS, x1 = X0 + tx1 * CS, z0 = Z0 + tz0 * CS, z1 = Z0 + tz1 * CS, sp = t.mesh.geometry.boundingSphere;
     sp.center.set((x0 + x1) / 2, (lo + hi) / 2, (z0 + z1) / 2); sp.radius = Math.hypot((x1 - x0) / 2, (z1 - z0) / 2, (hi - lo) / 2) + 4;
   }
+  if (TERRAIN.lodRefresh) TERRAIN.lodRefresh(ix0, ix1, iz0, iz1);   // LOD (G1B): recalcula o erro dos ladrilhos esculpidos
 }
 /* desfazer/refazer de uma pincelada */
 function ttUndoEntry(t, back) {

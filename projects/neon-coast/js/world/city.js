@@ -58,7 +58,7 @@ function towerBlock(cx, cz, dc, forceGlass) {
   let top = ph, best = null;
   for (let k = 0; k < nT; k++) {
     const [ox, oz] = nT === 1 ? [rr(-4, 4), rr(-4, 4)] : spots[k + 1], sw = nT === 1 ? rr(22, 30) : rr(14, 19), H = lerp(155, 52, clamp(dc * 1.1, 0, 1)) * rr(0.72, 1.12) * (nT > 1 ? 0.85 : 1), glass = forceGlass || rnd() < 0.62, tint = glass ? pk2(TINTS_G) : pk2(TINTS_C);
-    wall(glass ? FACADE.glass : FACADE.concrete, cx + ox, cz + oz, sw, sw * rr(0.85, 1), H, tint, ph);
+    wall(glass ? (k === 0 ? FACADE.office : FACADE.glass) : FACADE.concrete, cx + ox, cz + oz, sw, sw * rr(0.85, 1), H, tint, ph);
     const top2 = ph + H, sd = sw * 0.62;                           // coroamento recuado e antena
     wall(glass ? FACADE.glass : FACADE.concrete, cx + ox, cz + oz, sd, sd, 9, tint, top2); roofTop(cx + ox, top2 + 9, cz + oz, sd, sd, false);
     cityFlat.cyl(cx + ox, top2 + 9, cz + oz, 0.18, rr(8, 18), hexRGB(0xc9cdd2), 6); top = Math.max(top, top2 + 20); if (!best || top2 + 9 > best.top) best = { x: cx + ox + sd * 0.25, z: cz + oz + sd * 0.25, top: top2 + 9 };
@@ -147,7 +147,7 @@ plazaBlock = entityFn('praca', 'Praça', plazaBlock); stadiumBlock = entityFn('e
 parkBlock = entityFn('parque', 'Parque', parkBlock); beachBlock = entityFn('orla', 'Prédios da orla', beachBlock);
 for (const k of Object.keys(SP_BUILD)) SP_BUILD[k] = entityFn('marco-' + k, 'Marco: ' + k, SP_BUILD[k]);
 let spMuralBlock = false;
-if (SceneRuntime.city) {
+if (LEGACY_CITY) {
 /* ---- monta a cidade ---- */
 for (const C of CITIES) for (let j = C.j0; j < C.j0 + C.nj; j++) for (let i = C.i0; i < C.i0 + C.ni; i++) {
   curCityId = C.id;

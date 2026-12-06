@@ -13,7 +13,7 @@ function lightState(i, j, axis) {
   return u < TL.G ? 0 : u < TL.G + TL.Y ? 1 : 2;
 }
 /* postes e cabeças dos semáforos (instanciados): 4 cantos por cruzamento, 2 cabeças por poste (uma para cada eixo) */
-if (SceneRuntime.city) {
+if (LEGACY_CITY) {
   const heads = [];
   for (const C of CITIES) for (let i = C.i0; i <= C.i0 + C.ni; i++) for (let j = C.j0; j <= C.j0 + C.nj; j++) for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
     const px = roadC(i) + sx * 9.7, pz = roadC(j) + sz * 9.7;

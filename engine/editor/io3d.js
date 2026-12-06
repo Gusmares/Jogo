@@ -165,7 +165,7 @@ function ioTerrainPatch(cx, cz, R) {
 /* região do mapa em volta de (cx, cz): terreno, cidade (recortada), árvores/postes (instâncias) e objetos colocados */
 function ioRegion(cx, cz, R, opt) {
   const out = new THREE.Group(), inside = (x, z) => Math.abs(x - cx) <= R && Math.abs(z - cz) <= R;
-  const skip = new Set([tc, selBox, selWBox, edWProxy, TT.ring, typeof water !== 'undefined' ? water : null, typeof sunMesh !== 'undefined' ? sunMesh : null, typeof moonMesh !== 'undefined' ? moonMesh : null,
+  const skip = new Set([tc, selBox, selWBox, edWProxy, TT.ring, typeof water !== 'undefined' ? water : null, typeof sunMesh !== 'undefined' ? sunMesh : null, typeof moonMesh !== 'undefined' ? moonMesh : null, typeof skyDome !== 'undefined' ? skyDome : null,
     typeof stars !== 'undefined' ? stars : null, player.mesh, player.actor && player.actor.group].concat(cars.map(c => c.mesh), (typeof peds !== 'undefined' ? peds : []).map(p => p.mesh), TERRAIN.tiles.map(t => t.mesh)).filter(Boolean));
   if (opt.terrain) out.add(ioTerrainPatch(cx, cz, R));
   const v = new THREE.Vector3(), m4 = new THREE.Matrix4();
