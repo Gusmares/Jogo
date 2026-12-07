@@ -82,7 +82,42 @@ async function lodGLB(buf, opc) {
   g.materials = (g.materials || []).map(m => { const o = { name: m.name }; if (m.doubleSided) o.doubleSided = true; if (m.alphaMode) o.alphaMode = m.alphaMode; if (m.alphaCutoff !== undefined) o.alphaCutoff = m.alphaCutoff; return o; });
   return { glb: writeGLB(g, Buffer.concat(partes)), triangulos: totalDepois, antes, erro: erroMax, razao };
 }
-module.exports = { lodGLB, parseGLB, writeGLB, triangulos };
+/* ---- API para o painel do editor (engine/app/neon-api.js): mesmas regras da linha de comando ---- */
+const MIN_TRI = 500;
+const dirObjetos = projeto => path.join(projeto, 'assets', 'objects');
+const idValido = id => typeof id === 'string' && /^[\w.-]+$/.test(id) && !id.includes('..');
+function listarObjetos(projeto) {
+  const dir = dirObjetos(projeto), out = []; if (!fs.existsSync(dir)) return out;
+  for (const id of fs.readdirSync(dir).sort()) {
+    const mj = path.join(dir, id, 'object.json'); if (!fs.existsSync(mj) || !fs.existsSync(path.join(dir, id, 'model.glb'))) continue;
+    let m; try { m = JSON.parse(fs.readFileSync(mj, 'utf8')); } catch (e) { continue; }
+    const tri = m.triangles || 0, lod = m.lod && m.lod[0] ? m.lod[0] : null, arq = lod ? path.join(dir, id, lod.file) : null;
+    out.push({ id, name: m.name || id, triangles: tri, veg: !!m.veg, eligible: tri > MIN_TRI, lod: lod && fs.existsSync(arq) ? { file: lod.file, triangles: lod.triangles, ratio: lod.ratio, erro: lod.erro, bytes: fs.statSync(arq).size } : null, lodMissingFile: !!(lod && !fs.existsSync(arq)) });
+  }
+  return out;
+}
+async function gerarLod(projeto, id, opc) {
+  if (!idValido(id)) return { id, status: 'erro', motivo: 'id inválido' };
+  const dir = path.join(dirObjetos(projeto), id), mj = path.join(dir, 'object.json'), glb = path.join(dir, 'model.glb');
+  if (!fs.existsSync(mj) || !fs.existsSync(glb)) return { id, status: 'erro', motivo: 'objeto não encontrado' };
+  const meta = JSON.parse(fs.readFileSync(mj, 'utf8')); if (!(opc && opc.force) && meta.lod && meta.lod.length && fs.existsSync(path.join(dir, meta.lod[0].file))) return { id, status: 'ja-tem' };
+  const buf = fs.readFileSync(glb), tris = triangulos(parseGLB(buf).json); if (tris <= MIN_TRI) return { id, status: 'pequeno', antes: tris };
+  let r; try { r = await lodGLB(buf, opc); } catch (e) { return { id, status: 'erro', motivo: e.message }; }
+  if (r.pular) return { id, status: 'pulado', motivo: r.pular };
+  fs.writeFileSync(path.join(dir, 'model.lod1.glb'), r.glb);
+  meta.lod = [{ file: 'model.lod1.glb', triangles: r.triangulos, ratio: Number(r.razao.toFixed(2)), erro: Number(r.erro.toFixed(4)) }]; fs.writeFileSync(mj, JSON.stringify(meta, null, 2) + '\n');
+  return { id, status: 'gerado', antes: r.antes, depois: r.triangulos, bytes: r.glb.length };
+}
+/* remove SÓ o que esta ferramenta gerou (model.lod1.glb e o campo "lod"); nunca toca no model.glb */
+function removerLod(projeto, id) {
+  if (!idValido(id)) return { id, status: 'erro', motivo: 'id inválido' };
+  const dir = path.join(dirObjetos(projeto), id), mj = path.join(dir, 'object.json'); if (!fs.existsSync(mj)) return { id, status: 'erro', motivo: 'objeto não encontrado' };
+  const meta = JSON.parse(fs.readFileSync(mj, 'utf8')); const files = (meta.lod || []).map(l => l.file).filter(f => /^model\.lod\d+\.glb$/.test(f));
+  for (const f of files) { const p = path.join(dir, f); if (fs.existsSync(p)) fs.unlinkSync(p); }
+  if (meta.lod) { delete meta.lod; fs.writeFileSync(mj, JSON.stringify(meta, null, 2) + '\n'); }
+  return { id, status: files.length ? 'removido' : 'sem-lod' };
+}
+module.exports = { lodGLB, parseGLB, writeGLB, triangulos, listarObjetos, gerarLod, removerLod, MIN_TRI };
 
 if (require.main === module) (async () => {
   const args = process.argv.slice(2), pos = args.filter((a, i) => !a.startsWith('--') && !['--only', '--min'].includes(args[i - 1]));

@@ -713,7 +713,7 @@ function edResize() {
   renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); if (typeof postResize === 'function') postResize();
 }
 function edFrame(now) {
-  requestAnimationFrame(edFrame);
+  requestAnimationFrame(edFrame); Prof.quadro();
   const dt = Math.min(0.05, (now - edLast) / 1000); if (typeof adaptResolution === 'function') adaptResolution(now - edLast); edLast = now;
   edFlyUpdate(dt); if (SK.on) skFrame(dt); if (AE.on) aeFrame(dt);
   if (TT.stroke) ttApply(dt);
@@ -723,15 +723,15 @@ function edFrame(now) {
   camTarget.set(fly.x + look.x * t, 0, fly.z + look.z * t);
   sunLight.target.position.set(camTarget.x, 0, camTarget.z); sunLight.position.set(camTarget.x + sunDir.x * 160, Math.max(sunDir.y, 0.15) * 160, camTarget.z + sunDir.z * 160);
   sunMesh.position.copy(camera.position).addScaledVector(sunDir, 2000); moonMesh.position.copy(camera.position).addScaledVector(moonDir, 2000); stars.position.copy(camera.position);
-  updateSky(dt);
+  Prof.begin('ceu'); updateSky(dt); Prof.end('ceu');
   applySwamp();
   climaMapa.enquadrar();
   updateWaterVisual(now);
   if(document.querySelector('.ed-weather-menu[open]'))edWeatherSync();
   if (typeof lhBeam !== 'undefined') lhBeam.rotation.y = now / 1500;
-  updateVegetationCulling();
+  Prof.begin('vegetacao'); updateVegetationCulling(); Prof.end('vegetacao');
   if (selBox.visible && ED.sel && ED.roots.get(ED.sel)) selBox.setFromObject(ED.roots.get(ED.sel));
-  if (AE.on && AE.ready && typeof avRender === 'function') avRender(); else postRender(false);
+  if (AE.on && AE.ready && typeof avRender === 'function') avRender(); else { Prof.begin('render'); postRender(false); Prof.end('render'); }
   edFrames++; edFpsT += dt; if (edFpsT > 0.5) { edFps = edFrames / edFpsT; edFrames = 0; edFpsT = 0; edEmit('fps', edFps); }
 }
 

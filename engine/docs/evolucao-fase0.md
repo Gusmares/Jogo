@@ -65,6 +65,10 @@ Só **medição em Node, sem tocar no jogo**: `npm run spike:jolt`, `npm run spi
 
 Carga do WASM ≈ 35 ms (2 MB). Para comparar: o teste de densidade antigo caía a 22 fps com 300 NPCs (custo de IA + animação, não só movimento). **Leitura:** o movimento e a navegação de multidão são baratos; o gargalo dos NPCs é animação e IA. Limitações: o navmesh só vê o **relevo** (sem prédios, vias, pontes, props nem calçadas); falta ligar a obstáculos do mapa e decidir o que é caminhável. O mundo vivo está desligado no Vale do Sul (`LEGACY_CITY=false`), então não há onde plugar hoje. **Recomendação: seguir com a Fase 4 quando o mundo vivo voltar ao mapa novo.**
 
+## Painéis no editor (Fase 7 parcial)
+
+Menu **Desenvolvimento** do editor: **Desempenho** (perfilador, FPS, quadro p95/p99, zonas céu/vegetação/render, triângulos e chamadas por quadro, trace para chrome://tracing, benchmarks gravados), **Subsistemas e bibliotecas** (NeonSys/NeonWasm, estado de cada tecnologia avaliada) e **LOD de objetos** (gerar/refazer/remover `model.lod1.glb` em lote; nunca toca no `model.glb`). Código: `engine/editor/neon-panels.js`, rotas `engine/app/neon-api.js`. Teste dentro do editor real: `npm run test:neon-panels` (não gera nem remove LODs). Logo após abrir, o editor leva alguns segundos para estabilizar o FPS.
+
 ## Fases não feitas e por quê
 - **Fase 2 (renderização/distância sem biblioteca)**: precisa de GPU parada e olhar o resultado; a linha de base de densidade ainda não foi medida. Ficou fora para não mexer no laço de desenho às cegas.
 - **Fase 5 (simulação por distância/arrays tipados)**: depende de o mundo vivo voltar ao Vale do Sul.

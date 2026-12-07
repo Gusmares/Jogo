@@ -22,7 +22,7 @@ function publishRuntimeInspector(now) {
   fetch('__engine/runtime-state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({player:{x:px,z:pz,inVehicle:!!player.car,wanted:wantedStars()},police:policeUnits,officers:footOfficers,npcs:civilians})}).catch(()=>{});
 }
 function frame(now){
-  requestAnimationFrame(frame);
+  requestAnimationFrame(frame);Prof.quadro();
   const elapsed=Math.max(0,(now-last)/1000);const dt=Math.min(0.05,elapsed)*(selectionWheel.open||vehicleCabinPanel.open?0.15:1);adaptResolution(now-last);last=now;
   if(paused)window.vehicleAccess.update(Math.min(.05,elapsed));
   updateVehicleCabinPanel();
@@ -33,7 +33,7 @@ function frame(now){
     updateCarDoors(dt);
     if(player.dead){player.deadT-=dt;if(player.deadT<=0)respawn();}
     else{player.regenDelay=Math.max(0,player.regenDelay-dt);if(player.regenDelay<=0&&player.hp<100)player.hp=Math.min(100,player.hp+2.5*dt);}
-    updateCars(dt);
+    Prof.begin('carros');updateCars(dt);Prof.end('carros');
     atualizarMarcasAreia(player,cars);
     if(LEGACY_CITY){updatePeds(dt);updateGators(dt);updatePolice(dt);updateGameLogic(dt);}
     updatePlayerSeat(dt);updateVehicleInteractions(dt);updateVehicleCabin(dt);updateWeapons(dt);
@@ -41,7 +41,7 @@ function frame(now){
     if(obj)updateObjective(dt);
     if(!window.vehicleAccess.camera(dt))updateCamera(dt);
     climaMapa.enquadrar();
-    updateVegetationCulling();
+    Prof.begin('vegetacao');updateVegetationCulling();Prof.end('vegetacao');
     if(LEGACY_CITY){updateTrafficLights(dt);manageTraffic(dt);}
     window.vehicleAccess.update(Math.min(.05,elapsed));
     const fx=camTarget.x,fz=camTarget.z;
@@ -80,7 +80,7 @@ function frame(now){
   if(selectionWheel.open&&(player.dead||player.trans||paused||player.car!==selectionWheel.car))closeSelectionWheel(false);
   updateMenuPreview(elapsed);
   updatePhonePreview(elapsed);
-  if(!SceneRuntime.loading)postRender(typeof weaponAim==='function'&&weaponAim());
+  if(!SceneRuntime.loading){Prof.begin('render');postRender(typeof weaponAim==='function'&&weaponAim());Prof.end('render');}
 }
 updateSky(0);if(LEGACY_CITY&&!TestTrack.active)newObjective();else $('objective').hidden=true;camera.position.set(0,6,0);
 window.__game={setHour:h=>{climaMapa.fixarHora(h);},player,cars,peds,gators,cam,scene,renderer,THREE,Hq,hurt,inWater,nearestWater,keys,get obj(){return obj;},start:startGame,interact,
