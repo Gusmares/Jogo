@@ -22,3 +22,5 @@ research/
 
 # NEON ENGINE: cópias de segurança dos dados editáveis (sockets, animações); data/anims/*.json em si É versionado
 projects/*/data/.backup/
+
+native/dist/

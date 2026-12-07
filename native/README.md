@@ -1,0 +1,24 @@
+# C++ no NEON ENGINE — migração gradual (WebAssembly)
+
+Regra de ouro: **o JS continua sendo o caminho padrão e a volta automática.** Cada módulo C++ nasce como porta fiel de um núcleo JS puro, compila para `.wasm`, é carregado pelo `NeonWasm`/`NeonSys` (que já existem) e só vira o padrão depois de passar no **teste de paridade** (mesma entrada → mesma saída) e no **benchmark** (`npm run bench:compare`). Falhou o carregamento? O `NeonSys` volta ao JS sozinho.
+
+## Como compilar
+Precisa de UM compilador (nenhum está instalado hoje): Emscripten (`emcc`), Zig (`zig c++`) ou `clang++` com alvo `wasm32-wasi`.
+`npm run build:native` → `native/dist/*.wasm` (fora do git) · `npm run test:native` → paridade JS × C++ (pula se não compilou).
+
+## Estado
+| Módulo | JS (referência) | C++ | Compilado/validado |
+|---|---|---|---|
+| `worldgen` (montanha procedural) | `engine/editor/world-gen.js` | `native/worldgen/worldgen.cpp` | **não** (sem compilador na máquina) |
+
+## Ordem sugerida (do mais seguro ao mais arriscado)
+1. **Núcleos puros e numéricos** (entram números, saem números, sem DOM/Three): `WorldGen`, ruído, erosão/hidráulica do terreno, `Soil`, `Rain`, `Atmos`, `Roads` (curvas, junções, grafo, A*), `Prof`.
+2. **Laços quentes com dados em arrays tipados** (memória compartilhada com o JS, sem cópia): esculpir/suavizar do terreno, atualização do LOD de ladrilhos, culling de vegetação em lote, animação/skinning de multidão.
+3. **Bibliotecas nativas prontas em WASM**: Jolt (física 3D), Recast/Detour (navmesh e multidão), meshoptimizer (já usado offline) — já avaliados nos spikes; entram quando o mundo vivo voltar.
+4. **Só no fim, e só se valer a pena**: laço principal/renderização. Three.js e WebGL ficam em JS: a ponte JS↔WASM custa por chamada, então o C++ deve receber lotes grandes, nunca chamadas por objeto.
+
+## Regras para cada módulo
+- API `extern "C"` com tipos numéricos e ponteiros para arrays; sem exceções, sem `new` no caminho quente, sem estado global.
+- Mesmos números do JS: usar `double`, mesma ordem de operações; o teste de paridade tem tolerância 1e-6.
+- O JS de referência **não é apagado**: serve de fallback, de teste e de documentação viva.
+- Um módulo só entra como padrão com: paridade ok + benchmark melhor + rollback por parâmetro de URL (`?<sistema>=js`).
