@@ -754,7 +754,7 @@ var Roads=(()=>{
       const r=makeRoad(v,o,W);if(r)orig.push(r);
     }
     /* pontes e túneis automáticos (só marcação; o terreno não é projetado sob ponte) */
-    if(net.terrainHeight){const so={};for(const k of ['bridgeH','tunnelH','minBridge','minTunnel'])if(fin(o[k]))so[k]=o[k];for(const r of orig)autoStructures(r,net.terrainHeight,so);}
+    if(net.terrainHeight){const so={};for(const k of ['bridgeH','tunnelH','minBridge','minTunnel'])if(fin(o[k]))so[k]=o[k];if(o.bridges2)so.bridges2=true;for(const r of orig)autoStructures(r,net.terrainHeight,so);}
     /* cruzamentos */
     let clusters=clusterEvents(detectEvents(orig,o)).map(c=>({c,arms:makeArms(c,orig,o)}));
     const junctions=[],continuations=[],cuts=new Map(orig.map(r=>[r.id,[]]));
@@ -917,9 +917,44 @@ var Roads=(()=>{
     if(S.length)flush(S.length-1);
     return out;
   }
+  /* PONTES (lote 2, passo 5) - regras da pesquisa (docs/pistas-modulares-pesquisa.md, secoes 1.4 e 2.5):
+     bridgeRuns: histerese - liga com greide > on m sobre o terreno (6 m; 8 m em rodovia aberta), segue enquanto > off (3 m), vao minimo minSpan (30 m), une trechos a menos de merge (40 m);
+       vao molhado > 6,1 m (wet[i] = terreno sob agua) tambem liga ponte. So rua/rodovia: estrada de terra NUNCA vira ponte (quem chama nao a passa por aqui: aterro + bueiro).
+     bridgePlan: vao-alvo S por altura (22 m < 6 m; 30 m 6-15 m; 37 m 15-30 m; 50 m >= 30 m), pilares = ceil(L/S)-1 igualmente espacados, viga ~0,052*vao, laje 0,20 m.
+     pierSpec: portico de 2 a 4 colunas (D 0,9-1,2 m, espacamento ~5,5 m) se o pilar tem < 9 m; coluna unica/martelo (D 1,2-2,4 m, travessa 0,75 x largura) se >= 9 m. */
+  const BRIDGE={on:6,onBr:8,off:3,minSpan:30,merge:40,wetSpan:6.1,laje:.2,vigaK:.052,transicao:6,barreira:.81,barreiraCalcada:1.07};
+  function bridgeRuns(S,D,o){
+    o=Object.assign({},BRIDGE,o||{});const wet=o.wet,raw=[];let run=null;
+    const sai=()=>{if(run){raw.push(run);run=null;}};
+    for(let i=0;i<S.length;i++){
+      const molhado=!!(wet&&wet[i]),d=molhado?Math.max(D[i],o.off+.01):D[i];
+      if(d>o.off){if(!run)run={i0:i,i1:i,max:d,w0:molhado?S[i]:null,wlen:0};run.i1=i;run.max=Math.max(run.max,d);
+        if(molhado){if(run.w0===null)run.w0=S[i];run.wlen=Math.max(run.wlen,S[i]-run.w0);}else run.w0=null;}
+      else sai();
+    }
+    sai();
+    const ok=raw.filter(q=>q.max>o.on||q.wlen>o.wetSpan),m=[];
+    for(const q of ok){const l=m[m.length-1];if(l&&S[q.i0]-S[l.i1]<o.merge){l.i1=q.i1;l.max=Math.max(l.max,q.max);}else m.push({...q});}
+    return m.filter(q=>S[q.i1]-S[q.i0]>=o.minSpan).map(q=>({kind:'bridge',s0:S[q.i0],s1:S[q.i1]}));
+  }
+  function bridgePlan(o){
+    const L=Math.max(0,o.L),H=Math.max(0,o.H||0),S=H<6?22:H<15?30:H<30?37:50,n=Math.max(1,Math.ceil(L/S)),vao=L/n;
+    const hViga=clamp(BRIDGE.vigaK*vao,.45,2.8);
+    return {S,nVaos:n,vao,nPilares:n-1,posicoes:Array.from({length:n-1},(_,i)=>(i+1)*vao),laje:BRIDGE.laje,hViga,espessura:BRIDGE.laje+hViga};
+  }
+  function pierSpec(Hp,W){
+    if(Hp<9){const capW=Math.max(4,W-1),nCol=clamp(Math.round(capW/5.5)+1,2,4);return {tipo:'portico',nCol,D:clamp(Hp/12,.9,1.2),capW,espacamento:capW/(nCol-1)};}
+    return {tipo:'martelo',nCol:1,D:clamp(Hp/12,1.2,2.4),capW:.75*W,espacamento:0};
+  }
   function autoStructures(r,H,o){
     const R=r.referenceSpline,S=[],D=[];
     for(let i=0;i<R.n;i++){S.push(R.s[i]);D.push(R.y[i]-H(R.x[i],R.z[i]));}
+    if(o&&o.bridges2){   // lote 2: ponte so em rua/rodovia, com histerese; tunel como antes
+      const terra=r.crossSection.template.surface==='terra',runs=structureRuns(S,D,Object.assign({},o,{bridgeH:1e12}));
+      if(!terra)runs.push(...bridgeRuns(S,D,{on:r.crossSection.template.rank>=3||r.crossSection.template.kind==='highway'?BRIDGE.onBr:BRIDGE.on}));
+      for(const q of runs.sort((a,b)=>a.s0-b.s0))r.structures.push({kind:q.kind,s0:q.s0,s1:q.s1,auto:true});
+      return;
+    }
     for(const q of structureRuns(S,D,o))r.structures.push({kind:q.kind,s0:q.s0,s1:q.s1,auto:true});
   }
   const structureAt=(road,s)=>{for(const q of road.structures)if(s>=q.s0&&s<=q.s1)return q.kind;return null;};
@@ -1140,6 +1175,9 @@ var Roads=(()=>{
   function shapeTerrain(o){
     const {HG,W1,NX,NZ,X0,Z0,CS}=o,cf=o.cutfill?Object.assign({},CUTFILL,o.cutfill):CUTFILL;
     const margin=o.margin!==undefined?o.margin:CS*1.45,drop0=o.drop!==undefined?o.drop:.28,passo=o.chunk||4,alcance=cf.reach+cf.taper,alvos=new Map();
+    // lote 3: o.rect={ix0,ix1,iz0,iz1} (índices de vértice) limita o cálculo a uma região (reconformação incremental: cada vértice só depende das vias, então o resultado dentro da região é IGUAL ao da grade inteira);
+    // o.yKey = campo da amostra com a cota (padrão 'y'; terrain.js usa 'yPerfil' = greide antes do ajuste fino do asfalto)
+    const R=o.rect||null,yk=o.yKey||'y';
     o.roads.forEach((rd,ri)=>{
       const am=rd.amostras,centro=rd.largura/2+rd.calcada+margin,faixa=centro+alcance,drop=rd.drop!==undefined?rd.drop:drop0;   // rd.drop: folga por via (asfalto .12, terra .28)
       for(let k=1;k<am.length;k++){
@@ -1148,8 +1186,9 @@ var Roads=(()=>{
         const vx=b.x-a.x,vz=b.z-a.z,dist2=vx*vx+vz*vz;
         if(dist2<1e-8)continue;
         const ds=Math.min(a.roadDistEstr===undefined?Infinity:a.roadDistEstr,b.roadDistEstr===undefined?Infinity:b.roadDistEstr);
-        const x0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-faixa-X0)/CS)),x1=Math.min(NX,Math.floor((Math.max(a.x,b.x)+faixa-X0)/CS));
-        const z0=Math.max(0,Math.ceil((Math.min(a.z,b.z)-faixa-Z0)/CS)),z1=Math.min(NZ,Math.floor((Math.max(a.z,b.z)+faixa-Z0)/CS));
+        let x0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-faixa-X0)/CS)),x1=Math.min(NX,Math.floor((Math.max(a.x,b.x)+faixa-X0)/CS));
+        let z0=Math.max(0,Math.ceil((Math.min(a.z,b.z)-faixa-Z0)/CS)),z1=Math.min(NZ,Math.floor((Math.max(a.z,b.z)+faixa-Z0)/CS));
+        if(R){x0=Math.max(x0,R.ix0);x1=Math.min(x1,R.ix1);z0=Math.max(z0,R.iz0);z1=Math.min(z1,R.iz1);}
         for(let iz=z0;iz<=z1;iz++)for(let ix=x0;ix<=x1;ix++){
           const x=X0+ix*CS-a.x,z=Z0+iz*CS-a.z,t=clamp((x*vx+z*vz)/dist2,0,1),d=hyp(x-t*vx,z-t*vz);
           if(d>=faixa)continue;
@@ -1157,14 +1196,17 @@ var Roads=(()=>{
           let q=null;for(const c of l)if(c.ri===ri){q=c;break;}
           if(q&&d>=q.d)continue;
           if(!q)l.push(q={ri});
-          q.d=d;q.y=lerp(a.y,b.y,t)-drop;q.e=Math.max(0,d-centro);q.ds=ds;q.faixa=faixa;q.est=est;
+          q.d=d;q.y=lerp(a[yk],b[yk],t)-drop;q.e=Math.max(0,d-centro);q.ds=ds;q.faixa=faixa;q.est=est;q.centro=centro;
         }
       }
     });
     const deltas=new Map();
     for(const [i,l] of alvos){
       const base=HG[i];let sw=0,sd=0;
+      // plataforma EXCLUSIVA (lote 2, passo 6): vértice dentro da plataforma de uma via é dela; outra via a 30-60 m não o contamina (a mistura 1/d^4 só vale fora das plataformas)
+      let dono=false;if(o.platformExclusive)for(const q of l)if(!q.est&&q.d<=q.centro){dono=true;break;}
       for(const q of l){
+        if(dono&&q.d>q.centro)continue;
         const w=Math.max(0,1/Math.pow(Math.max(q.d,1),4)-1/Math.pow(q.faixa,4));
         if(w<=0||q.est)continue;   // o trecho mais próximo desta via é ponte/túnel: ela não mexe aqui
         sw+=w;sd+=w*(lerp(base,daylight(base,q.y,q.e,cf),smooth01(q.ds/cf.structTaper))-base);
@@ -1361,7 +1403,7 @@ var Roads=(()=>{
   }
 
   return {VERSION,TEMPLATES,resolveTemplate,templateFor,sectionPoints,profileZ,sampleCurve,makeCurve,simplify,resolveVias,encontrosDeNivel,build,validate,laneAt,nearestLane,nearestRoad,route,save,load,at,vertex,extrude,
-    terrainMask,adaptHeight,daylight,shapeTerrain,CUTFILL,structureRuns,structureDist,STRUCT,meshProfile,meshSection,meshZ,drainSinks,drainLines,streetCells,STREET,flowAt,signalState,structureAt,
+    terrainMask,adaptHeight,daylight,shapeTerrain,CUTFILL,structureRuns,bridgeRuns,bridgePlan,pierSpec,BRIDGE,structureDist,STRUCT,meshProfile,meshSection,meshZ,drainSinks,drainLines,streetCells,STREET,flowAt,signalState,structureAt,
     geom:{earClip,polyArea,polySimple,segInter,inPoly,fitPlane,cornerGeom},
     get net(){return cur;},setNet(n){cur=n;},defaults:DEF};
 })();

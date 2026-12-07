@@ -1,0 +1,658 @@
+{
+  "_nota": "Fixtures sinteticas do tools/test-roads-fit.js: terreno gerado em memoria (soma de termos) num retangulo ao redor de 'centro' (x,z do mapa vale-do-sul) e vias em coordenadas RELATIVAS ao centro. Nada disto vai para maps/*.json.",
+  "centro": [
+    0,
+    2250
+  ],
+  "meia": 330,
+  "fixtures": [
+    {
+      "id": "terra-reta-plano",
+      "terreno": [
+        {
+          "tipo": "plano",
+          "base": 30
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "terra",
+            "largura": 6,
+            "pontos": [
+              [
+                -200,
+                -20
+              ],
+              [
+                -60,
+                -10
+              ],
+              [
+                60,
+                10
+              ],
+              [
+                200,
+                20
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "terra-colinas",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 30,
+          "amp": 3.5,
+          "onda": 70
+        },
+        {
+          "tipo": "ruido",
+          "amp": 0.6,
+          "escala": 9
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "terra",
+            "largura": 6,
+            "pontos": [
+              [
+                -220,
+                -80
+              ],
+              [
+                -120,
+                -30
+              ],
+              [
+                -20,
+                -90
+              ],
+              [
+                90,
+                -10
+              ],
+              [
+                210,
+                -70
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "terra-encosta",
+      "terreno": [
+        {
+          "tipo": "rampa",
+          "base": 30,
+          "sx": 0.04,
+          "sz": 0.14
+        },
+        {
+          "tipo": "ruido",
+          "amp": 0.8,
+          "escala": 12
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "terra",
+            "largura": 5,
+            "pontos": [
+              [
+                -200,
+                -60
+              ],
+              [
+                -90,
+                -40
+              ],
+              [
+                0,
+                20
+              ],
+              [
+                90,
+                70
+              ],
+              [
+                200,
+                110
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "asfalto-rampa",
+      "terreno": [
+        {
+          "tipo": "rampa",
+          "base": 30,
+          "sx": 0.09,
+          "sz": 0
+        },
+        {
+          "tipo": "ruido",
+          "amp": 0.5,
+          "escala": 14
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "rua",
+            "largura": 14,
+            "calcada": 2,
+            "pontos": [
+              [
+                -220,
+                0
+              ],
+              [
+                -80,
+                6
+              ],
+              [
+                80,
+                -6
+              ],
+              [
+                220,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "br-colinas",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 30,
+          "amp": 3,
+          "onda": 120
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "br",
+            "largura": 16,
+            "calcada": 0,
+            "pontos": [
+              [
+                -250,
+                40
+              ],
+              [
+                -100,
+                10
+              ],
+              [
+                60,
+                60
+              ],
+              [
+                250,
+                20
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "br-colinas-suave",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 30,
+          "amp": 1.2,
+          "onda": 200
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "br",
+            "largura": 16,
+            "calcada": 0,
+            "pontos": [
+              [
+                -250,
+                40
+              ],
+              [
+                -100,
+                10
+              ],
+              [
+                60,
+                60
+              ],
+              [
+                250,
+                20
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cruz-terra-T",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 30,
+          "amp": 2.5,
+          "onda": 90
+        },
+        {
+          "tipo": "ruido",
+          "amp": 0.5,
+          "escala": 10
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "terra",
+            "largura": 6,
+            "pontos": [
+              [
+                -200,
+                0
+              ],
+              [
+                -60,
+                4
+              ],
+              [
+                60,
+                -4
+              ],
+              [
+                200,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "id": "fb",
+          "p": {
+            "tipo": "terra",
+            "largura": 5,
+            "pontos": [
+              [
+                0,
+                160
+              ],
+              [
+                4,
+                80
+              ],
+              [
+                -2,
+                0,
+                null,
+                {
+                  "id": "fa",
+                  "fracao": 0.5
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cruz-rua-terra",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 30,
+          "amp": 2,
+          "onda": 100
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "rua",
+            "largura": 14,
+            "calcada": 2,
+            "pontos": [
+              [
+                -200,
+                0
+              ],
+              [
+                -60,
+                2
+              ],
+              [
+                60,
+                -2
+              ],
+              [
+                200,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "id": "fb",
+          "p": {
+            "tipo": "terra",
+            "largura": 6,
+            "pontos": [
+              [
+                0,
+                170
+              ],
+              [
+                3,
+                90
+              ],
+              [
+                -1,
+                0,
+                null,
+                {
+                  "id": "fa",
+                  "fracao": 0.5
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "terra-vale-profundo",
+      "terreno": [
+        {
+          "tipo": "plano",
+          "base": 30
+        },
+        {
+          "tipo": "vale",
+          "prof": 12,
+          "larg": 38
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "terra",
+            "largura": 6,
+            "pontos": [
+              [
+                -220,
+                0
+              ],
+              [
+                -60,
+                4
+              ],
+              [
+                60,
+                -4
+              ],
+              [
+                220,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cruz-rua-rua-encosta",
+      "terreno": [
+        {
+          "tipo": "rampa",
+          "base": 30,
+          "sx": 0.04,
+          "sz": -0.05
+        },
+        {
+          "tipo": "ruido",
+          "amp": 0.6,
+          "escala": 12
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "rua",
+            "largura": 12,
+            "calcada": 2,
+            "pontos": [
+              [
+                -200,
+                0
+              ],
+              [
+                -60,
+                3
+              ],
+              [
+                60,
+                -3
+              ],
+              [
+                200,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "id": "fb",
+          "p": {
+            "tipo": "rua",
+            "largura": 10,
+            "calcada": 2,
+            "pontos": [
+              [
+                0,
+                170
+              ],
+              [
+                4,
+                90
+              ],
+              [
+                -1,
+                0,
+                null,
+                {
+                  "id": "fa",
+                  "fracao": 0.5
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "cruz-br-rua-colinas",
+      "terreno": [
+        {
+          "tipo": "colinas",
+          "base": 35,
+          "amp": 3,
+          "onda": 110
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "br",
+            "largura": 16,
+            "calcada": 2,
+            "pontos": [
+              [
+                -220,
+                0
+              ],
+              [
+                -60,
+                3
+              ],
+              [
+                60,
+                -3
+              ],
+              [
+                220,
+                0
+              ]
+            ]
+          }
+        },
+        {
+          "id": "fb",
+          "p": {
+            "tipo": "rua",
+            "largura": 10,
+            "calcada": 2,
+            "pontos": [
+              [
+                0,
+                -170
+              ],
+              [
+                -4,
+                -90
+              ],
+              [
+                1,
+                0,
+                null,
+                {
+                  "id": "fa",
+                  "fracao": 0.5
+                }
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "rua-ponte-vale",
+      "terreno": [
+        {
+          "tipo": "plano",
+          "base": 30
+        },
+        {
+          "tipo": "vale",
+          "prof": 16,
+          "larg": 34
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "rua",
+            "largura": 12,
+            "calcada": 2,
+            "pontos": [
+              [
+                -220,
+                0
+              ],
+              [
+                -60,
+                3
+              ],
+              [
+                60,
+                -3
+              ],
+              [
+                220,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "br-ponte-vale",
+      "terreno": [
+        {
+          "tipo": "plano",
+          "base": 30
+        },
+        {
+          "tipo": "vale",
+          "prof": 24,
+          "larg": 48
+        }
+      ],
+      "vias": [
+        {
+          "id": "fa",
+          "p": {
+            "tipo": "br",
+            "largura": 16,
+            "calcada": 2,
+            "pontos": [
+              [
+                -260,
+                0
+              ],
+              [
+                -80,
+                3
+              ],
+              [
+                80,
+                -3
+              ],
+              [
+                260,
+                0
+              ]
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

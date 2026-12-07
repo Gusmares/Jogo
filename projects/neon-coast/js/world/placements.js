@@ -170,7 +170,7 @@ function mapRoadMaterial(tipo, lateral) {
   if(tipo!=='terra'&&typeof TEXSCALE!=='undefined'&&TEXSCALE.ativo)soloPBR.detalheAsfalto(mat,lateral?.6:1);   // grão de alta frequência (o tile base e as marcações do atlas não mudam de tamanho)
   if(tipo==='terra'&&!lateral){
     mat.transparent=true;mat.depthWrite=false;
-    mat.defaultAttributeValues={estradaBorda:[1],estradaUso:[.7]};
+    mat.defaultAttributeValues={estradaBorda:[1],estradaUso:[.7],estradaPista:[0,0,0,0]};
   }
   if (tipo !== 'terra') {
     mapRoadAtlas().then(textura => {
@@ -185,22 +185,33 @@ function mapRoadMaterial(tipo, lateral) {
 function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
   const grupo = new THREE.Group();
   if(!perfil)return grupo;
-  const {tipo,largura,calcada,comprimento,amostras}=perfil;
+  const {tipo,largura,calcada,comprimento}=perfil;
+  let amostras=perfil.amostras;   // lote 3: grupo.userData.atualizar(novoPerfil,i0,i1) troca as amostras e refaz só as posições sujas (perfil/amostras são variáveis, não cópias)
   const n=amostras.length-1;
   grupo.userData.roadGrade=perfil;
   const distanciaAoCorte=s=>Math.min(perfil.corteInicio?s-amostras[0].roadS:Infinity,
     perfil.corteFim?amostras[n].roadS-s:Infinity);
   const ajusteCorte=s=>(amostras[0].roadElevacaoEmenda||0)*(1-smooth(0,5,s-amostras[0].roadS))+
     (amostras[n].roadElevacaoEmenda||0)*(1-smooth(0,5,amostras[n].roadS-s));
+  // passo 6: porta de terra de cruzamento misto sobe até a altura do asfalto (rampa de 5 m, igual à física: roadSurfaceAt)
+  const liftPorta=ROAD_JUNCAO2_ON&&tipo==='terra'?s=>{
+    let w=0,H=0;
+    if(perfil.corteInicio&&amostras[0].roadPortaH!==undefined){const k=1-smooth(0,5,s-amostras[0].roadS);if(k>w){w=k;H=amostras[0].roadPortaH;}}
+    if(perfil.corteFim&&amostras[n].roadPortaH!==undefined){const k=1-smooth(0,5,amostras[n].roadS-s);if(k>w){w=k;H=amostras[n].roadPortaH;}}
+    return {w,H};
+  }:null;
   if(tipo==='terra'){
     const divisoes=Math.ceil(largura/.45/2)*2;
     const faixas=Array.from({length:divisoes+1},(_,i)=>i/divisoes*2-1),l=faixas.length;
-    const pos=[],uv=[],opacidade=[],uso=[],indices=[];
-    for(let i=0;i<=n;i++){
+    const pos=[],uv=[],opacidade=[],uso=[],pista=[],indices=[];
+    const terraChao=ROAD_FIT_TERRA_ON;   // passo 2: pista ao nível do chão (terreno + 1,2 cm), com o perfil de terraPerfilChao (terrain.js)
+    // uma seção (l pontos) da pista; o lote 3 refaz só as seções sujas
+    const secaoTerra=i=>{
       const centro=amostras[i],s=centro.roadS??i/n*comprimento;
       const [nx,nz]=centro.roadNormal;
       const emenda=1-smooth(0,Math.min(4,largura*.5),distanciaAoCorte(s));
-      const altura=centro.y+.065+ajusteCorte(s);
+      const altura=centro.y+(terraChao?ROAD_TERRA_FOLGA:.065)+ajusteCorte(s);
+      const q=[];
       for(let k=0;k<l;k++){
         const lateral=faixas[k],lado=lateral<0?0:1;
         const d=lateral*largura*.5*(centro.roadSides?.[lado]??1);
@@ -209,8 +220,19 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
         const peso=lerp(beira,bordaEstradaTerra(Math.abs(lateral),largura),emenda);
         const solo=alturaTrianguloTerreno(x,z)+.012;
         // trecho livre (ponte/túnel/rampa de saída): o terreno não acompanha a via, então a pista de terra fica plana, como na física (roadSurfaceAt)
-        const h=centro.roadLivre?altura:lerp(lerp(solo,altura+relevoEstradaTerra(x,z),peso),altura,emenda);
+        let h=centro.roadLivre?altura:terraChao?solo+terraPerfilChao(x,z,Math.abs(lateral),largura)*peso*(1-emenda)
+          :lerp(lerp(solo,altura+relevoEstradaTerra(x,z),peso),altura,emenda);
+        if(liftPorta&&!centro.roadLivre){const wl=liftPorta(s);if(wl.w>0)h=lerp(h,wl.H,wl.w);}
+        q.push([x,h,z,d,nx,nz,peso]);
+      }
+      return q;
+    };
+    for(let i=0;i<=n;i++){
+      const q=secaoTerra(i);
+      for(let k=0;k<l;k++){
+        const [x,h,z,d,nx,nz,peso]=q[k],lateral=faixas[k];
         pos.push(x,h,z);
+        pista.push(d,nx,nz,terraChao?1:0);   // estradaPista = (desvio lateral com sinal em m, normal xz, liga): trilhas de roda, faixa central e bordas no shader (solo-pbr.js)
         uv.push(x*.19,z*.19);
         opacidade.push(peso);
         uso.push(smooth(.08,1.15,(1-Math.abs(lateral))*largura*.5));
@@ -225,10 +247,20 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setAttribute('estradaBorda',new THREE.Float32BufferAttribute(opacidade,1));
     g.setAttribute('estradaUso',new THREE.Float32BufferAttribute(uso,1));
+    g.setAttribute('estradaPista',new THREE.Float32BufferAttribute(pista,4));
     g.setIndex(indices);g.computeVertexNormals();
     const mesh=new THREE.Mesh(g,mapRoadMaterial(tipo,false));
     mesh.receiveShadow=true;mesh.userData.ownGeo=true;
     grupo.add(mesh);
+    // lote 3: refaz as seções i0..i1 no lugar (x,z não mudam; as alturas seguem o greide/terreno novos), sem recriar a malha
+    grupo.userData.atualizar=(novo,i0,i1)=>{
+      if(!novo||novo.amostras.length!==n+1)return false;
+      perfil=novo;amostras=novo.amostras;grupo.userData.roadGrade=novo;
+      const P=g.attributes.position.array;
+      for(let i=Math.max(0,i0);i<=Math.min(n,i1);i++){const q=secaoTerra(i);for(let k=0;k<l;k++){const o=(i*l+k)*3;P[o]=q[k][0];P[o+1]=q[k][1];P[o+2]=q[k][2];}}
+      g.attributes.position.needsUpdate=true;g.computeVertexNormals();g.boundingSphere=null;g.boundingBox=null;
+      return true;
+    };
     return grupo;
   }
   const metade=largura/2,borda=metade+calcada;
@@ -259,7 +291,7 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
     ]:[[-borda,-.36,0],[-borda,.065,.14],[borda,.065,.86],[borda,-.36,1]];
     faces=calcada>0?[2,1,2,0,2,1,2,2]:[2,0,2,2];
   }
-  const quadros=amostras.map((centro,i)=>{
+  const quadroDe=(centro,i)=>{
     const a=amostras[Math.max(0,i-1)],b=amostras[Math.min(n,i+1)];
     const dx=b.x-a.x,dz=b.z-a.z,tam=Math.hypot(dx,dz)||1;
     return secao.map(([d,y])=>{
@@ -269,10 +301,11 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
       const dist=lateral*(centro.roadSides?.[d<0?0:1]??1);
       const x=centro.x+nx*dist,z=centro.z+nz*dist;
       // ponte: o fundo é uma viga fina (terreno livre embaixo, sem parede até o chão); fora dela a saia desce até o terreno
-      const fundo=y<-.2?(centro.roadEstrutura==='bridge'?centro.y+y-.7:Math.min(centro.y+y,Hq(x,z)-.08)):centro.y+ajusteCorte(centro.roadS)+lerp(.065,y,rampa);
+      const fundo=y<-.2?(centro.roadEstrutura==='bridge'?(ROAD_PONTES2_ON?centro.y+.065-Roads.BRIDGE.laje-.02:centro.y+y-.7):Math.min(centro.y+y,roadTerrenoFinal(x,z)-.08)):centro.y+ajusteCorte(centro.roadS)+lerp(.065,y,rampa);
       return [x,fundo,z];
     });
-  });
+  };
+  const quadros=amostras.map(quadroDe);
   const g=new THREE.BufferGeometry(),pos=[],uv=[],porMaterial=[[],[],[]];
   secao.forEach((p,lado)=>{
     const proximo=(lado+1)%secao.length,v0=pos.length/3,indices=porMaterial[faces[lado]];
@@ -283,7 +316,8 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
       if(i){const j=v0+(i-1)*2;indices.push(j,j+1,j+2,j+1,j+3,j+2);}
     }
   });
-  for(const i of perfil.fechada||perfil.anel?[]:[...(perfil.corteInicio?[]:[0]),...(perfil.corteFim?[]:[n])]){
+  const capsIdx=perfil.fechada||perfil.anel?[]:[...(perfil.corteInicio?[]:[0]),...(perfil.corteFim?[]:[n])];
+  for(const i of capsIdx){
     const pontos=quadros[i],v0=pos.length/3,indices=porMaterial[2];
     const poligono=secao.map(([d],j)=>new THREE.Vector2(d,pontos[j][1]));
     for(const p of pontos){pos.push(...p);uv.push(0,0);}
@@ -304,25 +338,33 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
   mesh.receiveShadow=true;mesh.userData.ownGeo=true;grupo.add(mesh);
   // Malha de transição independente da grade de 6 m: toca a beirada e termina no solo.
   const taludePos=[],taludeUv=[],taludeCor=[],taludeIdx=[],faixas=5;
+  // os faixas+1 pontos da transição do lado `lado` na seção i (lote 3: também usado para refazer só as seções sujas)
+  const taludeLado=(lado,i)=>{
+    const centro=amostras[i],j=lado<0?0:secao.length-1;
+    const [x,,z]=quadros[i][j];
+    const nx=centro.roadNormal?.[0]??0,nz=centro.roadNormal?.[1]??1;
+    const alturaBorda=centro.y+ajusteCorte(centro.roadS)+.061+.08*(calcada>0?smooth(0,Math.max(2,calcada*2),distanciaAoCorte(centro.roadS)):0);
+    const diferenca=alturaBorda-roadTerrenoFinal(x,z);
+    let alcance=Math.min(13,Math.max(1.5,Math.abs(diferenca)*1.6+2.5));
+    // sob ponte/túnel não há talude (terreno livre); na rampa de saída ele cresce de 0 ao normal em 16 m
+    const livreTalude=centro.roadDistEstr!==undefined&&centro.roadDistEstr<ROAD_ESTR_TAPER?smooth(0,ROAD_ESTR_TAPER,centro.roadDistEstr):1;
+    if(livreTalude<1)alcance=Math.max(.05,alcance*livreTalude);
+    if(id)for(let d=1;d<=alcance;d++){
+      if(roadSurfaceAt(x+nx*lado*d,z+nz*lado*d,id,i)){alcance=Math.max(.12,d-.75);break;}
+    }
+    const pts=[];
+    for(let k=0;k<=faixas;k++){
+      const t=k/faixas,d=t*alcance,px=x+nx*lado*d,pz=z+nz*lado*d;
+      const h=roadTerrenoFinal(px,pz),peso=t*t*(3-2*t)*livreTalude;   // sob ponte/túnel a faixa fica rasa (sem parede até o chão)
+      pts.push([px,lerp(alturaBorda,h,peso)+(k>0?.028*(1-t):0),pz,t]);
+    }
+    return pts;
+  };
   for(const lado of [-1,1]){
     const inicio=taludePos.length/3;
     for(let i=0;i<=n;i++){
-      const centro=amostras[i],j=lado<0?0:secao.length-1;
-      const [x,,z]=quadros[i][j];
-      const nx=centro.roadNormal?.[0]??0,nz=centro.roadNormal?.[1]??1;
-      const alturaBorda=centro.y+ajusteCorte(centro.roadS)+.061+.08*(calcada>0?smooth(0,Math.max(2,calcada*2),distanciaAoCorte(centro.roadS)):0);
-      const diferenca=alturaBorda-Hq(x,z);
-      let alcance=Math.min(13,Math.max(1.5,Math.abs(diferenca)*1.6+2.5));
-      // sob ponte/túnel não há talude (terreno livre); na rampa de saída ele cresce de 0 ao normal em 16 m
-      const livreTalude=centro.roadDistEstr!==undefined&&centro.roadDistEstr<16?smooth(0,16,centro.roadDistEstr):1;
-      if(livreTalude<1)alcance=Math.max(.05,alcance*livreTalude);
-      if(id)for(let d=1;d<=alcance;d++){
-        if(roadSurfaceAt(x+nx*lado*d,z+nz*lado*d,id,i)){alcance=Math.max(.12,d-.75);break;}
-      }
-      for(let k=0;k<=faixas;k++){
-        const t=k/faixas,d=t*alcance,px=x+nx*lado*d,pz=z+nz*lado*d;
-        const h=Hq(px,pz),peso=t*t*(3-2*t)*livreTalude;   // sob ponte/túnel a faixa fica rasa (sem parede até o chão)
-        taludePos.push(px,lerp(alturaBorda,h,peso)+(k>0?.028*(1-t):0),pz);
+      for(const [px,py,pz,t] of taludeLado(lado,i)){
+        taludePos.push(px,py,pz);
         taludeUv.push(px*.1,pz*.1);
         taludeCor.push(.36,lerp(.31,.43,t),.23);
       }
@@ -340,6 +382,154 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
   margem.setIndex(taludeIdx);margem.computeVertexNormals();
   const talude=new THREE.Mesh(margem,mapRoadSpline.talude ||= soloPBR.terreno());
   talude.receiveShadow=true;talude.userData.ownGeo=true;grupo.add(talude);
+  // lote 3: refaz as seções i0..i1 no lugar (posições da pista e do talude), sem recriar a malha; false = não dá (outro tamanho, ou a tampa de uma ponta está no intervalo): recriar
+  grupo.userData.atualizar=(novo,i0,i1)=>{
+    if(!novo||novo.amostras.length!==n+1)return false;
+    i0=Math.max(0,i0);i1=Math.min(n,i1);
+    perfil=novo;amostras=novo.amostras;grupo.userData.roadGrade=novo;
+    const P=g.attributes.position.array,L=secao.length,TP=margem.attributes.position.array,TU=margem.attributes.uv.array,TC=margem.attributes.color.array;
+    for(let i=i0;i<=i1;i++){
+      quadros[i]=quadroDe(amostras[i],i);
+      for(let lado=0;lado<L;lado++){
+        const o=(lado*2*(n+1)+2*i)*3,a=quadros[i][lado],b=quadros[i][(lado+1)%L];
+        P[o]=a[0];P[o+1]=a[1];P[o+2]=a[2];P[o+3]=b[0];P[o+4]=b[1];P[o+5]=b[2];
+      }
+    }
+    // tampas das pontas soltas: os vértices vêm logo depois das tiras (a triangulação da tampa continua a mesma)
+    capsIdx.forEach((ci,k)=>{if(ci<i0||ci>i1)return;const o=(L*2*(n+1)+k*L)*3;for(let j=0;j<L;j++){const q=quadros[ci][j];P[o+j*3]=q[0];P[o+j*3+1]=q[1];P[o+j*3+2]=q[2];}});
+    for(let li=0;li<2;li++)for(let i=i0;i<=i1;i++){
+      const pts=taludeLado(li?1:-1,i),b0=li*(n+1)*(faixas+1)+i*(faixas+1);
+      for(let k=0;k<=faixas;k++){
+        const [px,py,pz,t]=pts[k],v=b0+k;
+        TP[v*3]=px;TP[v*3+1]=py;TP[v*3+2]=pz;TU[v*2]=px*.1;TU[v*2+1]=pz*.1;TC[v*3]=.36;TC[v*3+1]=lerp(.31,.43,t);TC[v*3+2]=.23;
+      }
+    }
+    for(const a of [g.attributes.position,margem.attributes.position,margem.attributes.uv,margem.attributes.color])a.needsUpdate=true;
+    g.computeVertexNormals();margem.computeVertexNormals();
+    g.boundingSphere=g.boundingBox=margem.boundingSphere=margem.boundingBox=null;
+    return true;
+  };
+  return grupo;
+}
+/* ---------------- PONTES e BUEIROS (lote 2, passo 5): geometria procedural, UMA malha mesclada por via ----------------
+   O plano (pilares, encontros, bueiros) vem de roadPlanejarPontes (terrain.js); aqui só vira geometria + colisão. Tabuleiro: o fundo da pista é a laje de 0,20 m (mapRoadSpline); aqui entram as
+   vigas (n = round((W-1,8)/2,8)+1, altura ~0,052*vão), travessas a cada ~10 m, barreira de concreto de 0,81 m (1,07 m com calçada) e, nas pontas, a barreira segue 6 m sobre o aterro (a laje de
+   transição de 6 m fica ENTERRADA: não tem malha). Encontros: cabeceira + parede de arrimo + 2 muros-ala. Pilares: pórtico (2-4 colunas) < 9 m, martelo >= 9 m, base 0,5 m abaixo do terreno com sapata.
+   Material = o 'concreto' do jogo (PAVE.concreto). Colisão: caixas {ponte:true, y0: base, h: fundo do tabuleiro}: valem só para quem está ABAIXO do tabuleiro (pushOut(...,y) em collision.js).
+   ?nopontes2=1 desliga (ponte antiga: viga fina sem apoio). */
+function ponteAcumulador(){
+  const pos=[],nor=[],idx=[];
+  const quad=(a,b,c,d,out)=>{   // a..d em volta da face; out = direção (aprox.) para fora: o sentido do enrolamento é corrigido
+    let u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]],n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];
+    if(n[0]*out[0]+n[1]*out[1]+n[2]*out[2]<0){[b,d]=[d,b];n=[-n[0],-n[1],-n[2]];}
+    const l=Math.hypot(n[0],n[1],n[2])||1,v0=pos.length/3;
+    for(const q of [a,b,c,d]){pos.push(q[0],q[1],q[2]);nor.push(n[0]/l,n[1]/l,n[2]/l);}
+    idx.push(v0,v0+1,v0+2,v0,v0+2,v0+3);
+  };
+  /* caixa orientada em torno de Y: centro (cx,cz), eixo t (tx,tz), eixo n (nx,nz), meias medidas hl (ao longo de t) e hw (ao longo de n), de y0 a y1 */
+  const caixa=(cx,cz,tx,tz,nx,nz,hl,hw,y0,y1)=>{
+    if(!(y1-y0>.01))return;
+    const P=(a,b,y)=>[cx+tx*hl*a+nx*hw*b,y,cz+tz*hl*a+nz*hw*b];
+    quad(P(-1,-1,y1),P(1,-1,y1),P(1,1,y1),P(-1,1,y1),[0,1,0]);
+    quad(P(-1,-1,y0),P(1,-1,y0),P(1,1,y0),P(-1,1,y0),[0,-1,0]);
+    quad(P(1,-1,y0),P(1,1,y0),P(1,1,y1),P(1,-1,y1),[tx,0,tz]);
+    quad(P(-1,-1,y0),P(-1,1,y0),P(-1,1,y1),P(-1,-1,y1),[-tx,0,-tz]);
+    quad(P(-1,1,y0),P(1,1,y0),P(1,1,y1),P(-1,1,y1),[nx,0,nz]);
+    quad(P(-1,-1,y0),P(1,-1,y0),P(1,-1,y1),P(-1,-1,y1),[-nx,0,-nz]);
+  };
+  const cilindro=(cx,cz,r,y0,y1,seg=10)=>{   // coluna vertical
+    if(!(y1-y0>.01))return;
+    for(let k=0;k<seg;k++){
+      const a0=k/seg*Math.PI*2,a1=(k+1)/seg*Math.PI*2,c0=Math.cos(a0),s0=Math.sin(a0),c1=Math.cos(a1),s1=Math.sin(a1);
+      quad([cx+c0*r,y0,cz+s0*r],[cx+c1*r,y0,cz+s1*r],[cx+c1*r,y1,cz+s1*r],[cx+c0*r,y1,cz+s0*r],[(c0+c1)/2,0,(s0+s1)/2]);
+    }
+  };
+  const tubo=(cx,cy,cz,dx,dz,len,r,seg=10)=>{   // cilindro horizontal ao longo de (dx,dz), centro (cx,cy,cz)
+    const ex=-dz,ez=dx;
+    for(let k=0;k<seg;k++){
+      const a0=k/seg*Math.PI*2,a1=(k+1)/seg*Math.PI*2,pt=(a,l)=>[cx+dx*l+ex*Math.cos(a)*r,cy+Math.sin(a)*r,cz+dz*l+ez*Math.cos(a)*r],am=(a0+a1)/2;
+      quad(pt(a0,-len/2),pt(a1,-len/2),pt(a1,len/2),pt(a0,len/2),[ex*Math.cos(am),Math.sin(am),ez*Math.cos(am)]);
+    }
+  };
+  /* fita: seção poligonal (lista de [d, dy] em volta; d = deslocamento lateral, dy relativo ao y da estação) varrida ao longo das estações [{x,z,nx,nz,y}] */
+  const fita=(est,secao)=>{
+    if(est.length<2)return;
+    const m=secao.length,cd=secao.reduce((t,q)=>t+q[0],0)/m,cy=secao.reduce((t,q)=>t+q[1],0)/m;
+    const at=(e,q)=>[e.x+e.nx*q[0],e.y+q[1],e.z+e.nz*q[0]];
+    for(let i=1;i<est.length;i++){
+      const a=est[i-1],b=est[i];
+      for(let k=0;k<m;k++){
+        const q0=secao[k],q1=secao[(k+1)%m],mx=(q0[0]+q1[0])/2-cd,my=(q0[1]+q1[1])/2-cy;
+        quad(at(a,q0),at(b,q0),at(b,q1),at(a,q1),[a.nx*mx,my,a.nz*mx]);
+      }
+    }
+    const t0=[est[1].x-est[0].x,est[1].z-est[0].z],tl=Math.hypot(t0[0],t0[1])||1,tf=[t0[0]/tl,t0[1]/tl];
+    for(const [e,sg] of [[est[0],-1],[est[est.length-1],1]])
+      for(let k=1;k<m-1;k++)quad(at(e,secao[0]),at(e,secao[k]),at(e,secao[k+1]),at(e,secao[k+1]),[tf[0]*sg,0,tf[1]*sg]);
+  };
+  return {pos,nor,idx,quad,caixa,cilindro,tubo,fita};
+}
+function mapRoadPonte(pf){
+  if(!pf||!pf.amostras||!((pf.pontes&&pf.pontes.length)||(pf.bueiros&&pf.bueiros.length)))return null;
+  const A=ponteAcumulador(),colisores=[],am=pf.amostras,n=am.length;
+  const estacoes=(s0,s1,passo)=>{   // amostras da via entre s0 e s1 (decimadas)
+    const out=[];let ult=-1e9;
+    for(let i=0;i<n;i++){const a=am[i];if(a.roadS<s0-1e-6||a.roadS>s1+1e-6)continue;if(a.roadS-ult>=passo||!out.length){out.push({x:a.x,z:a.z,y:a.y+.065,nx:a.roadNormal[0],nz:a.roadNormal[1],s:a.roadS});ult=a.roadS;}}
+    return out;
+  };
+  const noEstacao=sEst=>{
+    let a=0,b=n-1;while(b-a>1){const m=(a+b)>>1;if(am[m].roadS<sEst)a=m;else b=m;}
+    const t=clamp((sEst-am[a].roadS)/Math.max(1e-6,am[b].roadS-am[a].roadS),0,1),nx=lerp(am[a].roadNormal[0],am[b].roadNormal[0],t),nz=lerp(am[a].roadNormal[1],am[b].roadNormal[1],t),l=Math.hypot(nx,nz)||1;
+    return {x:lerp(am[a].x,am[b].x,t),z:lerp(am[a].z,am[b].z,t),y:lerp(am[a].y,am[b].y,t)+.065,nx:nx/l,nz:nz/l,s:sEst};
+  };
+  for(const pt of pf.pontes||[]){
+    const W=pt.W,borda=pf.largura/2+pf.calcada,hb=pf.calcada>0?Roads.BRIDGE.barreiraCalcada:Roads.BRIDGE.barreira,baseTop=pf.calcada>0?.145:0,laje=Roads.BRIDGE.laje;
+    // vigas longitudinais (por baixo da laje) + travessas
+    const nv=Math.max(2,Math.round((W-1.8)/2.8)+1),larg=W-1.8,vigas=Array.from({length:nv},(_,i)=>-larg/2+i*larg/(nv-1));
+    const est=estacoes(pt.s0,pt.s1,2.5);
+    for(const d of vigas)A.fita(est,[[d-.28,-laje+.02],[d+.28,-laje+.02],[d+.28,-laje-pt.hViga],[d-.28,-laje-pt.hViga]]);
+    for(let sEst=pt.s0+5;sEst<pt.s1-2;sEst+=10){const e=noEstacao(sEst);A.caixa(e.x,e.z,e.nz,-e.nx,e.nx,e.nz,.15,larg/2,e.y-laje-pt.hViga+.15,e.y-laje);}
+    // barreira (concreto tipo New Jersey simplificado) sobre a ponte e 6 m sobre o aterro nas duas pontas
+    const estB=estacoes(pt.s0-Roads.BRIDGE.transicao,pt.s1+Roads.BRIDGE.transicao,2.5);
+    for(const lado of [-1,1]){
+      const d0=lado*borda;
+      A.fita(estB,[[d0-lado*.46,baseTop-.1],[d0,baseTop-.1],[d0,baseTop+.18],[d0-lado*.12,baseTop+hb],[d0-lado*.34,baseTop+hb],[d0-lado*.46,baseTop+.18]]);
+    }
+    // encontros: cabeceira sob o fim do tabuleiro, parede de arrimo atrás e 2 muros-ala
+    for(const e of pt.encontros){
+      const dir=e.dir,hw=W/2+.35;
+      A.caixa(e.x+e.tx*dir*.5,e.z+e.tz*dir*.5,e.tx,e.tz,e.nx,e.nz,.9,hw,e.base,e.u);
+      A.caixa(e.x-e.tx*dir*.4,e.z-e.tz*dir*.4,e.tx,e.tz,e.nx,e.nz,.45,hw,e.base,e.y-.1);
+      for(const lado of [-1,1])A.caixa(e.x-e.tx*dir*2.6+e.nx*lado*(W/2+.55),e.z-e.tz*dir*2.6+e.nz*lado*(W/2+.55),e.tx,e.tz,e.nx,e.nz,2.3,.2,e.base,e.y-.35);
+      const hx=Math.abs(e.nx)*(W/2+.8)+Math.abs(e.tx)*1.4,hz=Math.abs(e.nz)*(W/2+.8)+Math.abs(e.tz)*1.4;
+      colisores.push({x0:e.x-hx,x1:e.x+hx,z0:e.z-hz,z1:e.z+hz,y0:e.base,h:e.u,map:true,ponte:true,tipo:'encontro'});
+    }
+    // pilares
+    for(const pl of pt.pilares){
+      for(const c of pl.cols){
+        A.cilindro(c.x,c.z,pl.D/2,c.base,pl.tipo==='portico'?pl.u-1.0:pl.u-1.6);
+        A.caixa(c.x,c.z,pl.tx,pl.tz,pl.nx,pl.nz,(pl.D+1.0)/2,(pl.D+1.0)/2,c.base-1.2,c.chao+.05);   // sapata (bloco de coroamento) com o topo rente ao terreno
+        const r=pl.D/2*(pl.tipo==='martelo'?1.1:1);
+        colisores.push({x0:c.x-r,x1:c.x+r,z0:c.z-r,z1:c.z+r,y0:c.base,h:pl.u,map:true,ponte:true,tipo:'pilar'});
+      }
+      if(pl.tipo==='portico')A.caixa(pl.x,pl.z,pl.tx,pl.tz,pl.nx,pl.nz,.6,pl.capW/2+.6,pl.u-1.0,pl.u);
+      else{A.caixa(pl.x,pl.z,pl.tx,pl.tz,pl.nx,pl.nz,.9,pl.capW*.28,pl.u-1.6,pl.u-.8);A.caixa(pl.x,pl.z,pl.tx,pl.tz,pl.nx,pl.nz,.9,pl.capW/2,pl.u-.8,pl.u);}
+    }
+  }
+  for(const b of pf.bueiros||[]){   // bueiro da estrada de terra: tubos na base do aterro (visual; sem colisão: o carro passa por cima)
+    const r=b.diam/2,cy=b.chao+r+.05,sp=b.diam*1.5;
+    for(let i=0;i<b.n;i++){const o=(i-(b.n-1)/2)*sp;A.tubo(b.x+b.tx*o,cy,b.z+b.tz*o,b.nx,b.nz,b.comp,r);}
+    const L=b.n*sp+.6;
+    for(const lado of [-1,1])A.caixa(b.x+b.nx*lado*(b.comp/2-.15),b.z+b.nz*lado*(b.comp/2-.15),b.nx*lado,b.nz*lado,b.tx,b.tz,.2,L/2,b.chao-.3,cy+r+.35);
+  }
+  if(!A.idx.length)return null;
+  const g=new THREE.BufferGeometry();
+  g.setAttribute('position',new THREE.Float32BufferAttribute(A.pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(A.nor,3));
+  g.setAttribute('uv',new THREE.Float32BufferAttribute(new Float32Array(A.pos.length/3*2),2));g.setIndex(A.idx);
+  mapMeterUV(g,5);g.computeBoundingSphere();
+  const mesh=new THREE.Mesh(g,mapMaterial('concreto','#bdbdb6'));mesh.castShadow=mesh.receiveShadow=true;mesh.userData.ownGeo=true;mesh.userData.ponte=true;
+  const grupo=new THREE.Group();grupo.add(mesh);grupo.userData.colisores=colisores;grupo.userData.ponte=true;
+  grupo.userData.stats={tris:A.idx.length/3,pilares:(pf.pontes||[]).reduce((t,p)=>t+p.pilares.length,0),pontes:(pf.pontes||[]).length,bueiros:(pf.bueiros||[]).length};
   return grupo;
 }
 /* A rede recorta a pista nas emendas. A malha e o preenchimento compartilham a mesma seção de corte. */
@@ -363,7 +553,7 @@ function roadsViasDoJogo(objetos = MAPDATA.objects || []) {
   return vias;
 }
 function roadsConstruir(objetos) {
-  try { return Roads.build(roadsViasDoJogo(objetos), { terrainHeight: roadBaseHeight, keepSamples: true, maxJunctionHeight: 1 }); }
+  try { return Roads.build(roadsViasDoJogo(objetos), { terrainHeight: roadBaseHeight, keepSamples: true, maxJunctionHeight: 1, bridges2: ROAD_PONTES2_ON }); }
   catch (e) { console.warn('Roads: falha ao construir a rede', e); return null; }
 }
 function roadsAmostraNoCorte(pf, s) {
@@ -380,7 +570,7 @@ function roadsAmostraNoCorte(pf, s) {
   const m={
     x:lerp(a.x,b.x,t),y:lerp(a.y,b.y,t),z:lerp(a.z,b.z,t),roadS:s,
     roadNormal:[nx/len,nz/len],roadSides:[0,1].map(k=>lerp(a.roadSides?.[k]??1,b.roadSides?.[k]??1,t)),
-    roadElevacaoEmenda:0
+    roadElevacaoEmenda:0,roadLivre:!!(a.roadLivre||b.roadLivre)
   };
   const faixa=Math.ceil(pf.largura);
   for(let k=0;k<=faixa;k++){
@@ -388,6 +578,7 @@ function roadsAmostraNoCorte(pf, s) {
     const solo=alturaTrianguloTerreno(m.x+m.roadNormal[0]*d,m.z+m.roadNormal[1]*d);
     m.roadElevacaoEmenda=Math.max(m.roadElevacaoEmenda,solo+.12-(m.y+.065));
   }
+  if(ROAD_FIT_TERRA_ON&&pf.tipo==='terra')m.roadElevacaoEmenda=0;   // passo 2: a terra já está ao nível do chão (o remendo acompanha o terreno), nada a levantar
   return m;
 }
 function roadsLigar(objetos) {
@@ -395,6 +586,12 @@ function roadsLigar(objetos) {
   if (!ROADS2_ON || typeof ROAD_BEDS === 'undefined' || !ROAD_BEDS.size) return;
   const net = ROADS_NET = roadsConstruir(objetos); if (!net) return;
   if (typeof Rain !== 'undefined' && Rain.refreshStreets) Rain.refreshStreets();   // item 11: blocos de chuva já criados releem as vias
+  roadsEmendasConstruir();
+}
+/* remendos (polígono, portas, cortes das vias, elevação de emenda) de cada cruzamento da rede ATUAL; só depende das vias (xz dos cortes + alturas): o lote 3 refaz isto sem reconstruir a rede quando o terreno muda */
+function roadsEmendasConstruir() {
+  const net = ROADS_NET; if (!net) return;
+  ROADS_VCUT.clear(); ROADS_EMENDAS.clear(); ROADS_EMENDA_CELLS.clear(); ROADS_ACESSOS.clear();
   for (const J of net.junctions) {
     if (!J.polygonValid || !J.triangulationOk || J.arms.some(a=>!a.segId)) continue;
     const P = J.pavement.map(p=>p.slice()), portas = [];
@@ -423,6 +620,13 @@ function roadsLigar(objetos) {
         if(!ROADS_EMENDA_CELLS.has(key))ROADS_EMENDA_CELLS.set(key,[]);
         ROADS_EMENDA_CELLS.get(key).push(info);
       }
+    /* passo 6: cruzamento MISTO (asfalto + terra): a terra sobe até a altura da porta do asfalto (média das portas pavimentadas) numa rampa de 5 m, e o remendo usa essa mesma cota na porta de terra */
+    let alturaPorta;
+    if(ROAD_JUNCAO2_ON&&portas.some(q=>q.pf.tipo==='terra')&&portas.some(q=>q.pf.tipo!=='terra')){
+      const as=portas.filter(q=>q.pf.tipo!=='terra');
+      alturaPorta=as.reduce((u,q)=>u+q.m.y+.065+q.m.roadElevacaoEmenda,0)/as.length;
+      for(const q of portas)if(q.pf.tipo==='terra')q.m.roadPortaH=alturaPorta;
+    }
     for(const {a,pf,m} of portas){
       const cortes=ROADS_VCUT.get(a.roadId)||[];
       const ini=a.dir>0?(a.tail?0:a.sCenter):m.roadS;
@@ -431,7 +635,7 @@ function roadsLigar(objetos) {
       else cortes.push([ini,fim]);
       ROADS_VCUT.set(a.roadId,cortes);
       const acessos=ROADS_ACESSOS.get(a.roadId)||[];
-      acessos.push({s:m.roadS,dir:a.dir,elevacao:m.roadElevacaoEmenda});
+      acessos.push({s:m.roadS,dir:a.dir,elevacao:m.roadElevacaoEmenda,portaH:pf.tipo==='terra'?alturaPorta:undefined});
       ROADS_ACESSOS.set(a.roadId,acessos);
     }
   }
@@ -495,9 +699,10 @@ function roadsPerfisVisuais(id) {
   const trecho=(ini,fim,corteInicio,corteFim)=>{
     if(fim-ini<.01)return;
     const am=pf.amostras;
-    const amostras=[corteInicio?roadsAmostraNoCorte(pf,ini):am[0],
+    const corte=s=>{const m=roadsAmostraNoCorte(pf,s),ac=(ROADS_ACESSOS.get(id)||[]).find(q=>Math.abs(q.s-s)<.02);if(ac&&ac.portaH!==undefined)m.roadPortaH=ac.portaH;return m;};
+    const amostras=[corteInicio?corte(ini):am[0],
       ...am.filter(a=>a.roadS>ini+.001&&a.roadS<fim-.001),
-      corteFim?roadsAmostraNoCorte(pf,fim):am.at(-1)];
+      corteFim?corte(fim):am.at(-1)];
     partes.push({...pf,amostras,corteInicio,corteFim,fechada:false,anel:pf.fechada});
   };
   let inicio=0, recortado=false;
@@ -590,14 +795,16 @@ function roadsInfoJ(J) {
     },
     y(x,z) {
       let w=0,v=0,d=Infinity;
-      for(const {m,bordas} of emenda.portas){
+      for(const {m,pf:pfp,bordas} of emenda.portas){
         const distancia=roadsDistBorda(x,z,bordas);
         const peso=1/(distancia*distancia+1e-8);
-        w+=peso;v+=peso*(m.y+.065+m.roadElevacaoEmenda);
+        // passo 2: a porta de terra está ao nível do chão (terreno + 1,2 cm), não em m.y+.065
+        w+=peso;v+=peso*(ROAD_FIT_TERRA_ON&&pfp.tipo==='terra'?(m.roadPortaH!==undefined?m.roadPortaH:(m.roadLivre?m.y:alturaTrianguloTerreno(m.x,m.z))+ROAD_TERRA_FOLGA):m.y+.065+m.roadElevacaoEmenda);
         d=Math.min(d,distancia);
       }
       const altura=v/w;
       const solo=alturaTrianguloTerreno(x,z);
+      if(ROAD_FIT_TERRA_ON&&!pavimentadas.length&&!emenda.portas.some(p=>p.m.roadLivre))return solo+ROAD_TERRA_FOLGA;   // cruzamento só de terra: o remendo acompanha o chão (as vias de terra também)
       return alturaVia(x,z,lerp(altura,Math.max(altura,solo+.14),smooth(0,1,d)));
     }
   };
@@ -610,15 +817,16 @@ function roadsDistBorda(x,z,[a,b]) {
 function roadsAproximacao(id,s,pf) {
   const acessos=ROADS_ACESSOS.get(id);
   if(!acessos)return null;
-  let distancia=Infinity,elevacao=0;
+  let distancia=Infinity,elevacao=0,portaH;
   for(const a of acessos){
     let d=(s-a.s)*a.dir;
     if(pf.fechada&&d<0)d+=pf.comprimento;
     if(d<0||d>Math.max(5,pf.calcada*2))continue;
+    if(d<distancia)portaH=a.portaH;
     distancia=Math.min(distancia,d);
     elevacao+=a.elevacao*(1-smooth(0,5,d));
   }
-  return distancia<Infinity?{distancia,elevacao}:null;
+  return distancia<Infinity?{distancia,elevacao,portaH}:null;
 }
 function roadsSuperficieEmenda(x,z) {
   const lista=ROADS_EMENDA_CELLS.get(Math.floor(x/ROAD_CELL_SIZE)+','+Math.floor(z/ROAD_CELL_SIZE));
@@ -722,7 +930,17 @@ function roadsRemendos(parent = scene) {
   if (!ROADS2_ON || !ROADS_NET) return null;
   const grupo = new THREE.Group(); grupo.name = 'roads-remendos'; grupo.userData.remendos = [];
   for (const J of ROADS_NET.junctions) {
-    const info = roadsInfoJ(J); if (!info) continue;
+    const mesh = roadsRemendoMalha(J); if (!mesh) continue;
+    grupo.add(mesh);
+    grupo.userData.remendos.push({ id: J.id, tris: mesh.geometry.index.count / 3, verts: mesh.geometry.attributes.position.count });
+  }
+  if (grupo.children.length) parent.add(grupo);
+  return grupo;
+}
+/* a malha do remendo de UM cruzamento (null se ele não tem remendo) */
+function roadsRemendoMalha(J) {
+  {
+    const info = roadsInfoJ(J); if (!info) return null;
     const P=info.P,pos=[],uvs=[],bord=[],asfalto=[],textura=[],uso=[],idx=[],map=new Map();
     const vert=(x,z)=>{
       const key=Math.round(x*2000)+','+Math.round(z*2000);
@@ -758,11 +976,9 @@ function roadsRemendos(parent = scene) {
     g.setIndex(idx);g.computeVertexNormals();
     const mesh=new THREE.Mesh(g,roadsMaterialEmenda());
     mesh.receiveShadow=true;mesh.name='remendo '+J.id;mesh.userData.ownGeo=true;
-    mesh.renderOrder=1;grupo.add(mesh);
-    grupo.userData.remendos.push({ id: J.id, tris: idx.length / 3, verts: pos.length / 3 });
+    mesh.renderOrder=1;
+    return mesh;
   }
-  if (grupo.children.length) parent.add(grupo);
-  return grupo;
 }
 /* diagnóstico (capturas e testes): por cruzamento, sobreposição entre as malhas das vias dentro do polígono (grade de 0,5 m), z-fighting (altura < 2 cm) e vazios. Mede o que está DESENHADO
    (com ROADS2_ON: vias recortadas + remendo por cima; sem: vias inteiras). */
@@ -801,6 +1017,139 @@ function roadsMedir(passo) {
   }
   return out;
 }
+/* ---------------- LOTE 3 (passo 7): as vias reagem ao terreno que muda (pincel do editor, API do jogo) ----------------
+   roadsSujar(ix0,ix1,iz0,iz1)  marca vértices da grade cujo terreno NATURAL mudou (acumula; barato, pode ser chamado por quadro);
+   roadsProcessarSujo({minMs})  processa a região acumulada (no soltar do mouse; durante o arrasto com minMs = 100 -> no máx. 10 Hz): terrain.js roadsReconformar (greide, plataforma, talude, pontes) + malha do terreno +
+                                só as vias/cruzamentos tocados (malha da via inteira, remendos dos cruzamentos dentro da região, colisão dos pilares); reconstrução completa se a região for grande;
+   roadsTerrenoMudou(caixa)     o mesmo para uma caixa {x0,x1,z0,z1} em metros;  terrenoAplicarDelta(idx,dh)  soma dh (m) ao terreno natural nos vértices idx e faz as vias reagirem (API do jogo / testes).
+   ?nopistareage=1 desliga (o terreno esculpido não mexe nas vias, como antes do lote 3). Devolve {ms, vias, completo, partes} para medir. */
+const ROADS_SUJO = { ix0: 1e9, ix1: -1, iz0: 1e9, iz1: -1, ultimo: 0 };
+function roadsSujar(ix0, ix1, iz0, iz1) {
+  const S = ROADS_SUJO; if (ix0 < S.ix0) S.ix0 = ix0; if (ix1 > S.ix1) S.ix1 = ix1; if (iz0 < S.iz0) S.iz0 = iz0; if (iz1 > S.iz1) S.iz1 = iz1;
+}
+function roadsProcessarSujo(opt) {
+  const S = ROADS_SUJO; if (S.ix1 < 0) return null;
+  const agora = performance.now(); if (opt && opt.minMs && agora - S.ultimo < opt.minMs) return null;
+  const caixa = { x0: X0 + Math.max(0, S.ix0) * CS, x1: X0 + Math.min(NX, S.ix1) * CS, z0: Z0 + Math.max(0, S.iz0) * CS, z1: Z0 + Math.min(NZ, S.iz1) * CS };
+  S.ix0 = S.iz0 = 1e9; S.ix1 = S.iz1 = -1; S.ultimo = agora;
+  return roadsTerrenoMudou(caixa, opt);
+}
+function roadsRaizDe(id) {
+  if (typeof ED !== 'undefined' && ED.roots && ED.roots.has(id)) return ED.roots.get(id);
+  for (const r of mapObjects) if (r.userData.def && r.userData.def.id === id) return r;
+  return null;
+}
+function roadsRemendosGrupo() {
+  if (typeof ED !== 'undefined' && ED.remendos) return ED.remendos;
+  return scene.getObjectByName('roads-remendos');
+}
+function roadsDescartar(o) { o.traverse(c => { if (c.isMesh && c.userData.ownGeo) c.geometry.dispose(); }); }
+/* refaz a malha das vias e os remendos depois de roadsReconformar (r) */
+function roadsAtualizarVias(r) {
+  const t0 = performance.now(), parts = {};
+  if (r.completo) { roadsLigar(ROAD_OBJETOS); }
+  else if (ROADS_NET) roadsEmendasConstruir();   // a rede (xz) não muda; os remendos/acessos leem as alturas novas
+  parts.rede = +(performance.now() - t0).toFixed(2);
+  const Wb = r.mundo ? { x0: r.mundo.x0 - 16, x1: r.mundo.x1 + 16, z0: r.mundo.z0 - 16, z1: r.mundo.z1 + 16 } : null;
+  for (const id of r.vias) {
+    const root = roadsRaizDe(id), def = ROAD_DEFS.get(id); if (!root || !def) continue;
+    // 1) malha da pista: só as seções sujas (no lugar); se algo não bate (outro tamanho, tampa da ponta no intervalo, via sem malha), recria a via inteira
+    let atualizada = false;
+    if (!r.completo && Wb && root.userData.visual && ROAD_BEDS.has(id)) {
+      const partes = roadsPerfisVisuais(id), grupos = root.userData.visual.children;
+      atualizada = partes.length === grupos.length && grupos.length > 0;
+      const faixas = [];
+      for (let k = 0; atualizada && k < partes.length; k++) {
+        const g = grupos[k], velho = g.userData.roadGrade, novo = partes[k];
+        if (!g.userData.atualizar || !velho || velho.amostras.length !== novo.amostras.length) { atualizada = false; break; }
+        let i0 = Infinity, i1 = -1;
+        for (let j = 0; j < novo.amostras.length; j++) {
+          const a = velho.amostras[j], b = novo.amostras[j];
+          const sujo = (b.x >= Wb.x0 && b.x <= Wb.x1 && b.z >= Wb.z0 && b.z <= Wb.z1) || (a !== b && (a.y !== b.y || a.x !== b.x || a.z !== b.z || a.roadEstrutura !== b.roadEstrutura || a.roadLivre !== b.roadLivre || a.roadDistEstr !== b.roadDistEstr || a.roadElevacaoEmenda !== b.roadElevacaoEmenda || a.roadPortaH !== b.roadPortaH));
+          if (sujo) { if (j < i0) i0 = j; if (j > i1) i1 = j; }
+        }
+        faixas.push([i0 - 1, i1 + 1, i1 >= 0]);
+      }
+      for (let k = 0; atualizada && k < partes.length; k++) {
+        const [i0, i1, tem] = faixas[k];
+        if (tem) atualizada = grupos[k].userData.atualizar(partes[k], i0, i1);
+        else grupos[k].userData.roadGrade = partes[k];
+      }
+      if (atualizada) root.userData.visual.userData.roadGrade = ROAD_BEDS.get(id);
+    }
+    if (!atualizada) {
+      (parts.recriadas = parts.recriadas || []).push(id);   // diagnóstico: via cuja malha teve de ser recriada por inteiro
+      if (root.userData.visual) { root.remove(root.userData.visual); roadsDescartar(root.userData.visual); root.userData.visual = null; }
+      const pontaVelha = root.userData.ponte;
+      if (pontaVelha) { if (pontaVelha.userData.colRegistrados) for (const b of pontaVelha.userData.colisores) removeCollider(b); root.remove(pontaVelha); roadsDescartar(pontaVelha); root.userData.ponte = null; }
+      mapBuildViaVisual(root, def);
+      const noJogo = typeof mapObjects !== 'undefined' && mapObjects.includes(root);
+      if (root.userData.ponte && ((pontaVelha && pontaVelha.userData.colRegistrados) || (!pontaVelha && noJogo))) { for (const b of root.userData.ponte.userData.colisores) addCollider(b); root.userData.ponte.userData.colRegistrados = true; }
+      continue;
+    }
+    // 2) ponte/bueiros: a malha mesclada só é refeita se o plano (pilares, encontros, tabuleiro) mudou
+    if (ROAD_PONTES2_ON) {
+      const sig = roadsPonteAssinatura(ROAD_BEDS.get(id));
+      if (sig !== root.userData.ponteSig) {
+        const pontaVelha = root.userData.ponte;
+        if (pontaVelha) { if (pontaVelha.userData.colRegistrados) for (const b of pontaVelha.userData.colisores) removeCollider(b); root.remove(pontaVelha); roadsDescartar(pontaVelha); root.userData.ponte = null; }
+        const ponte = mapRoadPonte(ROAD_BEDS.get(id)); root.userData.ponteSig = sig;
+        if (ponte) {
+          root.add(ponte); root.userData.ponte = ponte;
+          if ((pontaVelha && pontaVelha.userData.colRegistrados) || (!pontaVelha && typeof mapObjects !== 'undefined' && mapObjects.includes(root))) { for (const b of ponte.userData.colisores) addCollider(b); ponte.userData.colRegistrados = true; }
+        }
+      }
+    }
+  }
+  parts.vias = +(performance.now() - t0).toFixed(2);
+  // remendos: só os cruzamentos dentro da região (ou todos, se foi completo)
+  if (ROADS_NET && ROADS2_ON) {
+    let grupo = roadsRemendosGrupo();
+    const M = r.mundo, dentroR = J => {
+      if (r.completo || !M) return true;
+      const e = ROADS_EMENDAS.get(J.id); if (!e) return false;
+      for (const p of e.P) if (p[0] >= M.x0 - 12 && p[0] <= M.x1 + 12 && p[1] >= M.z0 - 12 && p[1] <= M.z1 + 12) return true;
+      return false;
+    };
+    for (const J of ROADS_NET.junctions) {
+      if (!dentroR(J)) continue;
+      if (grupo) { const velho = grupo.children.find(m => m.name === 'remendo ' + J.id); if (velho) { grupo.remove(velho); roadsDescartar(velho); } }
+      const mesh = roadsRemendoMalha(J); if (!mesh) continue;
+      if (!grupo) { grupo = new THREE.Group(); grupo.name = 'roads-remendos'; grupo.userData.remendos = []; const noEditor = typeof ED !== 'undefined' && ED.roots; (noEditor ? edRoot : scene).add(grupo); if (noEditor) ED.remendos = grupo; }
+      grupo.add(mesh);
+    }
+  }
+  parts.remendos = +(performance.now() - t0).toFixed(2);
+  roadsRedeVelha(r);
+  return parts;
+}
+/* ROADS_NET guarda alturas (drenagem da chuva, A* de faixas) e é cara de reconstruir (50-180 ms): ela é refeita ociosa, 700 ms depois da última reconformação */
+let roadsRedeTimer = 0;
+function roadsRedeVelha(r) {
+  if (typeof setTimeout !== 'function' || r.completo) return;
+  clearTimeout(roadsRedeTimer);
+  roadsRedeTimer = setTimeout(() => { roadsRedeTimer = 0; if (ROAD_BEDS.size && ROADS_NET) { roadsLigar(ROAD_OBJETOS); } }, 700);
+}
+function roadsTerrenoMudou(caixa, opt) {
+  const t0 = performance.now(), r = roadsReconformar(caixa, opt); if (!r) return null;
+  const t1 = performance.now();
+  if (r.regiao) terrenoAtualizarRegiao(r.regiao.ix0 - 1, r.regiao.ix1 + 1, r.regiao.iz0 - 1, r.regiao.iz1 + 1);
+  const t2 = performance.now();
+  const partes = r.vias.length || r.completo ? roadsAtualizarVias(r) : {};
+  r.ms = performance.now() - t0; r.msCalculo = t1 - t0; r.msTerreno = t2 - t1; r.msMalhas = performance.now() - t2; Object.assign(r.partes, { visual: partes });
+  return r;
+}
+/* soma dh (m) ao terreno natural nos vértices idx (Int32Array/array) e deixa as vias reagirem; devolve o resultado de roadsTerrenoMudou */
+function terrenoAplicarDelta(idx, dh, opt) {
+  let a = NX, b = 0, c = NZ, d = 0;
+  for (let k = 0; k < idx.length; k++) {
+    const i = idx[k]; HG[i] += Array.isArray(dh) || ArrayBuffer.isView(dh) ? dh[k] : dh;
+    const x = i % W1, z = (i - x) / W1; if (x < a) a = x; if (x > b) b = x; if (z < c) c = z; if (z > d) d = z;
+  }
+  if (b < a) return null;
+  terrenoAtualizarRegiao(a - 1, b + 1, c - 1, d + 1);
+  return roadsTerrenoMudou({ x0: X0 + a * CS, x1: X0 + b * CS, z0: Z0 + c * CS, z1: Z0 + d * CS }, opt);
+}
 function mapNeedGLTF() {
   if (THREE.GLTFLoader) return Promise.resolve();
   if (!mapNeedGLTF.p) mapNeedGLTF.p = new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'vendor/GLTFLoader.js'; s.onload = ok; s.onerror = () => fail(new Error('vendor/GLTFLoader.js')); document.head.appendChild(s); });
@@ -812,15 +1161,40 @@ function mapLoadGLB(id) {
     ok(g.scene); }, undefined, fail))));
   return MAP_GLB.get(id);
 }
+/* malha de uma via-spline (partes recortadas pelos cruzamentos + ponte/bueiros) dentro de root; o lote 3 chama de novo quando o terreno muda */
+function mapBuildViaVisual(root, def) {
+  const visual = new THREE.Group();
+  const partes=roadsPerfisVisuais(def.id);
+  if(!ROAD_BEDS.has(def.id))visual.add(mapRoadSpline(def.p||{}));
+  else for(const pf of partes)visual.add(mapRoadSpline(def.p||{},pf,def.id));
+  visual.userData.roadGrade=ROAD_BEDS.get(def.id)||visual.children[0]?.userData.roadGrade;
+  root.add(visual);root.userData.visual = visual;
+  if(ROAD_PONTES2_ON&&ROAD_BEDS.has(def.id)){   // lote 2, passo 5: vigas, barreiras, encontros, pilares e bueiros (uma malha mesclada por via; irmã do 'visual' para não entrar nas medidas por parte da pista)
+    const ponte=mapRoadPonte(ROAD_BEDS.get(def.id));
+    if(ponte){root.add(ponte);root.userData.ponte=ponte;}
+    root.userData.ponteSig=roadsPonteAssinatura(ROAD_BEDS.get(def.id));
+  }
+}
+/* assinatura do que a malha de ponte/bueiros desenha (plano de pilares, encontros, bueiros e a altura do tabuleiro): igual = a malha mesclada não precisa ser refeita */
+function roadsPonteAssinatura(pf) {
+  if (!pf) return '';
+  const f = v => v === undefined ? 'u' : (+v).toFixed(4);
+  let sg = '';
+  for (const pt of pf.pontes || []) {
+    sg += 'P' + f(pt.s0) + ',' + f(pt.L) + ',' + f(pt.H) + ',' + f(pt.hViga) + ',' + pt.pilares.length;
+    for (const pl of pt.pilares) sg += '|' + f(pl.x) + ',' + f(pl.z) + ',' + f(pl.u) + ',' + f(pl.D) + pl.cols.map(c => ',' + f(c.x) + ',' + f(c.z) + ',' + f(c.base) + ',' + f(c.chao)).join('');
+    for (const e of pt.encontros || []) sg += '|E' + f(e.x) + ',' + f(e.z) + ',' + f(e.base) + ',' + f(e.u) + ',' + f(e.y);
+    let sy = 0, k = 0; for (const a of pf.amostras) if (a.roadS >= pt.s0 - 6 && a.roadS <= pt.s1 + 6) sy += a.y * (1 + (k++ % 7));
+    sg += '#' + f(sy);
+  }
+  for (const b of pf.bueiros || []) sg += 'B' + f(b.x) + ',' + f(b.z) + ',' + f(b.chao) + ',' + f(b.H) + ',' + b.n;
+  return sg;
+}
 function mapBuildObject(def) {
   const root = new THREE.Group(); root.userData.def = def; mapApplyTransform(root, def);
   if (def.type === 'prefab' && def.ref === 'via-spline') {
-    const visual = new THREE.Group();
-    const partes=roadsPerfisVisuais(def.id);
-    if(!ROAD_BEDS.has(def.id))visual.add(mapRoadSpline(def.p||{}));
-    else for(const pf of partes)visual.add(mapRoadSpline(def.p||{},pf,def.id));
-    visual.userData.roadGrade=ROAD_BEDS.get(def.id)||visual.children[0]?.userData.roadGrade;
-    root.add(visual);root.userData.visual = visual;root.userData.ready = Promise.resolve(root);
+    mapBuildViaVisual(root, def);
+    root.userData.ready = Promise.resolve(root);
     return root;
   }
   if (def.type === 'gltf') {
@@ -972,6 +1346,7 @@ function buildMapObjects() {
   for (const def of list) {
     if ((def.veg || def.batch) && (def.type === 'gltf' || def.type === 'prefab')) { const k = def.type + '|' + def.ref + '|' + JSON.stringify(def.p || null); let l = veg.get(k); if (!l) veg.set(k, l = []); l.push(def); continue; }
     const root = mapBuildObject(def); scene.add(root); mapObjects.push(root);
+    if (root.userData.ponte) { for (const b of root.userData.ponte.userData.colisores) addCollider(b); root.userData.ponte.userData.colRegistrados = true; }   // pilares e encontros (só valem abaixo do tabuleiro: pushOut com y)
     root.userData.ready.then(() => { const f = mapFlags(def); if (f.solid) mapAddCollider(root, def); if (f.walk) mapAddSurface(root, def, f); });
   }
   for (const defs of veg.values()) buildVegGroup(defs);

@@ -24,10 +24,19 @@ function ttRing() {
   TT.ring.geometry.attributes.position.needsUpdate = true; TT.ring.visible = TT.on;
 }
 function ttMove(e) { const t = edGroundT(edMouseRay(e)); TT.cursor = t === null ? null : edRay.ray.at(t, new THREE.Vector3()); ttRing(); if (TT.cursor) edEmit('cursor', TT.cursor); }
-function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey }; TT.flatH = Hq(TT.cursor.x, TT.cursor.z); }
+/* lote 3: com as vias reagindo ao terreno, suavizar/nivelar trabalham no relevo NATURAL (HG menos o corte/aterro das vias): a via é refeita a partir dele */
+const ttViasReagem = () => typeof ROAD_REAGE_ON !== 'undefined' && ROAD_REAGE_ON && typeof ROAD_TERRAIN !== 'undefined' && ROAD_TERRAIN.size > 0;
+const ttNat = i => HG[i] - (ROAD_TERRAIN.get(i) || 0);
+function ttNatQ(x, z) {   // altura natural interpolada (mesma triangulação da malha não importa para o nível do nivelar)
+  const fx = Math.max(0, Math.min(NX - 1e-6, (x - X0) / CS)), fz = Math.max(0, Math.min(NZ - 1e-6, (z - Z0) / CS)), ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * W1 + ix;
+  return (ttNat(i) * (1 - tx) + ttNat(i + 1) * tx) * (1 - tz) + (ttNat(i + W1) * (1 - tx) + ttNat(i + W1 + 1) * tx) * tz;
+}
+function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey }; TT.flatH = ttViasReagem() ? ttNatQ(TT.cursor.x, TT.cursor.z) : Hq(TT.cursor.x, TT.cursor.z); }
 function ttStrokeEnd() {
-  const S = TT.stroke; TT.stroke = null; if (!S || !S.before.size) return;
-  const idx = Int32Array.from(S.before.keys()), before = Float32Array.from(S.before.values()), after = Float32Array.from(idx, i => HG[i]);
+  const S = TT.stroke; TT.stroke = null; if (typeof roadsProcessarSujo === 'function') roadsProcessarSujo();   // lote 3: fecha a pincelada com as vias exatas
+  if (!S || !S.before.size) return;
+  // desfazer exato: guarda a DIFERENÇA (TT.delta) antes/depois por vértice, não alturas absolutas (que deixavam relevo fantasma ao desfazer pinceladas sobrepostas)
+  const idx = Int32Array.from(S.before.keys()), before = Float32Array.from(S.before.values()), after = Float32Array.from(idx, i => TT.delta[i]);
   ED.undo.push({ terrain: { idx, before, after } }); if (ED.undo.length > 300) ED.undo.shift(); ED.redo.length = 0; setDirty(true); edEmit('history');
 }
 /* aplica o pincel em volta do cursor (chamado a cada quadro enquanto o botão está apertado) */
@@ -36,22 +45,27 @@ function ttApply(dt) {
   const r = TT.radius, ix0 = Math.max(1, Math.floor((c.x - r - X0) / CS)), ix1 = Math.min(NX - 1, Math.ceil((c.x + r - X0) / CS)), iz0 = Math.max(1, Math.floor((c.z - r - Z0) / CS)), iz1 = Math.min(NZ - 1, Math.ceil((c.z + r - Z0) / CS));
   if (ix0 > ix1 || iz0 > iz1) return;
   let brush = TT.brush; if (S.invert && brush === 'raise') brush = 'lower'; else if (S.invert && brush === 'lower') brush = 'raise';
-  const st = TT.strength * dt, src = brush === 'smooth' ? HG.slice((iz0 - 1) * W1, (iz1 + 2) * W1) : null, so = (iz0 - 1) * W1;
+  const nat = ttViasReagem(), st = TT.strength * dt, so = (iz0 - 1) * W1;
+  let src = brush === 'smooth' ? HG.slice((iz0 - 1) * W1, (iz1 + 2) * W1) : null;
+  if (src && nat) for (let k = 0; k < src.length; k++) src[k] -= ROAD_TERRAIN.get(k + so) || 0;
   for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
     const x = X0 + ix * CS, z = Z0 + iz * CS, d = Math.hypot(x - c.x, z - c.z); if (d > r) continue;
-    const f = 0.5 + 0.5 * Math.cos(Math.PI * d / r), i = iz * W1 + ix, h = HG[i]; let dh = 0;
+    const f = 0.5 + 0.5 * Math.cos(Math.PI * d / r), i = iz * W1 + ix, h = nat ? ttNat(i) : HG[i]; let dh = 0;
     if (brush === 'raise') dh = st * f; else if (brush === 'lower') dh = -st * f;
     else if (brush === 'flatten') dh = (TT.flatH - h) * Math.min(1, f * st * 0.35);
     else if (brush === 'smooth') { const j = i - so, avg = (src[j - 1] + src[j + 1] + src[j - W1] + src[j + W1] + src[j - W1 - 1] + src[j - W1 + 1] + src[j + W1 - 1] + src[j + W1 + 1]) / 8; dh = (avg - h) * Math.min(1, f * st * 0.4); }
     else if (brush === 'noise') dh = (vnoise(x * 0.09, z * 0.09) - 0.5) * 2 * st * f;
     if (!dh) continue;
-    if (!S.before.has(i)) S.before.set(i, h);
-    HG[i] = h + dh; TT.delta[i] += dh;
+    if (!S.before.has(i)) S.before.set(i, TT.delta[i]);
+    HG[i] += dh; TT.delta[i] += dh;
   }
   ttRefresh(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1);
+  // vias: marca a região; durante o arrasto reconforma no máx. 10 Hz (só as vias tocadas), o resto no soltar do mouse
+  if (typeof roadsSujar === 'function') { roadsSujar(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1); roadsProcessarSujo({ minMs: 100 }); }
 }
 /* atualiza malha (altura, normal, cor) e as esferas de recorte dos ladrilhos na região */
 function ttRefresh(ix0, ix1, iz0, iz1) {
+  if (typeof terrenoAtualizarRegiao === 'function') return terrenoAtualizarRegiao(ix0, ix1, iz0, iz1);   // lote 3: a atualização da malha mora em terrain.js (a mesma do jogo)
   ix0 = Math.max(0, ix0); iz0 = Math.max(0, iz0); ix1 = Math.min(NX, ix1); iz1 = Math.min(NZ, iz1);
   const g = TERRAIN.geo, P = g.attributes.position, N = g.attributes.normal, C = g.attributes.color, h = (ix, iz) => HG[Math.min(NZ, Math.max(0, iz)) * W1 + Math.min(NX, Math.max(0, ix))];
   for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
@@ -76,8 +90,12 @@ function ttRefresh(ix0, ix1, iz0, iz1) {
 /* desfazer/refazer de uma pincelada */
 function ttUndoEntry(t, back) {
   const v = back ? t.before : t.after; let a = 1e9, b = -1, c = 1e9, d = -1;
-  for (let k = 0; k < t.idx.length; k++) { const i = t.idx[k], dh = v[k] - HG[i]; HG[i] = v[k]; TT.delta[i] += dh; const ix = i % W1, iz = (i - ix) / W1; a = Math.min(a, ix); b = Math.max(b, ix); c = Math.min(c, iz); d = Math.max(d, iz); }
-  if (b >= 0) ttRefresh(a - 1, b + 1, c - 1, d + 1);
+  // v = valor de TT.delta a restaurar (exato); a altura sai da diferença, então o relevo natural volta ao que era (e as vias refazem-se a partir dele)
+  for (let k = 0; k < t.idx.length; k++) { const i = t.idx[k], dh = v[k] - TT.delta[i]; HG[i] += dh; TT.delta[i] = v[k]; const ix = i % W1, iz = (i - ix) / W1; a = Math.min(a, ix); b = Math.max(b, ix); c = Math.min(c, iz); d = Math.max(d, iz); }
+  if (b >= 0) {
+    ttRefresh(a - 1, b + 1, c - 1, d + 1);
+    if (typeof roadsSujar === 'function') { roadsSujar(a - 1, b + 1, c - 1, d + 1); roadsProcessarSujo(); }
+  }
 }
 /* para salvar: só as linhas da grade que mudaram */
 function ttEncode() {
@@ -94,7 +112,7 @@ function ttEncode() {
 function ttResetAll() {
   if (!confirm('Voltar todo o relevo para o original do jogo? (dá para desfazer só até salvar)')) return;
   const idx = [], before = [], after = [];
-  for (let i = 0; i < HG.length; i++) if (TT.delta[i]) { idx.push(i); before.push(HG[i]); after.push(HG[i] - TT.delta[i]); }
+  for (let i = 0; i < HG.length; i++) if (TT.delta[i]) { idx.push(i); before.push(TT.delta[i]); after.push(0); }
   if (!idx.length) return;
   const t = { idx: Int32Array.from(idx), before: Float32Array.from(before), after: Float32Array.from(after) };
   ttUndoEntry(t, false); ED.undo.push({ terrain: t }); ED.redo.length = 0; setDirty(true); edEmit('history'); edToast('Relevo original restaurado');

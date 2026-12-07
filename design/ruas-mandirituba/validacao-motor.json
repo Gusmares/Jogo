@@ -1,0 +1,103 @@
+{
+ "vias": 138,
+ "outrasVias": 2,
+ "buildMs": {
+  "min": 1570,
+  "mediana": 1656,
+  "max": 1841
+ },
+ "trechos": 905,
+ "faixas": 1744,
+ "pontes": {
+  "n": 5,
+  "comprimentoM": 1403,
+  "porVia": {
+   "mand-001": 173,
+   "via3": 550,
+   "via4": 680
+  }
+ },
+ "cruzamentos": {
+  "total": 68,
+  "porTipo": {
+   "T": 47,
+   "X": 6,
+   "transicao": 11,
+   "Y": 3,
+   "multi": 1
+  },
+  "poligonoInvalido": 0
+ },
+ "motor": {
+  "erros": 58,
+  "avisos": 89
+ },
+ "avisosPorTipo": {
+  "warning: rampa de #% (acima de #%)": 45,
+  "error: offset lateral de # m inverte o sentido (curva fechada demais para a largura)": 32,
+  "error: raio de curva menor que a meia#largura (# m): o lado interno se cruza": 26,
+  "warning: curva apertada para a largura (fator interno #; raio mín# # m)": 22,
+  "warning: braço do cruzamento J|mand#+mand#@# sem trecho de via (cruzamentos muito próximo": 6,
+  "warning: braço sem trecho em J|mand#+mand#@#": 6,
+  "warning: braços muito fechados em J|mand#+mand#@# (#°)": 3,
+  "warning: braço do cruzamento J|mand#+via#@# sem trecho de via (cruzamentos muito próximos": 2,
+  "warning: braço sem trecho em J|mand#+via#@#": 2,
+  "warning: braço do cruzamento J|via#+via#@# sem trecho de via (cruzamentos muito próximos ": 1,
+  "info: trecho curto entre cruzamentos (# m)": 1,
+  "warning: braços muito fechados em J|mand#+via#@# (#°)": 1
+ },
+ "avisosBuild": {
+  "warning: braço do cruzamento J|mand#+mand#@# sem trecho de via (cruzamentos muito próximo": 6,
+  "warning: braço do cruzamento J|mand#+via#@# sem trecho de via (cruzamentos muito próximos": 2,
+  "warning: braço do cruzamento J|via#+via#@# sem trecho de via (cruzamentos muito próximos ": 1
+ },
+ "br": {
+  "trechos": 10,
+  "comprimentoM": 5379,
+  "rotaPontaAPonta": true,
+  "rotaComprimentoM": 5778,
+  "rotaInversa": true
+ },
+ "bairros": {
+  "Lagoinha": {
+   "via": "mand-181",
+   "distM": 4
+  },
+  "VilaPortes": {
+   "via": "mand-055",
+   "distM": 40
+  },
+  "Centro": {
+   "via": "mand-116",
+   "distM": 141
+  },
+  "Queimados1": {
+   "via": "mand-130",
+   "distM": 9
+  },
+  "CampoDoCapao": {
+   "via": "mand-024",
+   "distM": 128
+  }
+ },
+ "rotasBairros": {
+  "Lagoinha->Centro": "SEM ROTA",
+  "Centro->Queimados1": "SEM ROTA",
+  "Lagoinha->Queimados1": "SEM ROTA",
+  "CampoDoCapao->Centro": "SEM ROTA"
+ },
+ "componentesConexos": {
+  "total": 75,
+  "maioresKm": [
+   17.5,
+   2.7,
+   2,
+   1.9,
+   1.9,
+   1.9
+  ],
+  "pctNoMaior": 35.8,
+  "totalKm": 48.9
+ },
+ "raioMinimoCurvaM": 2
+}

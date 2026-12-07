@@ -1,0 +1,22 @@
+=== test-roads-fit (fit=true) ===
+maps/mand-teste.json               asf 13447m flut   1.9% afun   1.8% | terra  6576m flut   0.0% afun   0.0% | perfil 0m (antiga 0.8175) | talude 0.0001 | degrau terra 0.0548 asf 1.5071
+   reconstrucao completa (ms): {"terreno":3166.5,"rede":1662,"malhas":1919.8,"remendos":7407.1,"total":14155.4}
+AVISOS (19):
+  maps/mand-teste.json: [aviso, passo 6] asfalto fora de +-2 cm (max 0.2243 m): flutua 257 m / afunda 237 m de 13447 m
+  maps/mand-teste.json: [aviso, passo 5] 16 porta(s) de cruzamento em ponte/cabeceira (fora da checagem de degrau)
+  maps/mand-teste.json: [aviso] 10 ponta(s) de via a < 8 m de outra via sem cruzamento
+  maps/mand-teste.json: [aviso, passo 6] 183 m de via com outra via a < 30 m (plataformas se misturam) fora da checagem de encaixe
+
+FALHAS (8):
+  maps/mand-teste.json: asfalto fora do greide em 0.2243 m (> 6 cm; fora de ponte/cabeceira/junta/pino/ramo vizinho)
+  maps/mand-teste.json: degrau remendo-via nas portas de TERRA: max 0.0548 m (> 2 cm)
+  maps/mand-teste.json: degrau remendo-via nas portas de ASFALTO: max 1.5071 m (> 2 cm)
+  maps/mand-teste.json: degrau remendo-via em cruzamento MISTO (asfalto+terra): max 0.3091 m (> 2 cm)
+  maps/mand-teste.json: desnivel entre bracos de cruzamento: max 1.7536 m (> 2 cm)
+  maps/mand-teste.json: ponte via4 s 712.6946 (L 329.259 m, H 7.0957 m): por BAIXO o chao do carro esta 0.344 m do terreno (> 5 cm: o tabuleiro vazou para baixo)
+  maps/mand-teste.json: platô/transicao de cruzamento: asfalto fora do terreno em 2.2844 m (> 15 cm)
+  maps/mand-teste.json: cabeceira: pista afunda 0.2249 m no morro depois da ponte (> 17 cm)
+
+RESULTADO: FALHOU
+tempo 45 s
+done

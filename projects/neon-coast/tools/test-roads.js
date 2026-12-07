@@ -630,8 +630,8 @@ const netJ = (net, id) => net.junctions.find(j => j.id === id);
     for (; j < plac.length; j++) { if (plac[j] === '{') d++; else if (plac[j] === '}' && --d === 0) break; }
     return plac.slice(i, j + 1);
   };
-  const G = new Function('Roads', 'clamp', 'lerp', 'alturaTrianguloTerreno', ['roadsAmostraNoCorte', 'roadsCosturarBordas', 'roadsRefinarTriangulos'].map(funcao).join('\n') + ';return {roadsAmostraNoCorte,roadsCosturarBordas,roadsRefinarTriangulos};')(
-    R, (x, a, b) => Math.min(b, Math.max(a, x)), (a, b, t) => a + (b - a) * t, () => -1e3);
+  const G = new Function('Roads', 'clamp', 'lerp', 'alturaTrianguloTerreno', 'ROAD_FIT_TERRA_ON', ['roadsAmostraNoCorte', 'roadsCosturarBordas', 'roadsRefinarTriangulos'].map(funcao).join('\n') + ';return {roadsAmostraNoCorte,roadsCosturarBordas,roadsRefinarTriangulos};')(
+    R, (x, a, b) => Math.min(b, Math.max(a, x)), (a, b, t) => a + (b - a) * t, () => -1e3, true);   // lote 1 (pistas modulares): ROAD_FIT_TERRA_ON do terrain.js (terra ao nivel do chao)
   const perfilDe = v => {   // o que o jogo guarda em ROAD_BEDS, a partir da via sozinha na rede (roadNormal do jogo = -N do núcleo)
     const r = Object.values(R.build([v]).roads)[0], S = r.referenceSpline;
     return { largura: v.largura || 14, fechada: false, comprimento: r.length, amostras: Array.from({ length: S.n }, (_, i) => ({ x: S.x[i], y: S.y[i], z: S.z[i], roadS: S.s[i], roadNormal: [-S.nx[i], -S.nz[i]], roadSides: [1, 1] })) };

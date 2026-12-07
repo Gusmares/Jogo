@@ -626,6 +626,9 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
       if(rainR2())rainUniforms(sh);
       sh.vertexShader='attribute float estradaBorda,estradaUso;\nvarying float coberturaEstrada,usoEstrada;\nvarying vec3 estradaMundo;\n'+sh.vertexShader.replace('#include <begin_vertex>',
         '#include <begin_vertex>\nestradaMundo=(modelMatrix*vec4(position,1.0)).xyz; coberturaEstrada=estradaBorda; usoEstrada=estradaUso;');
+      if(!asfaltoEmenda){   // lote 1 (passo 2): desvio lateral com sinal + normal xz + liga (placements.js, malha da pista de terra); o remendo de asfalto nao tem este atributo
+        sh.vertexShader='attribute vec4 estradaPista;\nvarying vec4 pistaE;\n'+sh.vertexShader.replace('coberturaEstrada=estradaBorda;','coberturaEstrada=estradaBorda; pistaE=estradaPista;');
+      }
       if(asfaltoEmenda){
         sh.vertexShader='attribute float asfaltoPeso;\nattribute vec3 asfaltoUV;\nvarying float misturaAsfalto;\nvarying vec3 pinturaAsfalto;\n'+sh.vertexShader.replace(
           'coberturaEstrada=estradaBorda;', 'coberturaEstrada=estradaBorda; misturaAsfalto=asfaltoPeso; pinturaAsfalto=asfaltoUV;');
@@ -634,7 +637,8 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         float hashAsf(vec2 p){p=fract(p*vec2(.1031,.1030));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
         float ruidoAsf(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hashAsf(i),hashAsf(i+vec2(1.,0.)),f.x),mix(hashAsf(i+vec2(0.,1.)),hashAsf(i+vec2(1.,1.)),f.x),f.y);}`:''}
         varying vec3 estradaMundo;
-        varying float coberturaEstrada,usoEstrada;
+        varying float coberturaEstrada,usoEstrada;${asfaltoEmenda?'':`
+        varying vec4 pistaE;`}
         uniform sampler2D alturaEstrada,alturaLama,estradaBarro,estradaNBarro,estradaLama,estradaNLama;
         uniform float varianteEstrada,umidadeEstrada;${TEXSCALE.ativo?`
         uniform float detForcaE;uniform vec3 detMediaE;`:''}${deformarSolo?`
@@ -688,6 +692,25 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           relevoEstrada=mix(relevoEstrada,texture2D(estradaNLama,uvSolo*.82),poca*.92);
           relevoEstrada.a=mix(relevoEstrada.a,min(.34,relevoEstrada.a),poca*.92);
         }
+        float pistaTrilha=0.0,pistaDTrilha=0.0;
+        ${asfaltoEmenda?'':`if(pistaE.w>.5){   // estrada de terra ao nivel do chao: duas trilhas de roda (mais escuras, lisas), faixa central mais clara com mato/poeira e bordas misturadas ao solo
+          float pAd=abs(pistaE.x),pSg=pistaE.x<0.0?-1.0:1.0;
+          float pRuido=lamaRuidoV(xz*.9+11.3)*.55+lamaRuidoV(xz*3.7-4.1)*.3+lamaRuidoV(xz*13.0+2.2)*.15;
+          float pRaio=(pAd-.82)/.24;
+          pistaTrilha=exp(-pRaio*pRaio)*mix(.6,1.0,pRuido);
+          pistaDTrilha=pistaTrilha*(-2.0*pRaio/.24)*pSg;
+          float pCentro=1.0-smoothstep(.14,.52,pAd);
+          float pMato=smoothstep(.42,.78,lamaRuidoV(xz*1.4+5.7)*.6+lamaRuidoV(xz*5.1-1.3)*.4);
+          float pSeca=1.0-smoothstep(.25,.72,lama);
+          vec3 pLum=vec3(dot(corEstrada.rgb,vec3(.30,.59,.11)));
+          vec3 pMatoCor=mix(vec3(.30,.33,.13),vec3(.20,.27,.10),pRuido)*(.55+pLum*1.3);
+          vec3 pPoeira=corEstrada.rgb*1.16+vec3(.012,.010,.006);
+          corEstrada.rgb=mix(corEstrada.rgb,mix(pPoeira,pMatoCor,pMato*pSeca*.78),pCentro*.85);
+          corEstrada.rgb*=1.0-.20*pistaTrilha;
+          corEstrada.rgb=mix(corEstrada.rgb,corEstrada.rgb*vec3(.9,.84,.78),pistaTrilha*.35);
+          float pBorda=smoothstep(.55,1.0,coberturaEstrada)*(1.0-smoothstep(.0,.14,usoEstrada));
+          corEstrada.rgb=mix(corEstrada.rgb,pMatoCor*.9,pBorda*.28*pMato);
+        }`}
         ${DET_ESTRADA_GLSL}
         float variacao=mix(.92,1.06,manchas)-compactacao*.08;
         float areiaNaBorda=sin(estradaMundo.x*6.1+sin(estradaMundo.z*2.7))*sin(estradaMundo.z*5.6);
@@ -734,7 +757,8 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         .replace('#include <normal_fragment_maps>',`
           vec3 mapN=relevoEstrada.xyz*2.0-1.0;
           mapN.xy*=normalScale;
-          normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);${deformarSolo?`
+          normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);${asfaltoEmenda?'':`
+          if(pistaE.w>.5)normal=normalize(normal+(viewMatrix*vec4(pistaE.y*pistaDTrilha,0.0,pistaE.z*pistaDTrilha,0.0)).xyz*.05);   // trilhas de roda: ombros suaves (so shader)`}${deformarSolo?`
           normal=normalize(normal+(viewMatrix*vec4(-soilS.x,0.0,-soilS.y,0.0)).xyz*(1.0+mudK*1.6));`:''}
           if(mudK>.01){   // grumos arredondados (altura de ruído suave, gradiente por diferenças finitas), menos na poça lisa
             vec2 gp=estradaMundo.xz;const float ge=.045;
@@ -761,7 +785,7 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         }
         #include <lights_physical_fragment>`);
     };
-    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v9'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
+    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v10'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
     material.needsUpdate=true;
     return material;
   }

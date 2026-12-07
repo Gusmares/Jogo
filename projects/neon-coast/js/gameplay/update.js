@@ -68,7 +68,7 @@ function driveCar(c,dt){
   const ox=c.x,oz=c.z;
   c.x+=Math.sin(c.h)*c.speed*dt;c.z+=Math.cos(c.h)*c.speed*dt;
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
-    const q={x:cx,z:cz},qx=q.x,qz=q.z,hit=pushOut(q,c.cr,nearby(q.x,q.z));
+    const q={x:cx,z:cz},qx=q.x,qz=q.z,hit=pushOut(q,c.cr,nearby(q.x,q.z),c.y);
     if(hit){c.x+=q.x-qx;c.z+=q.z-qz;const dot=Math.sin(c.h)*hit.nx+Math.cos(c.h)*hit.nz;
       if(c.speed*dot<0){
         if(c===player.car&&c.crashCd<=0){const imp=Math.abs(c.speed*dot);if(imp>12){hurt((imp-12)*2.2,'Acidente de carro');c.crashCd=0.5;}}

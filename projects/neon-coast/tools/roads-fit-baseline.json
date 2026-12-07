@@ -1,0 +1,3323 @@
+{
+ "geradoEm": "2026-12-07T03:10:42.016Z",
+ "nota": "numeros do test-roads-fit.js (criterio do lote 1: +-2 cm); veja docs/dynamic-world-auditoria.md",
+ "resultados": [
+  {
+   "map": "maps/world.json",
+   "fit": true,
+   "CS": 6,
+   "X0": -900,
+   "Z0": -760,
+   "real": {
+    "fit": true,
+    "vias": [
+     {
+      "id": "via309",
+      "tipo": "br",
+      "comp": 1697.5149,
+      "largura": 16,
+      "partes": 1
+     },
+     {
+      "id": "via30a",
+      "tipo": "terra",
+      "comp": 1686.8733,
+      "largura": 6,
+      "partes": 1
+     }
+    ],
+    "juntas": {
+     "portasEstrutura": 0,
+     "degrauMisto": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "piores": [],
+     "n": 0,
+     "portas": 0,
+     "portasTerra": 0,
+     "portasAsfalto": 0,
+     "semAcerto": 0,
+     "degrauAsfalto": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "degrauTerra": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "desnivelBracos": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "pontasSoltas": []
+    },
+    "avisos": [],
+    "pontes": [],
+    "perfil": {
+     "roadBaseHeightVsTriangular": {
+      "n": 1698,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "max": 0
+     },
+     "bilinearAntigaVsTriangular": {
+      "n": 1698,
+      "min": 0,
+      "p50": 0.0026,
+      "p95": 0.052,
+      "max": 0.4387
+     }
+    },
+    "talude": {
+     "n": 1168,
+     "p95": 0,
+     "max": 0
+    },
+    "fisicaTerra": {
+     "n": 1131,
+     "p95": 0,
+     "max": 0
+    },
+    "lod": {
+     "ladrilhosComVia": 8,
+     "erroMaxPorNivelM": [
+      0,
+      5.759,
+      9.5171,
+      17.6533
+     ],
+     "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+    },
+    "greide": [
+     {
+      "via": "via309",
+      "tipo": "br",
+      "comp": 1697.5149,
+      "pinos": 5,
+      "manuais": 5,
+      "raioMedio": 101.1017,
+      "pctNaZonaDosPinos": 56.9961,
+      "foraDosPinos": 1758,
+      "obraP50": 0.0759,
+      "obraP95": 4.8438,
+      "comPino": true,
+      "difSemPinoMax": 0.0534,
+      "difSemPinoP95": 0.0205,
+      "inclP99": 0.0812,
+      "inclMax": 0.0844,
+      "maxGrade": 0.08
+     },
+     {
+      "via": "via30a",
+      "tipo": "terra",
+      "comp": 1686.8733,
+      "pinos": 0,
+      "manuais": 0,
+      "raioMedio": null,
+      "pctNaZonaDosPinos": 0,
+      "foraDosPinos": 4052,
+      "obraP50": 0.0266,
+      "obraP95": 0.1703,
+      "comPino": false,
+      "difSemPinoMax": null,
+      "difSemPinoP95": null,
+      "inclP99": 0.1139,
+      "inclMax": 0.12,
+      "maxGrade": 0.12
+     }
+    ],
+    "cont": {
+     "asfalto": {
+      "m": 1697.9302751955804,
+      "normalM": 412.852909379741,
+      "floatM": 0,
+      "sinkM": 0,
+      "ponteM": 0,
+      "taperM": 0,
+      "juncaoM": 0,
+      "vizinhaM": 209.33386954465746,
+      "pinoM": 98.85210506275499,
+      "curvaM": 976.891391208401
+     },
+     "terra": {
+      "m": 1687.7061350159033,
+      "normalM": 253.5931498210444,
+      "floatM": 0,
+      "sinkM": 0,
+      "ponteM": 0,
+      "taperM": 0,
+      "juncaoM": 0,
+      "vizinhaM": 136.99859817918497,
+      "pinoM": 0,
+      "curvaM": 1297.1143870156857
+     }
+    },
+    "asfalto": {
+     "desvioAbs": {
+      "n": 142,
+      "min": 0,
+      "p50": 0.0003,
+      "p95": 0.0035,
+      "max": 0.0071
+     }
+    },
+    "terra": {
+     "desvioAbs": {
+      "n": 87,
+      "min": 0,
+      "p50": 0.0123,
+      "p95": 0.0154,
+      "max": 0.0167
+     }
+    },
+    "exemplos": [],
+    "juncaoZona": {
+     "n": 0,
+     "max": null,
+     "p95": null
+    },
+    "taper": {
+     "n": 0,
+     "maxAcima": null,
+     "maxAbaixo": null,
+     "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+    }
+   },
+   "fixtures": [],
+   "ms": {
+    "terreno": 201,
+    "rede": 32.9,
+    "malhas": 133,
+    "remendos": 0,
+    "total": 366.9
+   }
+  },
+  {
+   "map": "maps/vale-do-sul.json",
+   "fit": true,
+   "CS": 8,
+   "X0": -4000,
+   "Z0": -4200,
+   "real": {
+    "fit": true,
+    "vias": [
+     {
+      "id": "via3",
+      "tipo": "rua",
+      "comp": 3078.8208,
+      "largura": 14,
+      "partes": 1
+     },
+     {
+      "id": "via4",
+      "tipo": "br",
+      "comp": 3089.2739,
+      "largura": 16,
+      "partes": 2
+     }
+    ],
+    "juntas": {
+     "portasEstrutura": 0,
+     "degrauMisto": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "piores": [
+      {
+       "junta": "J|via3+via4@598,1420",
+       "via": "via4",
+       "tipo": "br",
+       "t": 0.2,
+       "yv": 52.1332,
+       "yp": 52.1338,
+       "passo": 0.0006
+      },
+      {
+       "junta": "J|via3+via4@598,1420",
+       "via": "via4",
+       "tipo": "br",
+       "t": 0.5,
+       "yv": 52.1344,
+       "yp": 52.1338,
+       "passo": 0.0006
+      },
+      {
+       "junta": "J|via3+via4@598,1420",
+       "via": "via4",
+       "tipo": "br",
+       "t": 0.8,
+       "yv": 52.1344,
+       "yp": 52.1338,
+       "passo": 0.0006
+      },
+      {
+       "junta": "J|via3+via4@598,1420",
+       "via": "via4",
+       "tipo": "br",
+       "t": 0.2,
+       "yv": 52.1334,
+       "yp": 52.1338,
+       "passo": 0.0004
+      }
+     ],
+     "n": 1,
+     "portas": 3,
+     "portasTerra": 0,
+     "portasAsfalto": 3,
+     "semAcerto": 0,
+     "degrauAsfalto": {
+      "n": 9,
+      "min": 0.0001,
+      "p50": 0.0004,
+      "p95": 0.0006,
+      "max": 0.0006
+     },
+     "degrauTerra": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     },
+     "desnivelBracos": {
+      "n": 1,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "max": 0
+     },
+     "pontasSoltas": []
+    },
+    "avisos": [],
+    "pontes": [
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "kind": "bridge",
+      "s0": 1087.1125,
+      "s1": 1319.7302,
+      "vaoM": 232.6178,
+      "alturaMax": 6.8027,
+      "pilares": 10,
+      "planejada": true
+     },
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "kind": "bridge",
+      "s0": 1463.7463,
+      "s1": 2495.1765,
+      "vaoM": 1031.4302,
+      "alturaMax": 33.9804,
+      "pilares": 27,
+      "planejada": true
+     },
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "kind": "bridge",
+      "s0": 2546.8353,
+      "s1": 2891.5063,
+      "vaoM": 344.6709,
+      "alturaMax": 27.6507,
+      "pilares": 9,
+      "planejada": true
+     },
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "kind": "tunnel",
+      "s0": 2947.3637,
+      "s1": 3028.0019,
+      "vaoM": 80.6382,
+      "alturaMax": 26.9978,
+      "pilares": 0,
+      "planejada": false
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "kind": "bridge",
+      "s0": 712.6946,
+      "s1": 1041.9536,
+      "vaoM": 329.259,
+      "alturaMax": 11.9017,
+      "pilares": 10,
+      "planejada": true
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "kind": "bridge",
+      "s0": 1706.757,
+      "s1": 2027.6165,
+      "vaoM": 320.8595,
+      "alturaMax": 17.2474,
+      "pilares": 10,
+      "planejada": true
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "kind": "tunnel",
+      "s0": 2084.3129,
+      "s1": 3089.2739,
+      "vaoM": 1004.961,
+      "alturaMax": 34.1042,
+      "pilares": 0,
+      "planejada": false
+     }
+    ],
+    "perfil": {
+     "roadBaseHeightVsTriangular": {
+      "n": 3065,
+      "min": 0,
+      "p50": 0,
+      "p95": 0,
+      "max": 0
+     },
+     "bilinearAntigaVsTriangular": {
+      "n": 3065,
+      "min": 0,
+      "p50": 0.0019,
+      "p95": 0.0193,
+      "max": 0.8175
+     }
+    },
+    "talude": {
+     "n": 1824,
+     "p95": 0,
+     "max": 0.0001
+    },
+    "fisicaTerra": {
+     "n": 0,
+     "p95": null,
+     "max": null
+    },
+    "lod": {
+     "ladrilhosComVia": 6,
+     "erroMaxPorNivelM": [
+      0,
+      13.8547,
+      20.0326,
+      20.0326
+     ],
+     "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+    },
+    "greide": [
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "comp": 3078.8208,
+      "pinos": 4,
+      "manuais": 3,
+      "raioMedio": 250.7444,
+      "pctNaZonaDosPinos": 56.5798,
+      "foraDosPinos": 2628,
+      "obraP50": 0.4063,
+      "obraP95": 11.9824,
+      "comPino": true,
+      "difSemPinoMax": 0.2256,
+      "difSemPinoP95": 0.016,
+      "inclP99": 0.1079,
+      "inclMax": 0.132,
+      "maxGrade": 0.1
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "comp": 3089.2739,
+      "pinos": 1,
+      "manuais": 1,
+      "raioMedio": 1583.7746,
+      "pctNaZonaDosPinos": 51.4612,
+      "foraDosPinos": 2455,
+      "obraP50": 0.2659,
+      "obraP95": 11.4233,
+      "comPino": true,
+      "difSemPinoMax": 0.0472,
+      "difSemPinoP95": 0.0046,
+      "inclP99": 0.0822,
+      "inclMax": 0.1271,
+      "maxGrade": 0.08
+     }
+    ],
+    "pontesPlano": [
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "s0": 1087.1125,
+      "L": 232.6178,
+      "Hmedia": 5.23,
+      "S": 22,
+      "nVaos": 11,
+      "pilares": 10,
+      "esperado": 10,
+      "maxVao": 21.1471,
+      "hViga": 1.0996,
+      "secoesAltas": 329,
+      "distApoioAlta": 10.5676,
+      "hpMin": 2.7231,
+      "hpMax": 5.6498,
+      "tipos": [
+       "portico"
+      ],
+      "colunas": 40,
+      "baseFlutuaMax": 0,
+      "baseEnterraMin": 0.5,
+      "malha": true,
+      "tris": 57744,
+      "colisores": 103,
+      "porBaixo": 0,
+      "porCima": 0,
+      "pilarHitBaixo": true,
+      "pilarHitCima": false
+     },
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "s0": 1463.7463,
+      "L": 1031.4302,
+      "Hmedia": 19.0737,
+      "S": 37,
+      "nVaos": 28,
+      "pilares": 27,
+      "esperado": 27,
+      "maxVao": 36.8368,
+      "hViga": 1.9155,
+      "secoesAltas": 2156,
+      "distApoioAlta": 18.41,
+      "hpMin": 2.9833,
+      "hpMax": 32.2361,
+      "tipos": [
+       "portico",
+       "martelo"
+      ],
+      "colunas": 48,
+      "baseFlutuaMax": 0,
+      "baseEnterraMin": 0.5046,
+      "malha": true,
+      "tris": 57744,
+      "colisores": 103,
+      "porBaixo": 0,
+      "porCima": 0,
+      "pilarHitBaixo": true,
+      "pilarHitCima": false
+     },
+     {
+      "via": "via3",
+      "tipo": "rua",
+      "s0": 2546.8353,
+      "L": 344.6709,
+      "Hmedia": 17.1133,
+      "S": 37,
+      "nVaos": 10,
+      "pilares": 9,
+      "esperado": 9,
+      "maxVao": 34.4671,
+      "hViga": 1.7923,
+      "secoesAltas": 809,
+      "distApoioAlta": 17.2196,
+      "hpMin": 11.6751,
+      "hpMax": 26.6834,
+      "tipos": [
+       "martelo"
+      ],
+      "colunas": 9,
+      "baseFlutuaMax": 0,
+      "baseEnterraMin": 0.6283,
+      "malha": true,
+      "tris": 57744,
+      "colisores": 103,
+      "porBaixo": 0,
+      "porCima": 0,
+      "pilarHitBaixo": true,
+      "pilarHitCima": false
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "s0": 712.6946,
+      "L": 329.259,
+      "Hmedia": 8.9967,
+      "S": 30,
+      "nVaos": 11,
+      "pilares": 10,
+      "esperado": 10,
+      "maxVao": 29.9326,
+      "hViga": 1.5565,
+      "secoesAltas": 691,
+      "distApoioAlta": 14.9663,
+      "hpMin": 4.2828,
+      "hpMax": 10.2591,
+      "tipos": [
+       "portico",
+       "martelo"
+      ],
+      "colunas": 28,
+      "baseFlutuaMax": 0,
+      "baseEnterraMin": 0.5562,
+      "malha": true,
+      "tris": 21656,
+      "colisores": 48,
+      "porBaixo": 0,
+      "porCima": 0,
+      "pilarHitBaixo": true,
+      "pilarHitCima": false
+     },
+     {
+      "via": "via4",
+      "tipo": "br",
+      "s0": 1706.757,
+      "L": 320.8595,
+      "Hmedia": 12.3101,
+      "S": 30,
+      "nVaos": 11,
+      "pilares": 10,
+      "esperado": 10,
+      "maxVao": 29.169,
+      "hViga": 1.5168,
+      "secoesAltas": 701,
+      "distApoioAlta": 14.5845,
+      "hpMin": 4.5393,
+      "hpMax": 15.7094,
+      "tipos": [
+       "portico",
+       "martelo"
+      ],
+      "colunas": 16,
+      "baseFlutuaMax": 0,
+      "baseEnterraMin": 0.613,
+      "malha": true,
+      "tris": 21656,
+      "colisores": 48,
+      "porBaixo": 0,
+      "porCima": 0,
+      "pilarHitBaixo": true,
+      "pilarHitCima": false
+     }
+    ],
+    "cont": {
+     "asfalto": {
+      "m": 6101.9950027375035,
+      "normalM": 2169.199494353333,
+      "floatM": 5.878441320274288,
+      "sinkM": 2.939220660137144,
+      "ponteM": 3468.457517161072,
+      "taperM": 223.38996419461043,
+      "juncaoM": 138.07530392387915,
+      "vizinhaM": 0,
+      "pinoM": 0,
+      "curvaM": 102.87272310479999
+     },
+     "terra": {
+      "m": 0,
+      "normalM": 0,
+      "floatM": 0,
+      "sinkM": 0,
+      "ponteM": 0,
+      "taperM": 0,
+      "juncaoM": 0,
+      "vizinhaM": 0,
+      "pinoM": 0
+     }
+    },
+    "asfalto": {
+     "desvioAbs": {
+      "n": 738,
+      "min": 0,
+      "p50": 0.001,
+      "p95": 0.0071,
+      "max": 0.0428
+     }
+    },
+    "terra": {
+     "desvioAbs": {
+      "n": 0,
+      "min": null,
+      "p50": null,
+      "p95": null,
+      "max": null
+     }
+    },
+    "exemplos": [
+     {
+      "mag": 0.04284754459187212,
+      "via": "via3",
+      "tipo": "rua",
+      "s": 2519.9559,
+      "x": -1719.6386,
+      "z": 1933.2666,
+      "maxDev": 0.0428,
+      "minDev": 0,
+      "y": 34.9084,
+      "obra": 0.5322,
+      "est": null,
+      "dEstr": 24.7795,
+      "natural": 34.3762,
+      "final": 34.7884
+     },
+     {
+      "mag": 0.03664933653550406,
+      "via": "via3",
+      "tipo": "rua",
+      "s": 68.4585,
+      "x": 554.6783,
+      "z": 1472.8955,
+      "maxDev": 0.0112,
+      "minDev": -0.0366,
+      "y": 49.8842,
+      "obra": -0.0099,
+      "est": null,
+      "dEstr": 1018.654,
+      "natural": 49.8941,
+      "final": 49.7642
+     },
+     {
+      "mag": 0.02302284786518527,
+      "via": "via3",
+      "tipo": "rua",
+      "s": 71.3984,
+      "x": 552.8136,
+      "z": 1475.1683,
+      "maxDev": 0.023,
+      "minDev": -0.0108,
+      "y": 49.8729,
+      "obra": -0.0087,
+      "est": null,
+      "dEstr": 1015.7141,
+      "natural": 49.8816,
+      "final": 49.7529
+     }
+    ],
+    "juncaoZona": {
+     "n": 47,
+     "max": 0.1152,
+     "p95": 0.0725
+    },
+    "taper": {
+     "n": 76,
+     "maxAcima": 5.0075,
+     "maxAbaixo": 0.0467,
+     "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+    }
+   },
+   "fixtures": [
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "terra",
+       "comp": 402.3447,
+       "largura": 6,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 200,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 200,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      }
+     },
+     "talude": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "fisicaTerra": {
+      "n": 1794,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "terra",
+       "comp": 402.3447,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 960,
+       "obraP50": 0,
+       "obraP95": 0,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0,
+       "inclMax": 0,
+       "maxGrade": 0.12
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 405.2815440503426,
+       "normalM": 405.2815440503426,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 138,
+       "min": 0,
+       "p50": 0.0118,
+       "p95": 0.0157,
+       "max": 0.0171
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "terra-reta-plano",
+     "ms": {
+      "terreno": 9.8,
+      "rede": 11.9,
+      "malhas": 11.2,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "terra",
+       "comp": 481.5247,
+       "largura": 6,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 240,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 240,
+       "min": 0,
+       "p50": 0.0279,
+       "p95": 0.1769,
+       "max": 0.3307
+      }
+     },
+     "talude": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "fisicaTerra": {
+      "n": 1079,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "terra",
+       "comp": 481.5247,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1150,
+       "obraP50": 0.3533,
+       "obraP95": 1.0776,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.12,
+       "inclMax": 0.12,
+       "maxGrade": 0.12
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 484.03921117197336,
+       "normalM": 243.48639107438632,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0,
+       "curvaM": 240.55282009758648
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 83,
+       "min": 0,
+       "p50": 0.0121,
+       "p95": 0.0154,
+       "max": 0.0173
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "terra-colinas",
+     "ms": {
+      "terreno": 10.1,
+      "rede": 15.3,
+      "malhas": 10.3,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "terra",
+       "comp": 439.6186,
+       "largura": 5,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0.0103,
+       "p95": 0.0942,
+       "max": 0.2334
+      }
+     },
+     "talude": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "fisicaTerra": {
+      "n": 1463,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "terra",
+       "comp": 439.6186,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1048,
+       "obraP50": 0.0745,
+       "obraP95": 0.3281,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.12,
+       "inclMax": 0.12,
+       "maxGrade": 0.12
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 440.87822257685957,
+       "normalM": 390.9120240181489,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0,
+       "curvaM": 49.96619855871089
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 133,
+       "min": 0,
+       "p50": 0.012,
+       "p95": 0.0154,
+       "max": 0.0159
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "terra-encosta",
+     "ms": {
+      "terreno": 7.7,
+      "rede": 11.9,
+      "malhas": 6,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "rua",
+       "comp": 440.6676,
+       "largura": 14,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0.0033,
+       "p95": 0.0393,
+       "max": 0.0882
+      }
+     },
+     "talude": {
+      "n": 302,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "comp": 440.6676,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1051,
+       "obraP50": 0.0612,
+       "obraP95": 0.3049,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.1003,
+       "inclMax": 0.1004,
+       "maxGrade": 0.1
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 443.6053760874339,
+       "normalM": 443.6053760874339,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 151,
+       "min": 0,
+       "p50": 0.0007,
+       "p95": 0.0027,
+       "max": 0.0052
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "asfalto-rampa",
+     "ms": {
+      "terreno": 19,
+      "rede": 9.6,
+      "malhas": 18.4,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "br",
+       "comp": 513.3348,
+       "largura": 16,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 255,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 255,
+       "min": 0,
+       "p50": 0.0073,
+       "p95": 0.0405,
+       "max": 0.0734
+      }
+     },
+     "talude": {
+      "n": 350,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "comp": 513.3348,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1224,
+       "obraP50": 0.6839,
+       "obraP95": 2.2769,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.035,
+       "inclMax": 0.0379,
+       "maxGrade": 0.08
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 514.1742450068713,
+       "normalM": 417.2156730912898,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0,
+       "curvaM": 96.95857191558113
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 142,
+       "min": 0.0006,
+       "p50": 0.0041,
+       "p95": 0.0066,
+       "max": 0.0086
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "br-colinas",
+     "ms": {
+      "terreno": 15.5,
+      "rede": 6.4,
+      "malhas": 20.3,
+      "remendos": 0.1
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "br",
+       "comp": 513.3348,
+       "largura": 16,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 255,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 255,
+       "min": 0,
+       "p50": 0.0017,
+       "p95": 0.0091,
+       "max": 0.0115
+      }
+     },
+     "talude": {
+      "n": 350,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "comp": 513.3348,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1224,
+       "obraP50": 0.0166,
+       "obraP95": 0.0471,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.0228,
+       "inclMax": 0.023,
+       "maxGrade": 0.08
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 514.1742450068713,
+       "normalM": 417.2156730912898,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0,
+       "curvaM": 96.95857191558113
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 142,
+       "min": 0.0001,
+       "p50": 0.0011,
+       "p95": 0.0026,
+       "max": 0.0035
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "br-colinas-suave",
+     "ms": {
+      "terreno": 12.3,
+      "rede": 6.5,
+      "malhas": 11.6,
+      "remendos": 0.1
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "terra",
+       "comp": 400.3561,
+       "largura": 6,
+       "partes": 2
+      },
+      {
+       "id": "fb",
+       "tipo": "terra",
+       "comp": 160.1865,
+       "largura": 5,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "terra",
+        "t": 0.5,
+        "yv": 29.8745,
+        "yp": 29.8744,
+        "passo": 0.0001
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "terra",
+        "t": 0.5,
+        "yv": 29.8745,
+        "yp": 29.8744,
+        "passo": 0.0001
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "terra",
+        "t": 0.2,
+        "yv": 29.8745,
+        "yp": 29.8744,
+        "passo": 0
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "terra",
+        "t": 0.5,
+        "yv": 29.8745,
+        "yp": 29.8744,
+        "passo": 0
+       }
+      ],
+      "n": 1,
+      "portas": 3,
+      "portasTerra": 3,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 9,
+       "min": 0,
+       "p50": 0,
+       "p95": 0.0001,
+       "max": 0.0001
+      },
+      "desnivelBracos": {
+       "n": 1,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 280,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 280,
+       "min": 0,
+       "p50": 0.0173,
+       "p95": 0.105,
+       "max": 0.2005
+      }
+     },
+     "talude": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "fisicaTerra": {
+      "n": 1788,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "terra",
+       "comp": 400.3561,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 710,
+       "obraP50": 0.0573,
+       "obraP95": 0.2157,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.1072,
+       "inclMax": 0.1111,
+       "maxGrade": 0.12
+      },
+      {
+       "via": "fb",
+       "tipo": "terra",
+       "comp": 160.1865,
+       "pinos": 1,
+       "manuais": 0,
+       "raioMedio": 20,
+       "pctNaZonaDosPinos": 16.188,
+       "foraDosPinos": 290,
+       "obraP50": 0.023,
+       "obraP95": 0.0965,
+       "comPino": true,
+       "difSemPinoMax": 0.1558,
+       "difSemPinoP95": 0.1388,
+       "inclP99": 0.0215,
+       "inclMax": 0.0216,
+       "maxGrade": 0.12
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 540.0943190557441,
+       "normalM": 422.6787051289337,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 117.41561392681047,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 144,
+       "min": 0,
+       "p50": 0.0121,
+       "p95": 0.0156,
+       "max": 0.0168
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "cruz-terra-T",
+     "ms": {
+      "terreno": 11.7,
+      "rede": 9.8,
+      "malhas": 14,
+      "remendos": 17.6
+     },
+     "eixo": [
+      "fa",
+      "fb"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "rua",
+       "comp": 400.0892,
+       "largura": 14,
+       "partes": 2
+      },
+      {
+       "id": "fb",
+       "tipo": "terra",
+       "comp": 170.0996,
+       "largura": 6,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 9,
+       "min": 0,
+       "p50": 0,
+       "p95": 0.0004,
+       "max": 0.0004
+      },
+      "piores": [
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "terra",
+        "t": 0.5,
+        "yv": 30.1206,
+        "yp": 30.121,
+        "passo": 0.0004
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "terra",
+        "t": 0.8,
+        "yv": 30.1206,
+        "yp": 30.121,
+        "passo": 0.0004
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "terra",
+        "t": 0.2,
+        "yv": 30.1206,
+        "yp": 30.1209,
+        "passo": 0.0003
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "rua",
+        "t": 0.2,
+        "yv": 30.1208,
+        "yp": 30.1208,
+        "passo": 0
+       }
+      ],
+      "n": 1,
+      "portas": 3,
+      "portasTerra": 1,
+      "portasAsfalto": 2,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 1,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 285,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 285,
+       "min": 0,
+       "p50": 0.0099,
+       "p95": 0.0521,
+       "max": 0.0831
+      }
+     },
+     "talude": {
+      "n": 246,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 533,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "comp": 400.0892,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 711,
+       "obraP50": 0.4639,
+       "obraP95": 0.8415,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.025,
+       "inclMax": 0.0256,
+       "maxGrade": 0.1
+      },
+      {
+       "via": "fb",
+       "tipo": "terra",
+       "comp": 170.0996,
+       "pinos": 1,
+       "manuais": 0,
+       "raioMedio": 20,
+       "pctNaZonaDosPinos": 15.4791,
+       "foraDosPinos": 284,
+       "obraP50": 0.0108,
+       "obraP95": 0.0338,
+       "comPino": true,
+       "difSemPinoMax": 0.0483,
+       "difSemPinoP95": 0.0372,
+       "inclP99": 0.0149,
+       "inclMax": 0.0149,
+       "maxGrade": 0.12
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 375.44135313942763,
+       "normalM": 299.1798282829814,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 76.26152485644621,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 155.0235730769231,
+       "normalM": 119.92389615384627,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 35.09967692307693,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 102,
+       "min": 0,
+       "p50": 0.0002,
+       "p95": 0.0017,
+       "max": 0.003
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 41,
+       "min": 0,
+       "p50": 0.0118,
+       "p95": 0.0149,
+       "max": 0.0154
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 26,
+      "max": 0.0131,
+      "p95": 0.0114
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "cruz-rua-terra",
+     "ms": {
+      "terreno": 14.7,
+      "rede": 13,
+      "malhas": 24.1,
+      "remendos": 39.2
+     },
+     "eixo": [
+      "fa",
+      "fb"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "terra",
+       "comp": 440.3436,
+       "largura": 6,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      }
+     },
+     "talude": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "fisicaTerra": {
+      "n": 1950,
+      "p95": 0,
+      "max": 0
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "terra",
+       "comp": 440.3436,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1050,
+       "obraP50": 0.0011,
+       "obraP95": 2.0656,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.12,
+       "inclMax": 0.12,
+       "maxGrade": 0.12
+      }
+     ],
+     "bueiros": [
+      {
+       "via": "fa",
+       "s": 219.9619,
+       "H": 2.06,
+       "diam": 0.9,
+       "n": 1,
+       "vao": 1.35
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 440.7634054376985,
+       "normalM": 440.7634054376985,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 150,
+       "min": 0,
+       "p50": 0.0123,
+       "p95": 0.0151,
+       "max": 0.0171
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "terra-vale-profundo",
+     "ms": {
+      "terreno": 5.8,
+      "rede": 6.6,
+      "malhas": 12.3,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "rua",
+       "comp": 400.2005,
+       "largura": 14,
+       "partes": 2
+      },
+      {
+       "id": "fb",
+       "tipo": "rua",
+       "comp": 170.1769,
+       "largura": 14,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "rua",
+        "t": 0.2,
+        "yv": 29.9004,
+        "yp": 29.9006,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "rua",
+        "t": 0.5,
+        "yv": 29.9009,
+        "yp": 29.9006,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "rua",
+        "t": 0.8,
+        "yv": 29.9009,
+        "yp": 29.9006,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "rua",
+        "t": 0.2,
+        "yv": 29.9004,
+        "yp": 29.9006,
+        "passo": 0.0002
+       }
+      ],
+      "n": 1,
+      "portas": 3,
+      "portasTerra": 0,
+      "portasAsfalto": 3,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 9,
+       "min": 0.0001,
+       "p50": 0.0002,
+       "p95": 0.0002,
+       "max": 0.0002
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 1,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 285,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 285,
+       "min": 0,
+       "p50": 0.0045,
+       "p95": 0.0603,
+       "max": 0.1357
+      }
+     },
+     "talude": {
+      "n": 340,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "comp": 400.2005,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 599,
+       "obraP50": 0.0697,
+       "obraP95": 0.2487,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.056,
+       "inclMax": 0.0736,
+       "maxGrade": 0.1
+      },
+      {
+       "via": "fb",
+       "tipo": "rua",
+       "comp": 170.1769,
+       "pinos": 1,
+       "manuais": 0,
+       "raioMedio": 25,
+       "pctNaZonaDosPinos": 18.1818,
+       "foraDosPinos": 240,
+       "obraP50": 0.0251,
+       "obraP95": 0.1794,
+       "comPino": true,
+       "difSemPinoMax": 0.0182,
+       "difSemPinoP95": 0.0135,
+       "inclP99": 0.0637,
+       "inclMax": 0.0638,
+       "maxGrade": 0.1
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 522.57145797648,
+       "normalM": 355.2327113015383,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 167.3387466749419,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 121,
+       "min": 0,
+       "p50": 0.0005,
+       "p95": 0.0017,
+       "max": 0.0076
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 57,
+      "max": 0.0292,
+      "p95": 0.021
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "cruz-rua-rua-encosta",
+     "ms": {
+      "terreno": 15,
+      "rede": 12.7,
+      "malhas": 22,
+      "remendos": 40.6
+     },
+     "eixo": [
+      "fa",
+      "fb"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "br",
+       "comp": 440.1935,
+       "largura": 16,
+       "partes": 2
+      },
+      {
+       "id": "fb",
+       "tipo": "rua",
+       "comp": 170.1769,
+       "largura": 14,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "br",
+        "t": 0.2,
+        "yv": 35.1429,
+        "yp": 35.143,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "br",
+        "t": 0.5,
+        "yv": 35.1432,
+        "yp": 35.143,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fa",
+        "tipo": "br",
+        "t": 0.8,
+        "yv": 35.1432,
+        "yp": 35.143,
+        "passo": 0.0002
+       },
+       {
+        "junta": "J|fa+fb@0,2250",
+        "via": "fb",
+        "tipo": "rua",
+        "t": 0.2,
+        "yv": 35.1429,
+        "yp": 35.143,
+        "passo": 0.0001
+       }
+      ],
+      "n": 1,
+      "portas": 3,
+      "portasTerra": 0,
+      "portasAsfalto": 3,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 9,
+       "min": 0,
+       "p50": 0.0001,
+       "p95": 0.0002,
+       "max": 0.0002
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 1,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 305,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 305,
+       "min": 0,
+       "p50": 0.0123,
+       "p95": 0.0666,
+       "max": 0.0954
+      }
+     },
+     "talude": {
+      "n": 366,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "comp": 440.1935,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 789,
+       "obraP50": 0.702,
+       "obraP95": 1.4076,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.0308,
+       "inclMax": 0.0313,
+       "maxGrade": 0.08
+      },
+      {
+       "via": "fb",
+       "tipo": "rua",
+       "comp": 170.1769,
+       "pinos": 1,
+       "manuais": 0,
+       "raioMedio": 25,
+       "pctNaZonaDosPinos": 18.1818,
+       "foraDosPinos": 276,
+       "obraP50": 0.0255,
+       "obraP95": 0.1099,
+       "comPino": true,
+       "difSemPinoMax": 0.0184,
+       "difSemPinoP95": 0.0143,
+       "inclP99": 0.0225,
+       "inclMax": 0.0225,
+       "maxGrade": 0.1
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 557.2299016460619,
+       "normalM": 448.724295093052,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 108.50560655301082,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 153,
+       "min": 0,
+       "p50": 0.0004,
+       "p95": 0.0011,
+       "max": 0.003
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 37,
+      "max": 0.0133,
+      "p95": 0.0125
+     },
+     "taper": {
+      "n": 0,
+      "maxAcima": null,
+      "maxAbaixo": null,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "cruz-br-rua-colinas",
+     "ms": {
+      "terreno": 17.4,
+      "rede": 27,
+      "malhas": 22.7,
+      "remendos": 49.4
+     },
+     "eixo": [
+      "fa",
+      "fb"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "rua",
+       "comp": 440.1935,
+       "largura": 14,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "kind": "bridge",
+       "s0": 196.387,
+       "s1": 243.8065,
+       "vaoM": 47.4195,
+       "alturaMax": 8.9904,
+       "pilares": 1,
+       "planejada": true
+      }
+     ],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 220,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      }
+     },
+     "talude": {
+      "n": 262,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "comp": 440.1935,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 936,
+       "obraP50": 1.2989,
+       "obraP95": 4.4144,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.0678,
+       "inclMax": 0.068,
+       "maxGrade": 0.1
+      }
+     ],
+     "pontesPlano": [
+      {
+       "via": "fa",
+       "tipo": "rua",
+       "s0": 196.387,
+       "L": 47.4195,
+       "Hmedia": 6.7303,
+       "S": 30,
+       "nVaos": 2,
+       "pilares": 1,
+       "esperado": 1,
+       "maxVao": 23.7097,
+       "hViga": 1.2329,
+       "secoesAltas": 88,
+       "distApoioAlta": 11.75,
+       "hpMin": 7.6177,
+       "hpMax": 7.6177,
+       "tipos": [
+        "portico"
+       ],
+       "colunas": 4,
+       "baseFlutuaMax": 0,
+       "baseEnterraMin": 0.5,
+       "malha": true,
+       "tris": 1944,
+       "colisores": 6,
+       "porBaixo": 0,
+       "porCima": 0,
+       "pilarHitBaixo": true,
+       "pilarHitCima": false
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 440.61314607820265,
+       "normalM": 343.6782539409985,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 49.936156555529756,
+       "taperM": 46.998735581675064,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 117,
+       "min": 0,
+       "p50": 0.0002,
+       "p95": 0.0023,
+       "max": 0.0122
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 16,
+      "maxAcima": 0.0884,
+      "maxAbaixo": 0.0136,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "rua-ponte-vale",
+     "ms": {
+      "terreno": 12.1,
+      "rede": 8.2,
+      "malhas": 14.2,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    },
+    {
+     "fit": true,
+     "vias": [
+      {
+       "id": "fa",
+       "tipo": "br",
+       "comp": 520.1546,
+       "largura": 16,
+       "partes": 1
+      }
+     ],
+     "juntas": {
+      "portasEstrutura": 0,
+      "degrauMisto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "piores": [],
+      "n": 0,
+      "portas": 0,
+      "portasTerra": 0,
+      "portasAsfalto": 0,
+      "semAcerto": 0,
+      "degrauAsfalto": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "degrauTerra": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "desnivelBracos": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      },
+      "pontasSoltas": []
+     },
+     "avisos": [],
+     "pontes": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "kind": "bridge",
+       "s0": 226.7014,
+       "s1": 293.4532,
+       "vaoM": 66.7519,
+       "alturaMax": 11.5822,
+       "pilares": 2,
+       "planejada": true
+      }
+     ],
+     "perfil": {
+      "roadBaseHeightVsTriangular": {
+       "n": 260,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      },
+      "bilinearAntigaVsTriangular": {
+       "n": 260,
+       "min": 0,
+       "p50": 0,
+       "p95": 0,
+       "max": 0
+      }
+     },
+     "talude": {
+      "n": 304,
+      "p95": 0,
+      "max": 0
+     },
+     "fisicaTerra": {
+      "n": 0,
+      "p95": null,
+      "max": null
+     },
+     "lod": {
+      "ladrilhosComVia": 2,
+      "erroMaxPorNivelM": [
+       0,
+       7.7402,
+       11.2696,
+       13.0395
+      ],
+      "nota": "pendente passo 8: o LOD ainda nao limita o erro sob as vias"
+     },
+     "greide": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "comp": 520.1546,
+       "pinos": 0,
+       "manuais": 0,
+       "raioMedio": null,
+       "pctNaZonaDosPinos": 0,
+       "foraDosPinos": 1080,
+       "obraP50": 4.7586,
+       "obraP95": 7.7017,
+       "comPino": false,
+       "difSemPinoMax": null,
+       "difSemPinoP95": null,
+       "inclP99": 0.076,
+       "inclMax": 0.0765,
+       "maxGrade": 0.08
+      }
+     ],
+     "pontesPlano": [
+      {
+       "via": "fa",
+       "tipo": "br",
+       "s0": 226.7014,
+       "L": 66.7519,
+       "Hmedia": 8.3766,
+       "S": 30,
+       "nVaos": 3,
+       "pilares": 2,
+       "esperado": 2,
+       "maxVao": 22.2506,
+       "hViga": 1.157,
+       "secoesAltas": 134,
+       "distApoioAlta": 10.9154,
+       "hpMin": 9.3697,
+       "hpMax": 9.371,
+       "tipos": [
+        "martelo"
+       ],
+       "colunas": 2,
+       "baseFlutuaMax": 0,
+       "baseEnterraMin": 0.8266,
+       "malha": true,
+       "tris": 2784,
+       "colisores": 4,
+       "porBaixo": 0,
+       "porCima": 0,
+       "pilarHitBaixo": true,
+       "pilarHitCima": false
+      }
+     ],
+     "cont": {
+      "asfalto": {
+       "m": 523.0933185883791,
+       "normalM": 405.5442582314401,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 64.65198319631642,
+       "taperM": 52.89707716062252,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      },
+      "terra": {
+       "m": 0,
+       "normalM": 0,
+       "floatM": 0,
+       "sinkM": 0,
+       "ponteM": 0,
+       "taperM": 0,
+       "juncaoM": 0,
+       "vizinhaM": 0,
+       "pinoM": 0
+      }
+     },
+     "asfalto": {
+      "desvioAbs": {
+       "n": 138,
+       "min": 0,
+       "p50": 0,
+       "p95": 0.0016,
+       "max": 0.0025
+      }
+     },
+     "terra": {
+      "desvioAbs": {
+       "n": 0,
+       "min": null,
+       "p50": null,
+       "p95": null,
+       "max": null
+      }
+     },
+     "exemplos": [],
+     "juncaoZona": {
+      "n": 0,
+      "max": null,
+      "p95": null
+     },
+     "taper": {
+      "n": 18,
+      "maxAcima": 1.0126,
+      "maxAbaixo": 0.0225,
+      "nota": "trechos de 16 m depois de ponte/tunel (cabeceira): pendente passo 5"
+     },
+     "fixture": "br-ponte-vale",
+     "ms": {
+      "terreno": 14,
+      "rede": 10.3,
+      "malhas": 15.6,
+      "remendos": 0
+     },
+     "eixo": [
+      "fa"
+     ]
+    }
+   ],
+   "ms": {
+    "terreno": 199.6,
+    "rede": 56.9,
+    "malhas": 267.6,
+    "remendos": 68.7,
+    "total": 592.8
+   }
+  }
+ ]
+}

@@ -1,0 +1,15 @@
+# Alternativas de posicao (origem x z, rotacao em graus; km = rede mantida apos corte de mar/ponte/tunel; brKm = BR mantida; mar/ponte = metros cortados). Busca com o greide do jogo (proxy-jogo.cjs), pontuacao = km + 2*brKm
+# x z rot vias km brKm marM ponteM
+0 700 30 194 54.2 5.78 6830 6568
+-100 800 30 192 53.7 5.89 7340 6660
+-200 800 30 201 53.5 5.83 6690 7510
+-200 700 30 205 53.7 5.74 5520 8382
+-100 700 30 202 53.7 5.72 6160 7734
+-200 700 45 207 54 5.18 5460 8156
+0 800 30 198 52 5.27 8070 7658
+-200 900 30 196 50.7 5.75 8190 8768
+-100 700 45 214 53 4.09 5420 9104
+-100 900 30 190 50.7 5.13 8840 8204
+100 700 30 205 50.5 5.16 7900 9238
+100 1000 45 187 47.8 6.03 12720 7252
+# escolhida: 0 700 30 (+ exclusoes pos-fit). Georreferenciada (Centro sobre o recorte de relevo real): -15 1100 0 -> 41,6 km mantidos e ~6,8 km de ponte no jogo (47 pontes, 8 tuneis)

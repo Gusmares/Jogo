@@ -89,7 +89,7 @@ const carregar = busca => {
   for (const v of velhos) ok(!solo.includes(v), 'solo-pbr.js sem o literal antigo ' + v);
   ok(solo.includes("TEXSCALE.glsl('grama',4.2)") && solo.includes("TEXSCALE.glsl('estrada',.19)") && solo.includes("TEXSCALE.glsl('areia',.5)") && solo.includes("TEXSCALE.glsl('pacote',.48)"), 'escalas do terreno/estrada/areia/pacote via TEXSCALE.glsl');
   ok(solo.includes('neon-solo-pbr-costa-v13') && !solo.includes('neon-solo-pbr-costa-v12'), 'cache key do terreno atualizada (v12 -> v13)');
-  ok(solo.includes('neon-estrada-terreno-v9') && !solo.includes('neon-estrada-terreno-v8'), 'cache key da estrada atualizada (v8 -> v9)');
+  ok(solo.includes('neon-estrada-terreno-v10') && !solo.includes('neon-estrada-terreno-v9'), 'cache key da estrada atualizada (v9 -> v10: lote 1 das pistas modulares, atributo estradaPista)');
   ok(/'-ts'\+TEXSCALE\.n/.test(solo), 'cache key inclui o N do texscale');
   ok(!/relevo\.anisotropy=4/.test(solo), 'altura do chão com anisotropia 8 (não 4)');
   ok(/anisotropy=8/.test(solo.slice(solo.indexOf('function digitalizado'), solo.indexOf('function terreno'))), 'digitalizado(): anisotropia 8');

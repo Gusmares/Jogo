@@ -143,12 +143,13 @@ function advanceCarPhysics(c,dt,input){
   const idle=SIM_LOD.enabled&&c!==player.car&&!c.control&&!input.handbrake&&Math.abs(input.throttle||0)<.01&&(input.park||input.brake>.1);
   if(p.rest){if(idle&&carStillResting(c,p,input))return;p.rest=null;p.restT=0;}
   const drive=typeof damageDriveInput==='function'?damageDriveInput(c,input):input;      // motor machucado entrega menos (damage.js); sem dano é a mesma entrada
-  CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46,slipScale:.4},dt,sampleCarGround);   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
+  roadRefY=c.y;   // lote 2 (pontes): quem passa por baixo de uma ponte anda no chão, quem passa em cima no tabuleiro (roadSurfaceAt, terrain.js)
+  try{CarPhysics.step(c,c===player.car?drive:{...drive,maxSpeed:(c.handling||{}).maxSpeed||46,slipScale:.4},dt,sampleCarGround);}finally{roadRefY=undefined;}   // o jogador anda no limite do próprio carro (perfil em car-physics-core.js)
   if(typeof soilCarStep==='function'&&soilCarStep)soilCarStep(c,p,dt);   // G7: um ContactEvent por roda no passo fixo, com a carga real do solver (null com ?nosoil2=1)
   if(typeof waterVehicleForces==='function')waterVehicleForces(c,p,dt);   // G5: arrasto/empuxo de casco com a onda real (water.js; no-op com ?noocean2=1 ou fora d'água)
   if(carGroundHeight(c.x,c.z)<-1.6){c.x=ox;c.z=oz;p.vx*=.5;p.vz*=.5;CarPhysics.syncSpeed(c);}
   for(let pass=0;pass<2;pass++)for(const [cx,cz] of carCircles(c)){
-    const q={x:cx,z:cz},hit=pushOut(q,c.cr,nearby(cx,cz));
+    const q={x:cx,z:cz},hit=pushOut(q,c.cr,nearby(cx,cz),c.y);
     if(!hit)continue;
     const correction=Math.hypot(q.x-cx,q.z-cz);
     const impact=CarPhysics.collide(c,null,hit.nx,hit.nz,correction,cx-hit.nx*c.cr,cz-hit.nz*c.cr);
