@@ -9,7 +9,11 @@ Precisa de UM compilador (nenhum está instalado hoje): Emscripten (`emcc`), Zig
 ## Estado
 | Módulo | JS (referência) | C++ | Compilado/validado |
 |---|---|---|---|
-| `worldgen` (montanha procedural) | `engine/editor/world-gen.js` | `native/worldgen/worldgen.cpp` | **não** (sem compilador na máquina) |
+| `worldgen` (montanha procedural) | `engine/editor/world-gen.js` | `native/worldgen/worldgen.cpp` | **sim**: Zig 0.17.1, paridade com o JS em 15.840 pontos (diferença máx. 2e-13 m); 937 KB; **sem ganho**: grade 240×240 leva 11,6 ms no JS e 14,1 ms no WASM |
+
+**Leitura:** o pipeline funciona de ponta a ponta, mas o gerador de montanhas não ganha com C++ (é um clique, V8 já é rápido nessa conta e o libm do WASI pesa). Por isso continua em JS como padrão. O ganho esperado está em laços com milhões de iterações por quadro (itens 2 e 3 abaixo); a próxima candidata é o esculpir/LOD do terreno ou o culling de vegetação, medidas antes de portar.
+
+Zig instalado via winget (zig.zig); em shell novo o comando `zig` já está no PATH.
 
 ## Ordem sugerida (do mais seguro ao mais arriscado)
 1. **Núcleos puros e numéricos** (entram números, saem números, sem DOM/Three): `WorldGen`, ruído, erosão/hidráulica do terreno, `Soil`, `Rain`, `Atmos`, `Roads` (curvas, junções, grafo, A*), `Prof`.
