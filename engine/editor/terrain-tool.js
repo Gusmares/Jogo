@@ -3,8 +3,8 @@
    que vai para maps/world.json -> terrain (uma linha base64 por faixa da grade que mudou) e é somada pelo jogo ao abrir.
    O mar continua no nível de sempre: baixar o chão abaixo dele cria água (lagos, baías, canais); subir cria terra nova. */
 'use strict';
-const TT = { on: false, brush: 'raise', radius: 24, strength: 8, delta: null, stroke: null, cursor: null, flatH: 0, ring: null, unit: 0.05 };
-const TT_BRUSHES = { raise: 'Subir', lower: 'Descer', smooth: 'Suavizar', flatten: 'Nivelar', noise: 'Irregular' };
+const TT = { mKind: 'pico', mHeight: 80, mRough: 0.5, mSeed: 1, mAngle: 0, on: false, brush: 'raise', radius: 24, strength: 8, delta: null, stroke: null, cursor: null, flatH: 0, ring: null, unit: 0.05 };
+const TT_BRUSHES = { raise: 'Subir', lower: 'Descer', smooth: 'Suavizar', flatten: 'Nivelar', noise: 'Irregular', mountain: 'Montanha' };
 function ttInit() {
   TT.delta = typeof TERRAIN_DELTA !== 'undefined' && TERRAIN_DELTA ? Float32Array.from(TERRAIN_DELTA) : new Float32Array(HG.length);
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
@@ -31,7 +31,17 @@ function ttNatQ(x, z) {   // altura natural interpolada (mesma triangulação da
   const fx = Math.max(0, Math.min(NX - 1e-6, (x - X0) / CS)), fz = Math.max(0, Math.min(NZ - 1e-6, (z - Z0) / CS)), ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * W1 + ix;
   return (ttNat(i) * (1 - tx) + ttNat(i + 1) * tx) * (1 - tz) + (ttNat(i + W1) * (1 - tx) + ttNat(i + W1 + 1) * tx) * tz;
 }
-function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey }; TT.flatH = ttViasReagem() ? ttNatQ(TT.cursor.x, TT.cursor.z) : Hq(TT.cursor.x, TT.cursor.z); }
+function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey }; TT.flatH = ttViasReagem() ? ttNatQ(TT.cursor.x, TT.cursor.z) : Hq(TT.cursor.x, TT.cursor.z); if (TT.brush === 'mountain') ttStamp(); }
+/* World Builder: carimba UMA montanha procedural (WorldGen.mountain) no cursor; Shift cava (cratera/vale). Um clique = uma pincelada desfazível. */
+function ttStamp() {
+  const c = TT.cursor, S = TT.stroke, r = TT.radius, sg = S.invert ? -1 : 1, o = { height: TT.mHeight, rough: TT.mRough, seed: TT.mSeed, kind: TT.mKind, angle: TT.mAngle };
+  const ix0 = Math.max(1, Math.floor((c.x - r - X0) / CS)), ix1 = Math.min(NX - 1, Math.ceil((c.x + r - X0) / CS)), iz0 = Math.max(1, Math.floor((c.z - r - Z0) / CS)), iz1 = Math.min(NZ - 1, Math.ceil((c.z + r - Z0) / CS));
+  for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+    const x = X0 + ix * CS, z = Z0 + iz * CS, dh = sg * WorldGen.mountain(x - c.x, z - c.z, r, o); if (!dh) continue;
+    const i = iz * W1 + ix; if (!S.before.has(i)) S.before.set(i, TT.delta[i]); HG[i] += dh; TT.delta[i] += dh;
+  }
+  ttRefresh(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1); if (typeof roadsSujar === 'function') { roadsSujar(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1); roadsProcessarSujo({ minMs: 0 }); }
+}
 function ttStrokeEnd() {
   const S = TT.stroke; TT.stroke = null; if (typeof roadsProcessarSujo === 'function') roadsProcessarSujo();   // lote 3: fecha a pincelada com as vias exatas
   if (!S || !S.before.size) return;
@@ -41,7 +51,7 @@ function ttStrokeEnd() {
 }
 /* aplica o pincel em volta do cursor (chamado a cada quadro enquanto o botão está apertado) */
 function ttApply(dt) {
-  const c = TT.cursor, S = TT.stroke; if (!c || !S) return;
+  const c = TT.cursor, S = TT.stroke; if (!c || !S || TT.brush === 'mountain') return;
   const r = TT.radius, ix0 = Math.max(1, Math.floor((c.x - r - X0) / CS)), ix1 = Math.min(NX - 1, Math.ceil((c.x + r - X0) / CS)), iz0 = Math.max(1, Math.floor((c.z - r - Z0) / CS)), iz1 = Math.min(NZ - 1, Math.ceil((c.z + r - Z0) / CS));
   if (ix0 > ix1 || iz0 > iz1) return;
   let brush = TT.brush; if (S.invert && brush === 'raise') brush = 'lower'; else if (S.invert && brush === 'lower') brush = 'raise';

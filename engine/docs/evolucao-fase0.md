@@ -69,6 +69,12 @@ Carga do WASM ≈ 35 ms (2 MB). Para comparar: o teste de densidade antigo caía
 
 Menu **Desenvolvimento** do editor: **Desempenho** (perfilador, FPS, quadro p95/p99, zonas céu/vegetação/render, triângulos e chamadas por quadro, trace para chrome://tracing, benchmarks gravados), **Subsistemas e bibliotecas** (NeonSys/NeonWasm, estado de cada tecnologia avaliada) e **LOD de objetos** (gerar/refazer/remover `model.lod1.glb` em lote; nunca toca no `model.glb`). Código: `engine/editor/neon-panels.js`, rotas `engine/app/neon-api.js`. Teste dentro do editor real: `npm run test:neon-panels` (não gera nem remove LODs). Logo após abrir, o editor leva alguns segundos para estabilizar o FPS.
 
+## NEON World Builder (Terreno, Vias, Vegetação)
+
+**Já existia** (não foi refeito): esculpir (subir, descer, suavizar, nivelar, irregular) com desfazer; vias por curvas (`via-spline`) com cruzamentos T/X/Y/rotatória, calçada, meio-fio, acostamento, faixas, pontes e encaixe automático no relevo (refeito ao esculpir); pincel de vegetação com densidade e variação de tamanho; solo PBR por bioma; distâncias de renderização (`DRAW`).
+**Novo:** pincel **Montanha** (Pico, Cordilheira, Colina, Planalto; altura, rugosidade, semente, direção; Shift cava) — núcleo puro `engine/editor/world-gen.js`, desfazível, com as vias refazendo o encaixe; **receitas de bioma** e seletor de **distância de renderização** no pincel de vegetação.
+**Não feito:** pintura de material PBR por pincel (exige camada de pesos no shader do terreno, hoje o solo é decidido por bioma automático) e sinalização vertical (placas) nas vias. Testes: `npm run test:world-gen`, `npm run test:world-builder`.
+
 ## Fases não feitas e por quê
 - **Fase 2 (renderização/distância sem biblioteca)**: precisa de GPU parada e olhar o resultado; a linha de base de densidade ainda não foi medida. Ficou fora para não mexer no laço de desenho às cegas.
 - **Fase 5 (simulação por distância/arrays tipados)**: depende de o mundo vivo voltar ao Vale do Sul.

@@ -27,6 +27,8 @@
     "test:texscale": "node projects/neon-coast/tools/test-texscale.js",
     "test:neonsys": "node projects/neon-coast/tools/test-neonsys.js",
     "test:lod-objects": "node projects/neon-coast/tools/test-lod-objects.js",
+    "test:world-gen": "node engine/tools/test-world-gen.js",
+    "test:world-builder": "electron engine/app --selftest --project projects/neon-coast --script engine/tools/test-world-builder.js",
     "test:neon-panels": "electron engine/app --selftest --project projects/neon-coast --script engine/tools/test-neon-panels.js",
     "test:lod-veg-game": "electron projects/neon-coast/tools/run-game-script.js projects/neon-coast/tools/test-lod-veg-game.js",
     "spike:jolt": "node engine/spikes/jolt-vehicles.mjs",

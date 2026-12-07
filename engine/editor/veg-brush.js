@@ -4,6 +4,14 @@
 'use strict';
 const VB = { on: false, radius: 8, density: 3, smin: 0.8, smax: 1.25, eraseOrig: true, sel: new Set(['p:arvore']), stroke: null, cursor: null, ring: null, acc: 0 };
 const VB_TREE_KINDS = /^(arvore|arvore-rua|palmeira|cipreste|pinheiro|arbusto)$/;
+/* receitas de bioma: mistura de espécies + densidade + variação de tamanho (só as espécies prontas; as importadas continuam escolhíveis na lista) */
+const VB_BIOMES = {
+  floresta: { nome: 'Floresta', dica: 'Pinheiros e árvores, denso, tamanhos variados', sel: ['p:pinheiro', 'p:arvore', 'p:arbusto'], density: 6, smin: 0.9, smax: 1.6 },
+  mata: { nome: 'Mata densa', dica: 'Tudo junto e bem fechado', sel: ['p:pinheiro', 'p:arvore', 'p:arbusto', 'p:palmeira'], density: 14, smin: 0.7, smax: 1.7 },
+  tropical: { nome: 'Tropical / praia', dica: 'Palmeiras e arbustos, espaçado', sel: ['p:palmeira', 'p:arbusto'], density: 2, smin: 0.8, smax: 1.3 },
+  campo: { nome: 'Campo', dica: 'Arbustos baixos, bem espalhados', sel: ['p:arbusto'], density: 3, smin: 0.5, smax: 1.0 },
+  parque: { nome: 'Parque', dica: 'Árvores de rua e arbustos, ralo e uniforme', sel: ['p:arvore', 'p:arbusto'], density: 1.5, smin: 0.9, smax: 1.2 }
+};
 function vbSpecies() {
   const out = [['p:arvore', 'Árvore de rua', { type: 'prefab', ref: 'arvore' }], ['p:pinheiro', 'Pinheiro', { type: 'prefab', ref: 'pinheiro' }], ['p:palmeira', 'Palmeira', { type: 'prefab', ref: 'palmeira' }], ['p:arbusto', 'Arbusto', { type: 'prefab', ref: 'arbusto' }]];
   for (const m of ED.models) if (m.kind === 'object3d' && /veget|planta|grama|árvore|arvore|tree|grass|flora/i.test((m.cat || '') + ' ' + m.name)) out.push(['g:' + m.id, m.name, { type: 'gltf', ref: m.id }]);
@@ -68,6 +76,9 @@ function renderVegPanel(box) {
     r.addEventListener('input', () => { VB[key] = +r.value; v.textContent = VB[key] + ' ' + unit; vbRing(false); }); return el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, label), el('div', { class: 'ed-slider' }, r, v)); };
   const orig = el('input', { type: 'checkbox' }); orig.checked = VB.eraseOrig; orig.addEventListener('change', () => { VB.eraseOrig = orig.checked; });
   const painted = ED.map.objects.filter(d => d.veg).length, removed = Object.entries(ED.map.world).filter(([id, o]) => o.del && WENT.byId.get(id) && VB_TREE_KINDS.test(WENT.byId.get(id).kind)).length;
+  const biomas = el('div', { class: 'ed-brushes' }, Object.entries(VB_BIOMES).map(([k, B]) => el('button', { title: B.dica, onclick: () => { VB.sel = new Set(B.sel); VB.density = B.density; VB.smin = B.smin; VB.smax = B.smax; renderInspector(); } }, B.nome)));
+  const dist = el('div', { class: 'ed-brushes' }, [['baixo', 'Curta'], ['padrao', 'Média'], ['alto', 'Longa']].map(([k, n]) => el('button', { class: typeof DRAW !== 'undefined' && DRAW.name === k ? 'on' : '', onclick: () => { if (typeof DRAW !== 'undefined') DRAW.set(k); renderInspector(); } }, n)));
+  box.append(el('h4', {}, 'Bioma (receita pronta)'), biomas, el('h4', {}, 'Distância de renderização'), dist, el('p', { class: 'ed-hint' }, 'Vale para o editor e para o jogo (mesmo DRAW.set); árvores somem por dissolução nos últimos 28% do alcance.'));
   box.append(el('h4', {}, 'Plantas'), list, slider('Tamanho', 'radius', 1, 60, 1, 'm'), slider('Densidade', 'density', 0.2, 30, 0.2, '/100m²'), slider('Escala mín.', 'smin', 0.3, 2, 0.05, '×'), slider('Escala máx.', 'smax', 0.3, 3, 0.05, '×'),
     el('div', { class: 'ed-checks' }, el('label', { class: 'ed-check' }, orig, 'Shift também apaga árvores originais do mapa')),
     el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe no terreno. Cada planta pintada vira um objeto do mapa (dá para selecionar e mover depois); no jogo elas são desenhadas em lote, sem pesar. Para trazer árvores e plantas do GTA IV, use Importar → GTA IV.'),

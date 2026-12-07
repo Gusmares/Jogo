@@ -277,7 +277,11 @@ function renderTerrainPanel(box) {
   const brushes = el('div', { class: 'ed-brushes' }, Object.entries(TT_BRUSHES).map(([k, n]) => el('button', { class: TT.brush === k ? 'on' : '', onclick: () => { TT.brush = k; renderInspector(); } }, n)));
   const slider = (label, key, min, max, step, unit) => { const v = el('span', { class: 'ed-sv' }, TT[key] + ' ' + unit), r = el('input', { type: 'range', min, max, step, value: TT[key] });
     r.addEventListener('input', () => { TT[key] = +r.value; v.textContent = TT[key] + ' ' + unit; ttRing(); }); return el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, label), el('div', { class: 'ed-slider' }, r, v)); };
-  box.append(brushes, slider('Tamanho', 'radius', 4, 240, 1, 'm'), slider('Força', 'strength', 0.5, 40, 0.5, 'm/s'),
+  const mtn = TT.brush !== 'mountain' ? null : el('div', {}, el('h4', {}, 'Montanha procedural'),
+    el('div', { class: 'ed-brushes' }, Object.entries({ pico: 'Pico', cordilheira: 'Cordilheira', colina: 'Colina', planalto: 'Planalto' }).map(([k, n]) => el('button', { class: TT.mKind === k ? 'on' : '', onclick: () => { TT.mKind = k; renderInspector(); } }, n))),
+    slider('Altura', 'mHeight', 5, 400, 5, 'm'), slider('Rugosidade', 'mRough', 0, 1, 0.05, ''), slider('Semente', 'mSeed', 1, 999, 1, ''), TT.mKind === 'cordilheira' ? slider('Direção', 'mAngle', 0, 180, 5, '°') : null,
+    el('p', { class: 'ed-hint' }, 'Um clique carimba uma montanha no tamanho do pincel (tamanho = largura da base). Mude a semente para outra forma; Shift cava. Desfazer (Ctrl+Z) remove o carimbo; as vias refazem o encaixe no relevo.'));
+  box.append(...[brushes, mtn, slider('Tamanho', 'radius', 4, 240, 1, 'm'), TT.brush === 'mountain' ? null : slider('Força', 'strength', 0.5, 40, 0.5, 'm/s')].filter(Boolean),
     el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe sobre o terreno. Shift inverte (subir ↔ descer). [ e ] mudam o tamanho. Nivelar usa a altura de onde você começou. Baixar o chão abaixo do mar vira água; subir no mar cria terra.'),
     el('p', { class: 'ed-hint' }, 'Árvores e grama se acomodam ao relevo novo quando o mundo recarrega (salvar e abrir de novo, ou testar no jogo). Prédios e ruas não sobem junto: deixe a cidade plana.'),
     el('div', { class: 'ed-actions' }, el('button', { onclick: ttResetAll }, 'Relevo original'), el('button', { class: 'primary', onclick: () => ttSetOn(false) }, 'Concluir')));
