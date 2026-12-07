@@ -147,6 +147,17 @@ const NX=WORLD_HEIGHTFIELD ? WORLD_HEIGHTFIELD.width-1 : 667,NZ=WORLD_HEIGHTFIEL
 function mapLayout(id,def){const L=MAPDATA.layouts&&MAPDATA.layouts[id];return Array.isArray(L)&&L.length===def.length&&L.every((r,k)=>typeof r==='string'&&r.length===def[k].length)?L:def;}
 /* relevo esculpido no editor: MAPDATA.terrain = { unit: metros por passo, rows: { "<linha iz>": base64 de Int16 (deslocamento de cada ponto da linha) } }.
    Somado à grade de alturas (terrain.js) logo depois de gerada, antes de água, vegetação e estradas olharem para ela. */
+/* pintura de material do terreno (World Builder): 4 bytes por vértice (terra, rocha, grama, reserva), uma linha base64 por faixa pintada: { rows: { iz: base64(Uint8[w*4]) } } */
+function mapTerrainPaintDecode(T, n, w) {
+  const out = new Uint8Array(n * 4); if (!T || !T.rows) return null; let any = false;
+  for (const [k, b64] of Object.entries(T.rows)) {
+    const iz = +k; if (!(iz >= 0) || iz * w >= n) continue;
+    try { const bin = atob(b64), m = Math.min(w * 4, bin.length); for (let j = 0; j < m; j++) { const v = bin.charCodeAt(j); if (v) { out[iz * w * 4 + j] = v; any = true; } } }
+    catch (e) { console.warn('Mapa: linha de pintura inválida', k); }
+  }
+  return any ? out : null;
+}
+const mapTerrainPaint = (n, w) => mapTerrainPaintDecode(MAPDATA.terrainPaint, n, w);
 function mapTerrainDelta(n, w) {
   const T = MAPDATA.terrain, out = new Float32Array(n); if (!T || !T.rows) return null;
   const u = +T.unit || 0.05; let any = false;

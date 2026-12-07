@@ -1176,6 +1176,7 @@ function mapBuildViaVisual(root, def) {
   else for(const pf of partes)visual.add(mapRoadSpline(def.p||{},pf,def.id));
   visual.userData.roadGrade=ROAD_BEDS.get(def.id)||visual.children[0]?.userData.roadGrade;
   root.add(visual);root.userData.visual = visual;
+  if (typeof mapViaSinais === 'function') { try { mapViaSinais(root, def); } catch (e) { console.warn('Sinalização', e); } }   // World Builder: placas (def.p.placas)
   if(ROAD_PONTES2_ON&&ROAD_BEDS.has(def.id)){   // lote 2, passo 5: vigas, barreiras, encontros, pilares e bueiros (uma malha mesclada por via; irmã do 'visual' para não entrar nas medidas por parte da pista)
     const ponte=mapRoadPonte(ROAD_BEDS.get(def.id));
     if(ponte){root.add(ponte);root.userData.ponte=ponte;}

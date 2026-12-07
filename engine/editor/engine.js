@@ -203,6 +203,7 @@ function edNormalize(m) {
   m = m && typeof m === 'object' ? m : {}; delete m.__file;
   m.format = 'neon-map'; m.version = 1; if (!Array.isArray(m.objects)) m.objects = []; if (!Array.isArray(m.vehicles)) m.vehicles = [];
   if (!m.world || typeof m.world !== 'object' || Array.isArray(m.world)) m.world = {};
+  delete m.terrainPaint;                                          // a pintura de material fica em TERRAIN_PAINT (terrain-tool.js) e volta ao salvar
   delete m.terrain;                                               // o relevo fica em TT.delta (terrain-tool.js) e volta para o arquivo ao salvar
   return m;
 }
@@ -222,11 +223,11 @@ function edLabel(def, id) {
 }
 /* JSON legível e bom para o git: um objeto por linha */
 function edStringify(m) {
-  const head = {}; for (const [k, v] of Object.entries(m)) if (k !== 'objects' && k !== 'vehicles' && k !== 'world' && k !== 'terrain') head[k] = v;
+  const head = {}; for (const [k, v] of Object.entries(m)) if (k !== 'objects' && k !== 'vehicles' && k !== 'world' && k !== 'terrain' && k !== 'terrainPaint') head[k] = v;
   const body = JSON.stringify(head, null, 2).replace(/\[\s+([-\d.,\s]+?)\s+\]/g, (m, a) => '[' + a.trim().split(/,\s*/).join(', ') + ']').replace(/\n}$/, '');
   const arr = (k) => '  "' + k + '": [' + (m[k].length ? '\n' + m[k].map(o => '    ' + JSON.stringify(o)).join(',\n') + '\n  ' : '') + ']';
   const obj = (k) => { const e = Object.entries(m[k] || {}); return '  "' + k + '": {' + (e.length ? '\n' + e.map(([i, v]) => '    ' + JSON.stringify(i) + ': ' + JSON.stringify(v)).join(',\n') + '\n  ' : '') + '}'; };
-  return body + (Object.keys(head).length ? ',\n' : '\n') + arr('objects') + ',\n' + arr('vehicles') + ',\n' + obj('world') + (m.terrain ? ',\n  "terrain": ' + JSON.stringify(m.terrain) : '') + '\n}\n';
+  return body + (Object.keys(head).length ? ',\n' : '\n') + arr('objects') + ',\n' + arr('vehicles') + ',\n' + obj('world') + (m.terrain ? ',\n  "terrain": ' + JSON.stringify(m.terrain) : '') + (m.terrainPaint ? ',\n  "terrainPaint": ' + JSON.stringify(m.terrainPaint) : '') + '\n}\n';
 }
 function setDirty(v) { ED.dirty = v; document.getElementById('edDirty').classList.toggle('on', v); document.title = (v ? '● ' : '') + 'NEON ENGINE — ' + ED.file; }
 window.__engineDirty = () => ED.dirty || (typeof AE !== 'undefined' && AE.on && AE.dirty) || (typeof SE !== 'undefined' && SE.on && seDirty());
@@ -557,7 +558,7 @@ async function edApi(route, data) {
   return j;
 }
 async function edSave() {
-  const m = Object.assign({}, ED.map), t = typeof ttEncode === 'function' ? ttEncode() : null; if (t) m.terrain = t;
+  const m = Object.assign({}, ED.map), t = typeof ttEncode === 'function' ? ttEncode() : null; if (t) m.terrain = t; const tp = typeof ttPaintEncode === 'function' ? ttPaintEncode() : null; if (tp) m.terrainPaint = tp;
   const text = edStringify(m);
   if (!ED.api) {            // sem servidor do editor: baixa o arquivo
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = ED.file.split('/').pop(); a.click();

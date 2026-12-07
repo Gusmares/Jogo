@@ -1352,7 +1352,10 @@ function terrenoLodIniciar(T){
 }
 /* ?nolod=1 (ou ?nobatch=1) = todos os ladrilhos no nível 0 (malha cheia), para medir antes/depois */
 const TERRAIN_LOD_ON=!NOBATCH&&!(typeof location!=='undefined'&&/[?&]nolod=1/.test(location.search));
-const TERRAIN={geo:null,tiles:[],tw:0,th:0,color:null,mat:null,lod:null,lodRefresh:null};
+const TERRAIN={geo:null,tiles:[],tw:0,th:0,color:null,mat:null,lod:null,lodRefresh:null,paint:null};
+/* pintura de material (World Builder): TERRAIN_PAINT = Uint8 [vértice*4 + canal]; o atributo aPaint da malha lê o mesmo vetor (normalizado) */
+const TERRAIN_PAINT=mapTerrainPaint(HG.length,W1)||new Uint8Array(HG.length*4);
+function terrenoPintarAtualizar(iz0,iz1){if(!TERRAIN.geo||!TERRAIN.paint)return;const a=TERRAIN.paint;if(iz0!==undefined){iz0=Math.max(0,iz0);iz1=Math.min(NZ,iz1);a.updateRange={offset:iz0*W1*4,count:(iz1-iz0+1)*W1*4};}a.needsUpdate=true;}
 /* LOTE 3: atualiza a malha do terreno (altura, normal, cor), a água, o capim e o LOD numa região de vértices depois de HG mudar em tempo de execução (pincel do editor, vias que reagem ao relevo, API do jogo).
    É o ttRefresh do editor, agora também disponível no jogo sem editor (engine/editor/terrain-tool.js delega para cá). */
 function terrenoAtualizarRegiao(ix0,ix1,iz0,iz1){
@@ -1409,6 +1412,7 @@ if(SceneRuntime.city) {
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
+  TERRAIN.paint=new THREE.BufferAttribute(TERRAIN_PAINT,4,true);g.setAttribute('aPaint',TERRAIN.paint);
   const tmat=soloPBR.terreno(),TT=8,tw=Math.ceil(NX/TT),th=Math.ceil(NZ/TT);
   /* DRAW.terrenoPo: com far de km, a resolução da profundidade (d²/(near·2²⁴): ~2 m a 4 km) faz vias/decalques (poucos cm acima do solo) brigarem com o terreno; empurrar o terreno N unidades de profundidade para trás resolve (offset em unidades = escala com a distância; perto é < 1 mm) */
   {const po=c=>{tmat.polygonOffset=c.terrenoPo>0;tmat.polygonOffsetFactor=0;tmat.polygonOffsetUnits=c.terrenoPo*2;};po(DRAW.cur);DRAW.onChange.push(po);}
@@ -1417,7 +1421,7 @@ if(SceneRuntime.city) {
   for(let bz=0;bz<TT;bz++)for(let bx=0;bx<TT;bx++){
     const ids=[];for(let iz=bz*th;iz<Math.min(NZ,(bz+1)*th);iz++)for(let ix=bx*tw;ix<Math.min(NX,(bx+1)*tw);ix++){const a=iz*W1+ix,b=a+1,c=a+W1,d=c+1;ids.push(a,c,b,b,c,d);}
     if(!ids.length)continue;
-    const tg=new THREE.BufferGeometry();['position','color','uv','normal'].forEach(k=>tg.setAttribute(k,g.getAttribute(k)));tg.setIndex(new THREE.BufferAttribute(new Uint32Array(ids),1));
+    const tg=new THREE.BufferGeometry();['position','color','uv','normal','aPaint'].forEach(k=>tg.setAttribute(k,g.getAttribute(k)));tg.setIndex(new THREE.BufferAttribute(new Uint32Array(ids),1));
     {const x0=X0+bx*tw*CS,x1=X0+Math.min(NX,(bx+1)*tw)*CS,z0=Z0+bz*th*CS,z1=Z0+Math.min(NZ,(bz+1)*th)*CS;let hmin=1e9,hmax=-1e9;for(let iz=bz*th;iz<=Math.min(NZ,(bz+1)*th);iz+=2)for(let ix=bx*tw;ix<=Math.min(NX,(bx+1)*tw);ix+=2){const h=HG[iz*W1+ix];if(h<hmin)hmin=h;if(h>hmax)hmax=h;}
      tg.boundingSphere=new THREE.Sphere(new THREE.Vector3((x0+x1)/2,(hmin+hmax)/2,(z0+z1)/2),Math.hypot((x1-x0)/2,(z1-z0)/2,(hmax-hmin)/2)+4);}
     const tm=new THREE.Mesh(tg,tmat);tm.receiveShadow=true;scene.add(tm);farCullAdd(tm);

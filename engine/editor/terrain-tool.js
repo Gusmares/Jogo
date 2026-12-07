@@ -3,10 +3,12 @@
    que vai para maps/world.json -> terrain (uma linha base64 por faixa da grade que mudou) e é somada pelo jogo ao abrir.
    O mar continua no nível de sempre: baixar o chão abaixo dele cria água (lagos, baías, canais); subir cria terra nova. */
 'use strict';
-const TT = { mKind: 'pico', mHeight: 80, mRough: 0.5, mSeed: 1, mAngle: 0, on: false, brush: 'raise', radius: 24, strength: 8, delta: null, stroke: null, cursor: null, flatH: 0, ring: null, unit: 0.05 };
-const TT_BRUSHES = { raise: 'Subir', lower: 'Descer', smooth: 'Suavizar', flatten: 'Nivelar', noise: 'Irregular', mountain: 'Montanha' };
+const TT = { pMat: 'terra', mKind: 'pico', mHeight: 80, mRough: 0.5, mSeed: 1, mAngle: 0, on: false, brush: 'raise', radius: 24, strength: 8, delta: null, stroke: null, cursor: null, flatH: 0, ring: null, unit: 0.05 };
+const TT_BRUSHES = { raise: 'Subir', lower: 'Descer', smooth: 'Suavizar', flatten: 'Nivelar', noise: 'Irregular', mountain: 'Montanha', paint: 'Pintar material' };
+const TT_PAINT_MATS = { terra: 'Terra', rocha: 'Rocha', grama: 'Grama', limpar: 'Apagar pintura' }, TT_PAINT_CH = { terra: 0, rocha: 1, grama: 2 };
 function ttInit() {
   TT.delta = typeof TERRAIN_DELTA !== 'undefined' && TERRAIN_DELTA ? Float32Array.from(TERRAIN_DELTA) : new Float32Array(HG.length);
+  TT.p32 = typeof TERRAIN_PAINT !== 'undefined' ? new Uint32Array(TERRAIN_PAINT.buffer) : null;   // 4 canais (terra, rocha, grama, reserva) de um vértice = 1 palavra: desfazer barato
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(97 * 3), 3));
   TT.ring = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0x40e0ff, depthTest: false, transparent: true, opacity: 0.95 })); TT.ring.renderOrder = 998; TT.ring.visible = false; TT.ring.frustumCulled = false; scene.add(TT.ring);
 }
@@ -31,7 +33,7 @@ function ttNatQ(x, z) {   // altura natural interpolada (mesma triangulação da
   const fx = Math.max(0, Math.min(NX - 1e-6, (x - X0) / CS)), fz = Math.max(0, Math.min(NZ - 1e-6, (z - Z0) / CS)), ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, i = iz * W1 + ix;
   return (ttNat(i) * (1 - tx) + ttNat(i + 1) * tx) * (1 - tz) + (ttNat(i + W1) * (1 - tx) + ttNat(i + W1 + 1) * tx) * tz;
 }
-function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey }; TT.flatH = ttViasReagem() ? ttNatQ(TT.cursor.x, TT.cursor.z) : Hq(TT.cursor.x, TT.cursor.z); if (TT.brush === 'mountain') ttStamp(); }
+function ttStrokeBegin(e) { ttMove(e); if (!TT.cursor) return; TT.stroke = { before: new Map(), invert: e.shiftKey, pbefore: new Map() }; TT.flatH = ttViasReagem() ? ttNatQ(TT.cursor.x, TT.cursor.z) : Hq(TT.cursor.x, TT.cursor.z); if (TT.brush === 'mountain') ttStamp(); }
 /* World Builder: carimba UMA montanha procedural (WorldGen.mountain) no cursor; Shift cava (cratera/vale). Um clique = uma pincelada desfazível. */
 function ttStamp() {
   const c = TT.cursor, S = TT.stroke, r = TT.radius, sg = S.invert ? -1 : 1, o = { height: TT.mHeight, rough: TT.mRough, seed: TT.mSeed, kind: TT.mKind, angle: TT.mAngle };
@@ -44,14 +46,41 @@ function ttStamp() {
 }
 function ttStrokeEnd() {
   const S = TT.stroke; TT.stroke = null; if (typeof roadsProcessarSujo === 'function') roadsProcessarSujo();   // lote 3: fecha a pincelada com as vias exatas
+  if (S && S.pbefore && S.pbefore.size && !S.before.size) {   // pincelada só de pintura de material
+    const pidx = Int32Array.from(S.pbefore.keys()), pb = Uint32Array.from(S.pbefore.values()), pa = Uint32Array.from(pidx, i => TT.p32[i]);
+    ED.undo.push({ terrain: { idx: new Int32Array(0), before: new Float32Array(0), after: new Float32Array(0), paint: { idx: pidx, before: pb, after: pa } } }); if (ED.undo.length > 300) ED.undo.shift(); ED.redo.length = 0; setDirty(true); edEmit('history'); return;
+  }
   if (!S || !S.before.size) return;
   // desfazer exato: guarda a DIFERENÇA (TT.delta) antes/depois por vértice, não alturas absolutas (que deixavam relevo fantasma ao desfazer pinceladas sobrepostas)
   const idx = Int32Array.from(S.before.keys()), before = Float32Array.from(S.before.values()), after = Float32Array.from(idx, i => TT.delta[i]);
   ED.undo.push({ terrain: { idx, before, after } }); if (ED.undo.length > 300) ED.undo.shift(); ED.redo.length = 0; setDirty(true); edEmit('history');
 }
+/* pintura de material PBR: soma peso do material escolhido (terra/rocha/grama) e tira dos outros; 'Apagar' devolve ao automático. Guarda a palavra de 4 canais antes, por vértice. */
+function ttPaint(dt) {
+  const c = TT.cursor, S = TT.stroke, r = TT.radius, bytes = new Uint8Array(TERRAIN_PAINT.buffer), erase = TT.pMat === 'limpar' || S.invert, ch = TT_PAINT_CH[TT.pMat] ?? 0;
+  const ix0 = Math.max(0, Math.floor((c.x - r - X0) / CS)), ix1 = Math.min(NX, Math.ceil((c.x + r - X0) / CS)), iz0 = Math.max(0, Math.floor((c.z - r - Z0) / CS)), iz1 = Math.min(NZ, Math.ceil((c.z + r - Z0) / CS));
+  for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
+    const x = X0 + ix * CS, z = Z0 + iz * CS, d = Math.hypot(x - c.x, z - c.z); if (d > r) continue;
+    const f = 0.5 + 0.5 * Math.cos(Math.PI * d / r), inc = Math.max(1, Math.round(f * TT.strength * dt * 0.12 * 255)), i = iz * W1 + ix, o = i * 4;
+    if (!S.pbefore.has(i)) S.pbefore.set(i, TT.p32[i]);
+    if (erase) { for (let k = 0; k < 4; k++) bytes[o + k] = Math.max(0, bytes[o + k] - inc); }
+    else { bytes[o + ch] = Math.min(255, bytes[o + ch] + inc); for (let k = 0; k < 3; k++) if (k !== ch) bytes[o + k] = Math.max(0, bytes[o + k] - inc); }
+  }
+  terrenoPintarAtualizar(iz0, iz1);
+}
+/* para salvar: só as linhas com pintura (uma linha base64 por faixa) */
+function ttPaintEncode() {
+  if (typeof TERRAIN_PAINT === 'undefined') return null; const rows = {};
+  for (let iz = 0; iz <= NZ; iz++) {
+    const a = TERRAIN_PAINT.subarray(iz * W1 * 4, (iz + 1) * W1 * 4); let any = false; for (let j = 0; j < a.length; j++) if (a[j]) { any = true; break; } if (!any) continue;
+    let s = ''; for (let k = 0; k < a.length; k += 4096) s += String.fromCharCode.apply(null, a.subarray(k, k + 4096)); rows[iz] = btoa(s);
+  }
+  return Object.keys(rows).length ? { rows } : null;
+}
 /* aplica o pincel em volta do cursor (chamado a cada quadro enquanto o botão está apertado) */
 function ttApply(dt) {
   const c = TT.cursor, S = TT.stroke; if (!c || !S || TT.brush === 'mountain') return;
+  if (TT.brush === 'paint') return ttPaint(dt);
   const r = TT.radius, ix0 = Math.max(1, Math.floor((c.x - r - X0) / CS)), ix1 = Math.min(NX - 1, Math.ceil((c.x + r - X0) / CS)), iz0 = Math.max(1, Math.floor((c.z - r - Z0) / CS)), iz1 = Math.min(NZ - 1, Math.ceil((c.z + r - Z0) / CS));
   if (ix0 > ix1 || iz0 > iz1) return;
   let brush = TT.brush; if (S.invert && brush === 'raise') brush = 'lower'; else if (S.invert && brush === 'lower') brush = 'raise';
@@ -99,6 +128,7 @@ function ttRefresh(ix0, ix1, iz0, iz1) {
 }
 /* desfazer/refazer de uma pincelada */
 function ttUndoEntry(t, back) {
+  if (t.paint) { const P = t.paint, pv = back ? P.before : P.after; let r0 = 1e9, r1 = -1; for (let k = 0; k < P.idx.length; k++) { TT.p32[P.idx[k]] = pv[k]; const r = Math.floor(P.idx[k] / W1); if (r < r0) r0 = r; if (r > r1) r1 = r; } if (r1 >= 0) terrenoPintarAtualizar(r0, r1); }
   const v = back ? t.before : t.after; let a = 1e9, b = -1, c = 1e9, d = -1;
   // v = valor de TT.delta a restaurar (exato); a altura sai da diferença, então o relevo natural volta ao que era (e as vias refazem-se a partir dele)
   for (let k = 0; k < t.idx.length; k++) { const i = t.idx[k], dh = v[k] - TT.delta[i]; HG[i] += dh; TT.delta[i] = v[k]; const ix = i % W1, iz = (i - ix) / W1; a = Math.min(a, ix); b = Math.max(b, ix); c = Math.min(c, iz); d = Math.max(d, iz); }

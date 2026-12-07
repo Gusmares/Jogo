@@ -274,12 +274,13 @@ const soloPBR=(()=>{
       const costaMolhada=typeof SHORE_ON!=='undefined'&&SHORE_ON&&rainR2();
       if(costaMolhada){sh.uniforms.shoreRect=shoreU.shoreRect;sh.uniforms.shoreInfo=shoreU.shoreInfo;}
       sh.vertexShader=`varying float pbrInclinacao; varying vec3 sandWorld;
+        attribute vec4 aPaint; varying vec4 vPaint;   // World Builder: pesos pintados (terra, rocha, grama, reserva)
         uniform sampler2D sandTracks;
         uniform vec2 sandOrigin,sandFocus;
       `+sh.vertexShader.replace('#include <beginnormal_vertex>',
         '#include <beginnormal_vertex>\npbrInclinacao = 1.0 - normal.y;').replace('#include <begin_vertex>',`
         #include <begin_vertex>
-        sandWorld=position;
+        sandWorld=position; vPaint=aPaint;
         #ifdef NEON_SAND_PATCH
 ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(1)});
           vec4 marca=texture2D(sandTracks,uvMarca);
@@ -291,6 +292,7 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
         #endif
       `);
       sh.fragmentShader=`varying float pbrInclinacao;
+        varying vec4 vPaint;
         varying vec3 sandWorld;
         uniform sampler2D pbrTerra,pbrRocha,pbrNTerra,pbrNRocha,packColor,packNormal;
         uniform sampler2D sandColor,sandNormal,sandHeight,sandTracks;
@@ -404,6 +406,8 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
         float local=coberturaSolo(coordenadas*3.4+vec2(29.1,17.7));
         float pedra=smoothstep(.105,.34,pbrInclinacao+(local-.5)*.16);
         float solo=smoothstep(.49,.76,macro*.74+local*.26);
+        // pintura manual (editor): terra força solo e tira a rocha; rocha força pedra; grama zera os dois (sem pintura = vPaint 0 = nada muda)
+        pedra=mix(pedra,1.0,vPaint.y); solo=mix(solo,1.0,vPaint.x); pedra*=1.0-vPaint.x; solo*=1.0-vPaint.y; solo*=1.0-vPaint.z; pedra*=1.0-vPaint.z;
         vec3 gr=amostraTerrenoDistante(map,uvGrama,aSolo,bSolo,cSolo,pesosSolo,false,terrenoDistante).rgb;
         vec3 te=amostraTerrenoDistante(pbrTerra,uvTerra,aSolo,bSolo,cSolo,pesosSolo,false,terrenoDistante).rgb;
         vec3 ro=amostraTerrenoDistante(pbrRocha,uvRocha,aSolo,bSolo,cSolo,pesosSolo,false,terrenoDistante).rgb;

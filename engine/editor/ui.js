@@ -231,6 +231,7 @@ function renderInspector() {
         else box.append(field(names[k] || k, colorInput(p[k], v => upd(() => setP(k, v)))));
       }
     }
+    if (def.ref === 'via-spline') renderSinaisSection(box, def);
     const f = mapFlags(def);
     box.append(el('h4', {}, 'No jogo'), el('div', { class: 'ed-checks' },
       check('Colide', f.solid, v => { def.solid = v; }, 'Carros e pessoas batem nele (caixa alinhada aos eixos)'),
@@ -252,6 +253,16 @@ function renderInspector() {
   box.append(el('div', { class: 'ed-actions' },
     el('button', { onclick: edDrop, title: 'G' }, 'Assentar no chão'), kind !== 'spawn' ? el('button', { onclick: edDuplicate, title: 'Ctrl+D' }, 'Duplicar') : null,
     el('button', { onclick: edFocus, title: 'F' }, 'Focar'), el('button', { class: 'danger', onclick: edDelete, title: 'Del' }, 'Apagar')));
+}
+/* World Builder: sinalização vertical da via selecionada (def.p.placas) */
+function renderSinaisSection(box, def) {
+  const placas = (def.p && def.p.placas) || [], pf = typeof ROAD_BEDS !== 'undefined' ? ROAD_BEDS.get(def.id) : null, comp = pf && pf.amostras && pf.amostras.length ? pf.amostras[pf.amostras.length - 1].roadS : 0;
+  const nova = renderSinaisSection._n = renderSinaisSection._n || { t: 'pare', lado: 'd', s: Math.round(comp / 2) }, set = lista => edChange(() => { const p = Object.assign({}, def.p || {}); if (lista.length) p.placas = lista; else delete p.placas; def.p = p; });
+  box.append(el('h4', {}, 'Sinalização (' + placas.length + ')'));
+  placas.forEach((p, i) => box.append(el('div', { class: 'ed-actions' }, el('span', {}, (SINAIS_TIPOS[p.t] || p.t) + ' · ' + Math.round(p.s) + ' m · ' + (p.lado === 'e' ? 'esq.' : 'dir.')), el('button', { class: 'danger', onclick: () => { set(placas.filter((_, k) => k !== i)); edReconcile(); renderInspector(); } }, '×'))));
+  const sel = selectInput(Object.entries(SINAIS_TIPOS), nova.t, v => { nova.t = v; }), lado = selectInput([['d', 'Direita'], ['e', 'Esquerda']], nova.lado, v => { nova.lado = v; });
+  box.append(field('Placa', sel), field('Lado', lado), el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, 'Posição na via' + (comp ? ' (0–' + Math.round(comp) + ' m)' : '')), numField('m', nova.s, v => { nova.s = v; }, { min: 0, max: Math.max(1, comp), step: 1 })),
+    el('div', { class: 'ed-actions' }, el('button', { onclick: () => { if (placas.length >= SINAIS_MAX) return edToast('Máximo de ' + SINAIS_MAX + ' placas por via'); set(placas.concat([{ t: nova.t, s: Math.max(0, Math.min(comp || 1e6, nova.s)), lado: nova.lado }])); edReconcile(); renderInspector(); } }, 'Adicionar placa')));
 }
 function renderWorldInspector(box, id) {
   const e = WENT.byId.get(id.slice(2)), wid = e.id, ov = () => ED.map.world[wid] || {}, cur = ov();
@@ -281,7 +292,10 @@ function renderTerrainPanel(box) {
     el('div', { class: 'ed-brushes' }, Object.entries({ pico: 'Pico', cordilheira: 'Cordilheira', colina: 'Colina', planalto: 'Planalto' }).map(([k, n]) => el('button', { class: TT.mKind === k ? 'on' : '', onclick: () => { TT.mKind = k; renderInspector(); } }, n))),
     slider('Altura', 'mHeight', 5, 400, 5, 'm'), slider('Rugosidade', 'mRough', 0, 1, 0.05, ''), slider('Semente', 'mSeed', 1, 999, 1, ''), TT.mKind === 'cordilheira' ? slider('Direção', 'mAngle', 0, 180, 5, '°') : null,
     el('p', { class: 'ed-hint' }, 'Um clique carimba uma montanha no tamanho do pincel (tamanho = largura da base). Mude a semente para outra forma; Shift cava. Desfazer (Ctrl+Z) remove o carimbo; as vias refazem o encaixe no relevo.'));
-  box.append(...[brushes, mtn, slider('Tamanho', 'radius', 4, 240, 1, 'm'), TT.brush === 'mountain' ? null : slider('Força', 'strength', 0.5, 40, 0.5, 'm/s')].filter(Boolean),
+  const pnt = TT.brush !== 'paint' ? null : el('div', {}, el('h4', {}, 'Material (PBR)'),
+    el('div', { class: 'ed-brushes' }, Object.entries(TT_PAINT_MATS).map(([k, n]) => el('button', { class: TT.pMat === k ? 'on' : '', onclick: () => { TT.pMat = k; renderInspector(); } }, n))),
+    el('p', { class: 'ed-hint' }, 'Passe o pincel para forçar o material do chão (terra, rocha ou grama) por cima do automático; Shift ou Apagar devolve ao automático. Força controla a velocidade. Desfazer funciona; vale no jogo ao salvar.'));
+  box.append(...[brushes, mtn, pnt, slider('Tamanho', 'radius', 4, 240, 1, 'm'), TT.brush === 'mountain' ? null : slider('Força', 'strength', 0.5, 40, 0.5, 'm/s')].filter(Boolean),
     el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe sobre o terreno. Shift inverte (subir ↔ descer). [ e ] mudam o tamanho. Nivelar usa a altura de onde você começou. Baixar o chão abaixo do mar vira água; subir no mar cria terra.'),
     el('p', { class: 'ed-hint' }, 'Árvores e grama se acomodam ao relevo novo quando o mundo recarrega (salvar e abrir de novo, ou testar no jogo). Prédios e ruas não sobem junto: deixe a cidade plana.'),
     el('div', { class: 'ed-actions' }, el('button', { onclick: ttResetAll }, 'Relevo original'), el('button', { class: 'primary', onclick: () => ttSetOn(false) }, 'Concluir')));
