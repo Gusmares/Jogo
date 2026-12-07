@@ -1,0 +1,58 @@
+{
+  "formato": "neon-bench",
+  "versao": 1,
+  "data": "2026-12-07T20:24:36.649Z",
+  "commit": "a2d86f8",
+  "runs": 3,
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+    "nucleos": 12,
+    "memoriaGB": 16,
+    "node": "v24.20.0",
+    "so": "win32 10.0.26300"
+  },
+  "metricas": {
+    "fisica.passo_us": {
+      "mediana": 4.816,
+      "min": 4.692,
+      "max": 4.827,
+      "ruido": 0.028
+    },
+    "fisica.curva_us": {
+      "mediana": 5.882,
+      "min": 5.831,
+      "max": 5.932,
+      "ruido": 0.017
+    },
+    "fisica.tombamento_us": {
+      "mediana": 5.712,
+      "min": 5.643,
+      "max": 5.718,
+      "ruido": 0.013
+    },
+    "mapa.json_ms": {
+      "mediana": 3.095,
+      "min": 3.033,
+      "max": 3.389,
+      "ruido": 0.115
+    },
+    "mapa.relevo_ms": {
+      "mediana": 10.796,
+      "min": 10.751,
+      "max": 11.582,
+      "ruido": 0.077
+    },
+    "prof.zona_off_ns": {
+      "mediana": 22.907,
+      "min": 20.326,
+      "max": 25.676,
+      "ruido": 0.234
+    },
+    "prof.zona_ns": {
+      "mediana": 596.178,
+      "min": 581.342,
+      "max": 603.794,
+      "ruido": 0.038
+    }
+  }
+}

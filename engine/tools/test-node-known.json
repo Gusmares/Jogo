@@ -1,0 +1,3 @@
+{
+  "test:roads": "3/359: rota pelos dois T e junções idênticas ao golden; o golden é anterior às edições do dono em maps/vale-do-sul.json (dynamic-world-auditoria.md). Regenerar o golden só com o OK do dono do mapa."
+}
