@@ -2,7 +2,7 @@
    com densidade, giro e tamanho aleatórios; Shift apaga (o que foi pintado e, se quiser, as árvores originais do mapa).
    Cada planta vira um objeto do mapa com "veg": 1 (no jogo elas são desenhadas em lote, com instâncias). */
 'use strict';
-const VB = { on: false, radius: 8, density: 3, smin: 0.8, smax: 1.25, eraseOrig: true, sel: new Set(['p:arvore']), stroke: null, cursor: null, ring: null, acc: 0 };
+const VB = { on: false, radius: 8, density: 3, smin: 0.8, smax: 1.25, eraseOrig: true, cull: true, tick: 0, sel: new Set(['p:arvore']), stroke: null, cursor: null, ring: null, acc: 0 };
 const VB_TREE_KINDS = /^(arvore|arvore-rua|palmeira|cipreste|pinheiro|arbusto)$/;
 /* receitas de bioma: mistura de espécies + densidade + variação de tamanho (só as espécies prontas; as importadas continuam escolhíveis na lista) */
 const VB_BIOMES = {
@@ -68,6 +68,31 @@ function vbErase() {
   if (VB.eraseOrig) for (const e of WENT.list) { if (!VB_TREE_KINDS.test(e.kind)) continue; if (Math.hypot(e.x - c.x, e.z - c.z) > R) continue; if (ED.map.world[e.id] && ED.map.world[e.id].del) continue; ED.map.world[e.id] = { del: 1 }; n++; }
   if (n) { edWorldSync(); edEmit('scene'); }
 }
+/* Distância de renderização das plantas pintadas: no editor cada planta é um objeto (uma chamada de desenho cada), então as que o JOGO já não
+   desenharia ficam escondidas. Mesma conta de buildVegGroup (placements.js) e do DRAW; +30 m de folga porque o jogo corta por célula.
+   Árvores de modelo (>= 5 m) nunca somem aqui: no jogo elas viram árvore-cartaz além do alcance. A selecionada também fica. */
+const VB_BOX = new THREE.Box3(), VB_TAM = new THREE.Vector3();
+function vbCull() {
+  if (VB.tick++ % 6) return;
+  const D = DRAW.cur, cp = camera.position;
+  for (const def of ED.map.objects) {                    // pela lista do mapa: edDef(id) é busca linear
+    if (!def.veg) continue;
+    const id = def.id, root = ED.roots.get(id); if (!root) continue;
+    const u = root.userData;
+    let ver = true;
+    if (VB.cull && !ED.selection.has(id) && ED.sel !== id) {
+      let c = u.vbc;
+      if (!c || c.s !== root.scale.y) {
+        if (!root.children.length) continue;                          // modelo ainda carregando
+        const vis = root.visible; root.visible = true; VB_BOX.setFromObject(root); root.visible = vis; if (VB_BOX.isEmpty()) continue;
+        VB_BOX.getSize(VB_TAM); const H = VB_TAM.y, fp = Math.max(VB_TAM.x, VB_TAM.z), gltf = def.type === 'gltf';
+        c = u.vbc = { s: root.scale.y, tree: gltf && H >= 5, range: gltf ? def.range || clamp(50 + Math.max(H, fp * 0.6) * 28, 80, 240) : 520, r: fp / 2 + 30 };
+      }
+      ver = c.tree || Math.hypot(root.position.x - cp.x, root.position.z - cp.z) - c.r < c.range * D.rangeMul;
+    }
+    if (root.visible !== ver) root.visible = ver;
+  }
+}
 function renderVegPanel(box) {
   box.append(el('div', { class: 'ed-insp-head' }, el('b', {}, 'Pincel de vegetação'), el('small', {}, 'V liga/desliga · Shift apaga · [ ] tamanho')));
   const list = el('div', { class: 'ed-veg-list' });
@@ -75,12 +100,13 @@ function renderVegPanel(box) {
   const slider = (label, key, min, max, step, unit) => { const v = el('span', { class: 'ed-sv' }, VB[key] + ' ' + unit), r = el('input', { type: 'range', min, max, step, value: VB[key] });
     r.addEventListener('input', () => { VB[key] = +r.value; v.textContent = VB[key] + ' ' + unit; vbRing(false); }); return el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, label), el('div', { class: 'ed-slider' }, r, v)); };
   const orig = el('input', { type: 'checkbox' }); orig.checked = VB.eraseOrig; orig.addEventListener('change', () => { VB.eraseOrig = orig.checked; });
+  const longe = el('input', { type: 'checkbox' }); longe.checked = VB.cull; longe.addEventListener('change', () => { VB.cull = longe.checked; VB.tick = 0; });
   const painted = ED.map.objects.filter(d => d.veg).length, removed = Object.entries(ED.map.world).filter(([id, o]) => o.del && WENT.byId.get(id) && VB_TREE_KINDS.test(WENT.byId.get(id).kind)).length;
   const biomas = el('div', { class: 'ed-brushes' }, Object.entries(VB_BIOMES).map(([k, B]) => el('button', { title: B.dica, onclick: () => { VB.sel = new Set(B.sel); VB.density = B.density; VB.smin = B.smin; VB.smax = B.smax; renderInspector(); } }, B.nome)));
   const dist = el('div', { class: 'ed-brushes' }, [['baixo', 'Curta'], ['padrao', 'Média'], ['alto', 'Longa']].map(([k, n]) => el('button', { class: typeof DRAW !== 'undefined' && DRAW.name === k ? 'on' : '', onclick: () => { if (typeof DRAW !== 'undefined') DRAW.set(k); renderInspector(); } }, n)));
   box.append(el('h4', {}, 'Bioma (receita pronta)'), biomas, el('h4', {}, 'Distância de renderização'), dist, el('p', { class: 'ed-hint' }, 'Vale para o editor e para o jogo (mesmo DRAW.set); árvores somem por dissolução nos últimos 28% do alcance.'));
   box.append(el('h4', {}, 'Plantas'), list, slider('Tamanho', 'radius', 1, 60, 1, 'm'), slider('Densidade', 'density', 0.2, 30, 0.2, '/100m²'), slider('Escala mín.', 'smin', 0.3, 2, 0.05, '×'), slider('Escala máx.', 'smax', 0.3, 3, 0.05, '×'),
-    el('div', { class: 'ed-checks' }, el('label', { class: 'ed-check' }, orig, 'Shift também apaga árvores originais do mapa')),
+    el('div', { class: 'ed-checks' }, el('label', { class: 'ed-check' }, orig, 'Shift também apaga árvores originais do mapa'), el('label', { class: 'ed-check' }, longe, 'Esconder plantas além da distância do jogo')),
     el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe no terreno. Cada planta pintada vira um objeto do mapa (dá para selecionar e mover depois); no jogo elas são desenhadas em lote, sem pesar. Para trazer árvores e plantas do GTA IV, use Importar → GTA IV.'),
     el('p', { class: 'ed-hint' }, painted + ' plantas pintadas · ' + removed + ' árvores originais apagadas'),
     el('div', { class: 'ed-actions' }, el('button', { class: 'primary', onclick: () => vbSetOn(false) }, 'Concluir')));

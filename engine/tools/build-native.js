@@ -4,7 +4,8 @@
 'use strict';
 const { spawnSync } = require('child_process'), fs = require('fs'), path = require('path');
 const root = path.join(__dirname, '..', '..'), src = path.join(root, 'native'), dist = path.join(src, 'dist');
-const MODULOS = [{ nome: 'worldgen', fonte: 'worldgen/worldgen.cpp', exports: ['wg_mountain', 'wg_stamp'] }];
+const MODULOS = [{ nome: 'worldgen', fonte: 'worldgen/worldgen.cpp', exports: ['wg_mountain', 'wg_stamp'] },
+  { nome: 'roadcurv', fonte: 'roadcurv/roadcurv.cpp', exports: ['rc_max', 'rc_s', 'rc_y', 'rc_trava', 'rc_relax'] }];
 const run = (cmd, args) => spawnSync(cmd, args, { encoding: 'utf8', shell: process.platform === 'win32' });
 function compilador() {
   if (run('emcc', ['--version']).status === 0) return 'emcc';

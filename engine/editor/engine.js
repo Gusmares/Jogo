@@ -730,7 +730,7 @@ function edFrame(now) {
   updateWaterVisual(now);
   if(document.querySelector('.ed-weather-menu[open]'))edWeatherSync();
   if (typeof lhBeam !== 'undefined') lhBeam.rotation.y = now / 1500;
-  Prof.begin('vegetacao'); updateVegetationCulling(); Prof.end('vegetacao');
+  Prof.begin('vegetacao'); updateVegetationCulling(); vbCull(); Prof.end('vegetacao');
   if (selBox.visible && ED.sel && ED.roots.get(ED.sel)) selBox.setFromObject(ED.roots.get(ED.sel));
   if (AE.on && AE.ready && typeof avRender === 'function') avRender(); else { Prof.begin('render'); postRender(false); Prof.end('render'); }
   edFrames++; edFpsT += dt; if (edFpsT > 0.5) { edFps = edFrames / edFpsT; edFrames = 0; edFpsT = 0; edEmit('fps', edFps); }

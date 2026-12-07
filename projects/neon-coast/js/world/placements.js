@@ -1023,16 +1023,18 @@ function roadsMedir(passo) {
                                 só as vias/cruzamentos tocados (malha da via inteira, remendos dos cruzamentos dentro da região, colisão dos pilares); reconstrução completa se a região for grande;
    roadsTerrenoMudou(caixa)     o mesmo para uma caixa {x0,x1,z0,z1} em metros;  terrenoAplicarDelta(idx,dh)  soma dh (m) ao terreno natural nos vértices idx e faz as vias reagirem (API do jogo / testes).
    ?nopistareage=1 desliga (o terreno esculpido não mexe nas vias, como antes do lote 3). Devolve {ms, vias, completo, partes} para medir. */
-const ROADS_SUJO = { ix0: 1e9, ix1: -1, iz0: 1e9, iz1: -1, ultimo: 0 };
+const ROADS_SUJO = { ix0: 1e9, ix1: -1, iz0: 1e9, iz1: -1, ultimo: 0, custo: 0 };   // ultimo = FIM da última reconformação; custo = quanto ela levou (ms)
 function roadsSujar(ix0, ix1, iz0, iz1) {
   const S = ROADS_SUJO; if (ix0 < S.ix0) S.ix0 = ix0; if (ix1 > S.ix1) S.ix1 = ix1; if (iz0 < S.iz0) S.iz0 = iz0; if (iz1 > S.iz1) S.iz1 = iz1;
 }
 function roadsProcessarSujo(opt) {
   const S = ROADS_SUJO; if (S.ix1 < 0) return null;
-  const agora = performance.now(); if (opt && opt.minMs && agora - S.ultimo < opt.minMs) return null;
+  // no arrasto a pausa conta do fim da anterior e cresce com o custo: com vias longas (>100 ms) o pincel não pode refazê-las em todo quadro
+  if (opt && opt.minMs && performance.now() - S.ultimo < Math.max(opt.minMs, S.custo * 3)) return null;
   const caixa = { x0: X0 + Math.max(0, S.ix0) * CS, x1: X0 + Math.min(NX, S.ix1) * CS, z0: Z0 + Math.max(0, S.iz0) * CS, z1: Z0 + Math.min(NZ, S.iz1) * CS };
-  S.ix0 = S.iz0 = 1e9; S.ix1 = S.iz1 = -1; S.ultimo = agora;
-  return roadsTerrenoMudou(caixa, opt);
+  S.ix0 = S.iz0 = 1e9; S.ix1 = S.iz1 = -1;
+  const t0 = performance.now(), r = roadsTerrenoMudou(caixa, opt); S.ultimo = performance.now(); S.custo = S.ultimo - t0;
+  return r;
 }
 function roadsRaizDe(id) {
   if (typeof ED !== 'undefined' && ED.roots && ED.roots.has(id)) return ED.roots.get(id);

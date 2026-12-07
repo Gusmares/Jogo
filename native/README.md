@@ -10,6 +10,7 @@ Precisa de UM compilador (nenhum está instalado hoje): Emscripten (`emcc`), Zig
 | Módulo | JS (referência) | C++ | Compilado/validado |
 |---|---|---|---|
 | `worldgen` (montanha procedural) | `engine/editor/world-gen.js` | `native/worldgen/worldgen.cpp` | **sim**: Zig 0.17.1, paridade com o JS em 15.840 pontos (diferença máx. 2e-13 m); 937 KB; **sem ganho**: grade 240×240 leva 11,6 ms no JS e 14,1 ms no WASM |
+| `roadcurv` (solver de curvatura das vias) | `roadLimitarCurvaturaVertical` em `projects/neon-coast/js/world/terrain.js` | `native/roadcurv/roadcurv.cpp` | **sim**: idêntico ao JS (diferença 0); só 7–15% mais rápido (≈ 3 ms numa atualização de via de ≈ 200 ms): permanece JS. Medições em `engine/docs/desempenho-editor.md` |
 
 **Leitura:** o pipeline funciona de ponta a ponta, mas o gerador de montanhas não ganha com C++ (é um clique, V8 já é rápido nessa conta e o libm do WASI pesa). Por isso continua em JS como padrão. O ganho esperado está em laços com milhões de iterações por quadro (itens 2 e 3 abaixo); a próxima candidata é o esculpir/LOD do terreno ou o culling de vegetação, medidas antes de portar.
 

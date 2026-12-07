@@ -93,7 +93,10 @@ async function start() {
         }
         console.log('EDITOR SELFTEST', JSON.stringify(r));
         const si = process.argv.indexOf('--script');                   // teste extra: roda um script dentro do editor e imprime o resultado
+        const pi = process.argv.indexOf('--cpuprofile'), dbg = editorWin.webContents.debugger;   // perfil de CPU (formato do DevTools) só durante o --script
+        if (r.ok && si > 0 && pi > 0) { dbg.attach('1.3'); await dbg.sendCommand('Profiler.enable'); await dbg.sendCommand('Profiler.setSamplingInterval', { interval: 200 }); await dbg.sendCommand('Profiler.start'); }
         if (r.ok && si > 0) { try { const out = await editorWin.webContents.executeJavaScript(fs.readFileSync(process.argv[si + 1], 'utf8')); console.log('EDITOR SCRIPT', JSON.stringify(out)); } catch (err) { console.log('EDITOR SCRIPT FALHOU', err.message); r.ok = false; } }
+        if (si > 0 && pi > 0 && dbg.isAttached()) { fs.writeFileSync(process.argv[pi + 1], JSON.stringify((await dbg.sendCommand('Profiler.stop')).profile)); dbg.detach(); }
         editorWin.__allowClose = true; app.exit(r.ok ? 0 : 3);
       } catch (err) { console.log('EDITOR SELFTEST FALHOU:', err.message); app.exit(4); }
     }, 500));
