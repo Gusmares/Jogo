@@ -1,0 +1,21 @@
+{
+  "formato": "neon-bench-manual",
+  "data": "2026-12-07T20:32:13.715Z",
+  "teste": "test:lod-veg-game",
+  "cena": "360 plantas de 40k triangulos em anel de 25-110 m (mapa legado)",
+  "antes": {
+    "triangulosRenderizados": 41940600,
+    "tris_por_planta": 39999
+  },
+  "depois": {
+    "triangulosRenderizados": 8660588,
+    "tris_por_planta_lod": 5945
+  },
+  "reducao": 0.794,
+  "lodTotal": {
+    "objetos": 151,
+    "triangulosAntes": 1479644,
+    "triangulosDepois": 357930,
+    "mb": 29.1
+  }
+}

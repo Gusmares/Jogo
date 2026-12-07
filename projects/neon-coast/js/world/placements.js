@@ -1155,6 +1155,13 @@ function mapNeedGLTF() {
   if (!mapNeedGLTF.p) mapNeedGLTF.p = new Promise((ok, fail) => { const s = document.createElement('script'); s.src = 'vendor/GLTFLoader.js'; s.onload = ok; s.onerror = () => fail(new Error('vendor/GLTFLoader.js')); document.head.appendChild(s); });
   return mapNeedGLTF.p;
 }
+/* LOD de objetos em lote (engine/tools/lod-objects.js): model.lod1.glb só com geometria; usa os materiais do modelo completo. Rollback: ?nolodveg=1 */
+const MAP_LODVEG = !/[?&]nolodveg=1/.test(location.search), MAP_GLB_LOD = new Map();
+function mapLoadGLBLod(id, file) {
+  const k = id + '/' + file;
+  if (!MAP_GLB_LOD.has(k)) MAP_GLB_LOD.set(k, mapNeedGLTF().then(() => new Promise((ok, fail) => new THREE.GLTFLoader().load('assets/objects/' + id + '/' + file, g => ok(g.scene), undefined, fail))));
+  return MAP_GLB_LOD.get(k);
+}
 function mapLoadGLB(id) {
   if (!MAP_GLB.has(id)) MAP_GLB.set(id, mapNeedGLTF().then(() => new Promise((ok, fail) => new THREE.GLTFLoader().load('assets/objects/' + id + '/model.glb', g => {
     g.scene.traverse(o => { if (o.isMesh) { o.castShadow = o.receiveShadow = true; const ms = Array.isArray(o.material) ? o.material : [o.material]; for (const m of ms) if (m.map) { m.map.anisotropy = 4; m.map.encoding = THREE.LinearEncoding; m.map.needsUpdate = true; } } });   // o jogo desenha em espaço linear (sem outputEncoding sRGB): textura de pack decodificada como sRGB saía escura demais (copas pretas)
@@ -1311,16 +1318,19 @@ function mapBatchColliders(defs, d0, bs, fp, meta) {
 function buildVegGroup(defs) {
   const d0 = defs[0], isG = d0.type === 'gltf';
   const tmplP = isG ? mapLoadGLB(d0.ref) : (() => { const t = mapBuildObject({ type: d0.type, ref: d0.ref, p: d0.p }); return t.userData.ready.then(() => t); })();
+  const lodP = isG && MAP_LODVEG ? mapLoadMeta(d0.ref).then(meta => meta && meta.lod && meta.lod[0] && meta.lod[0].file ? mapLoadGLBLod(d0.ref, meta.lod[0].file) : null).catch(() => null) : Promise.resolve(null);   // sem LOD (ou falha): lote como antes
   const onMissing = e => { if (isG) mapNoteMissing(d0.ref); else console.warn('Mapa: lote', d0.ref, e); };
-  tmplP.then(tmpl => {
+  Promise.all([tmplP, lodP]).then(([tmpl, lodT]) => {
     tmpl.updateMatrixWorld(true); const meshes = []; tmpl.traverse(o => { if (o.isMesh) meshes.push(o); });
     if (!meshes.length) return;
+    let lodMeshes = null; if (lodT) { lodT.updateMatrixWorld(true); const l2 = []; lodT.traverse(o => { if (o.isMesh) l2.push(o); }); if (l2.length === meshes.length) lodMeshes = l2; }   // só vale se a estrutura bate com o modelo completo
     const bb = new THREE.Box3().setFromObject(tmpl), bs = bb.getSize(new THREE.Vector3()), sY = defs.reduce((a, d) => a + (d.scale ? d.scale[1] : 1), 0) / defs.length;
     const H = bs.y * sY, fp = Math.max(bs.x, bs.z) * sY;                              // altura e maior lado típicos (m) já na escala do mapa
     const range = d0.range || clamp(50 + Math.max(H, fp * 0.6) * 28, 80, 240);        // modelo maior aparece de mais longe: capim e props ~80 m, arbusto ~95 m, árvore de 7 m+ ~240 m (teto: cada lote visível custa chamadas de desenho)
     const tree = isG && H >= 5;                                                        // árvore: alcance 3D x DRAW.treeMul + árvore-cartaz (IMP) além dele; resto: x DRAW.rangeMul
     const castBig = isG ? H >= 8 : true;                                              // só árvore grande projeta sombra (e só de perto: 80 m, foliage-lib.js); capim, flores, arbustos e props pequenos não
-    const cells = new Map(); for (const d of defs) { const k = Math.floor(d.pos[0] / MAP_INST_CELL) + ',' + Math.floor(d.pos[2] / MAP_INST_CELL); let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(d); }
+    const lodDist = clamp(range * 0.4, 30, 90), CELL = lodMeshes ? clamp(lodDist * 1.4, 40, 90) : MAP_INST_CELL;   // com LOD: células menores (a troca perto/longe é por célula)
+    const cells = new Map(); for (const d of defs) { const k = Math.floor(d.pos[0] / CELL) + ',' + Math.floor(d.pos[2] / CELL); let l = cells.get(k); if (!l) cells.set(k, l = []); l.push(d); }
     const R = new THREE.Object3D(), m = new THREE.Matrix4();
     for (const l of cells.values()) {
       let cx = 0, cz = 0; l.forEach(d => { cx += d.pos[0]; cz += d.pos[2]; }); cx /= l.length; cz /= l.length; let r = 0; l.forEach(d => { r = Math.max(r, Math.hypot(d.pos[0] - cx, d.pos[2] - cz)); });
@@ -1331,7 +1341,14 @@ function buildVegGroup(defs) {
         im.instanceMatrix.setUsage(THREE.StaticDrawUsage); im.matrixAutoUpdate = false;
         const cast = castBig; const leaf = (Array.isArray(ms.material) ? ms.material : [ms.material]).some(x => x.alphaTest > 0);   // folhagem com alpha não recebe sombra (evita acne em folha dupla face); trunco e props recebem
         im.castShadow = cast; im.receiveShadow = !leaf; im.frustumCulled = false; scene.add(im);   // folhagem com alpha: a sombra usa o mesmo corte (alphaTest) do material
-        if (typeof VEG_CHUNKS !== 'undefined') VEG_CHUNKS.push({ ref: d0.ref, n: l.length, mesh: im, cx, cz, r: r + Math.max(6, fp * 0.5), range: isG ? range : 520, cast, tree });
+        if (typeof VEG_CHUNKS !== 'undefined') VEG_CHUNKS.push({ ref: d0.ref, n: l.length, mesh: im, cx, cz, r: r + Math.max(6, fp * 0.5), range: isG ? range : 520, cast, tree, lodSide: lodMeshes ? 'near' : undefined, lodDist });
+        if (lodMeshes && typeof VEG_CHUNKS !== 'undefined') {   // versão simplificada da mesma célula: aparece além de lodDist (updateVegetationCulling)
+          const lm = lodMeshes[meshes.indexOf(ms)]; dfAttr(lm.geometry, range, tree);
+          const imF = new THREE.InstancedMesh(lm.geometry, mapInstMat(ms.material), l.length);
+          l.forEach((d, i) => { mapApplyTransform(R, d); R.updateMatrix(); imF.setMatrixAt(i, m.multiplyMatrices(R.matrix, lm.matrixWorld)); });
+          imF.instanceMatrix.setUsage(THREE.StaticDrawUsage); imF.matrixAutoUpdate = false; imF.castShadow = cast; imF.receiveShadow = !leaf; imF.frustumCulled = false; imF.visible = false; scene.add(imF);
+          VEG_CHUNKS.push({ ref: d0.ref, n: l.length, mesh: imF, cx, cz, r: r + Math.max(6, fp * 0.5), range: isG ? range : 520, cast, tree, lodSide: 'far', lodDist });
+        }
       }
     }
     if (tree) IMP.adicionar(d0.ref, meshes, bb, defs, range);                          // árvores-cartaz: células de 400 m montadas aos poucos (foliage-lib.js)

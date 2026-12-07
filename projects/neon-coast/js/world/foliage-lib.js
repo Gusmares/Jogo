@@ -158,7 +158,7 @@ function frondGeo(L,Wd,segs){
 const VEG_CHUNKS=[],_vf=new THREE.Frustum(),_vm=new THREE.Matrix4(),_vs=new THREE.Sphere();
 function updateVegetationCulling(){
   camera.updateMatrixWorld();_vm.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);_vf.setFromProjectionMatrix(_vm);const cp=camera.position,D=DRAW.cur;
-  for(const c of VEG_CHUNKS){const d=Math.hypot(c.cx-cp.x,c.cz-cp.z)-c.r;let v=d<c.range*(c.tree?D.treeMul:D.rangeMul);if(v){_vs.center.set(c.cx,Hq(c.cx,c.cz)+6,c.cz);_vs.radius=c.r+22;v=_vf.intersectsSphere(_vs)||d<60;}c.mesh.visible=v;if(c.cast)c.mesh.castShadow=d<80;}
+  for(const c of VEG_CHUNKS){const d=Math.hypot(c.cx-cp.x,c.cz-cp.z)-c.r;let v=d<c.range*(c.tree?D.treeMul:D.rangeMul);if(v&&c.lodSide){const dc=Math.hypot(c.cx-cp.x,c.cz-cp.z);v=c.lodSide==='near'?dc<c.lodDist:dc>=c.lodDist;}if(v){_vs.center.set(c.cx,Hq(c.cx,c.cz)+6,c.cz);_vs.radius=c.r+22;v=_vf.intersectsSphere(_vs)||d<60;}c.mesh.visible=v;if(c.cast)c.mesh.castShadow=d<80;}
   if(IMP.cells.length||IMP.fila.length)IMP.atualizar(cp,D);   // árvores-cartaz além do alcance 3D (DRAW.impostor)
   if(typeof capimRasteiro!=='undefined')capimRasteiro.atualizar(cp);
   if(FAR_CULL)updateFarCull();

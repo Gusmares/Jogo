@@ -23,3 +23,16 @@ Concluída em 07/12/2026. Plano completo: relatório de compatibilidade da conve
 2. **Golden do `test:roads`** (3/359): regenerar só com o OK do dono do mapa; hoje é "falha conhecida".
 3. **Conferir licenças** nos repositórios oficiais antes da Fase 1 (THIRD-PARTY.md).
 4. `test-economy.js` não foi reexecutado (abre Electron).
+
+---
+
+# Fase 1 — Meshoptimizer: LOD de objetos em lote
+
+Concluída em 07/12/2026.
+
+- **Ferramenta**: `npm run assets:lod` (`engine/tools/lod-objects.js`, `--dry` simula). Para cada objeto com >500 triângulos grava `model.lod1.glb` (só geometria, sem texturas) e o campo `lod` no `object.json`. Simplificador do meshoptimizer com UV e normal na métrica do erro; razão 0,15 (>8 mil tri), 0,25 (>2 mil), 0,4. Não altera o `model.glb`; pula esqueleto, animação, morph, Draco/meshopt.
+- **Resultado nos 227 objetos**: 151 LODs, 1.479.644 -> 357.930 triângulos (24%), 29 MB em arquivos de LOD; erro relativo 0,004–0,02. Plantas de 40 mil triângulos viram ~6 mil.
+- **Jogo**: `placements.js` (`buildVegGroup`) cria, por célula, a malha completa e a do LOD; `foliage-lib.js` (`updateVegetationCulling`) mostra a completa até `lodDist` (40% do alcance, 30–90 m) e a do LOD além. Os materiais (texturas) são os do modelo completo: sem memória de textura em dobro. Células de 40–90 m (em vez de 200) nos modelos com LOD. Sem `lod` no `object.json` (outro PC, sem assets) nada muda. **Rollback: `?nolodveg=1`.**
+- **Medido no jogo** (`npm run test:lod-veg-game`, 360 plantas de 40 mil triângulos): 41,9 M -> 8,7 M triângulos renderizados (-79%). Arquivo: `tools/bench/results/fase1-lod-veg.json`. **Não medi fps nem qualidade visual** (sem olhar a imagem); a troca é por célula, então pode haver "pop" visível: ajuste `lodDist` se incomodar.
+- **Impacto hoje no Vale do Sul**: o mapa atual tem 8 objetos e nenhuma planta de pack; o ganho aparece quando você pintar vegetação com o pincel (V) ou no mapa legado.
+- **Não feito**: compressão de GLB com meshopt (`EXT_meshopt_compression`): o `GLTFLoader` r128 do jogo já tem `setMeshoptDecoder`, mas nenhum GLB está comprimido e o decoder não está em `vendor/`; fica para quando a carga/memória pedir. LOD de árvores grandes (impostor já existe) e dos 40k de prédios não foi tocado.
