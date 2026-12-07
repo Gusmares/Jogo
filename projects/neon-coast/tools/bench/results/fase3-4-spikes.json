@@ -1,0 +1,172 @@
+{
+  "formato": "neon-bench",
+  "versao": 1,
+  "data": "2026-12-07T20:36:34.792Z",
+  "commit": "fb60fd0",
+  "runs": 3,
+  "maquina": {
+    "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+    "nucleos": 12,
+    "memoriaGB": 16,
+    "node": "v24.20.0",
+    "so": "win32 10.0.26300"
+  },
+  "metricas": {
+    "fisica.passo_us": {
+      "mediana": 5.122,
+      "min": 5.053,
+      "max": 5.357,
+      "ruido": 0.059
+    },
+    "fisica.curva_us": {
+      "mediana": 6.128,
+      "min": 6.103,
+      "max": 8.627,
+      "ruido": 0.412
+    },
+    "fisica.tombamento_us": {
+      "mediana": 6.099,
+      "min": 6,
+      "max": 6.205,
+      "ruido": 0.034
+    },
+    "mapa.json_ms": {
+      "mediana": 3.246,
+      "min": 3.042,
+      "max": 3.666,
+      "ruido": 0.192
+    },
+    "mapa.relevo_ms": {
+      "mediana": 11.137,
+      "min": 10.609,
+      "max": 11.814,
+      "ruido": 0.108
+    },
+    "prof.zona_off_ns": {
+      "mediana": 23.712,
+      "min": 22.892,
+      "max": 23.913,
+      "ruido": 0.043
+    },
+    "prof.zona_ns": {
+      "mediana": 593.481,
+      "min": 587.756,
+      "max": 604.501,
+      "ruido": 0.028
+    },
+    "jolt.carga_wasm_ms": {
+      "mediana": 97.013,
+      "min": 96.189,
+      "max": 97.975,
+      "ruido": 0.018
+    },
+    "jolt.passo_1carro_us": {
+      "mediana": 21.211,
+      "min": 20.9,
+      "max": 21.288,
+      "ruido": 0.018
+    },
+    "ref.t0_100_s": {
+      "mediana": 18.55,
+      "min": 18.55,
+      "max": 18.55,
+      "ruido": 0
+    },
+    "ref.vmax_kmh": {
+      "mediana": 99,
+      "min": 99,
+      "max": 99,
+      "ruido": 0
+    },
+    "jolt.passo_20carros_ms": {
+      "mediana": 0.258,
+      "min": 0.253,
+      "max": 0.264,
+      "ruido": 0.043
+    },
+    "jolt.passo_100carros_ms": {
+      "mediana": 1.288,
+      "min": 1.282,
+      "max": 1.289,
+      "ruido": 0.005
+    },
+    "rollover_inclinou70_ok": {
+      "mediana": 1,
+      "min": 1,
+      "max": 1,
+      "ruido": 0
+    },
+    "rollover_sem_nan_ok": {
+      "mediana": 1,
+      "min": 1,
+      "max": 1,
+      "ruido": 0
+    },
+    "rollover_inclinou_t_s": {
+      "mediana": 4.32,
+      "min": 4.32,
+      "max": 4.32,
+      "ruido": 0
+    },
+    "recast.carga_wasm_ms": {
+      "mediana": 35.544,
+      "min": 35.314,
+      "max": 36.731,
+      "ruido": 0.04
+    },
+    "mapa.janela_m": {
+      "mediana": 512,
+      "min": 512,
+      "max": 512,
+      "ruido": 0
+    },
+    "mapa.fracao_terra": {
+      "mediana": 1,
+      "min": 1,
+      "max": 1,
+      "ruido": 0
+    },
+    "navmesh.gerar_ms": {
+      "mediana": 63.105,
+      "min": 62.154,
+      "max": 66.126,
+      "ruido": 0.063
+    },
+    "navmesh.ok": {
+      "mediana": 1,
+      "min": 1,
+      "max": 1,
+      "ruido": 0
+    },
+    "caminho.consulta_us": {
+      "mediana": 30.256,
+      "min": 29.053,
+      "max": 31.448,
+      "ruido": 0.079
+    },
+    "caminho.sucesso_frac": {
+      "mediana": 1,
+      "min": 1,
+      "max": 1,
+      "ruido": 0
+    },
+    "caminho.pontos_medios_n": {
+      "mediana": 3.569,
+      "min": 3.569,
+      "max": 3.569,
+      "ruido": 0
+    },
+    "multidao.passo_200_ms": {
+      "mediana": 0.83,
+      "min": 0.822,
+      "max": 0.843,
+      "ruido": 0.025
+    },
+    "multidao.andando_frac": {
+      "mediana": 0.995,
+      "min": 0.995,
+      "max": 0.995,
+      "ruido": 0
+    }
+  }
+}

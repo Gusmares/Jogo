@@ -11,7 +11,8 @@
 const fs = require('fs'), path = require('path'), cp = require('child_process'), os = require('os');
 const raiz = path.resolve(__dirname, '..', '..');
 const dirRes = path.join(raiz, 'projects', 'neon-coast', 'tools', 'bench', 'results');
-const BENCHES = [{ nome: 'core', comando: 'node projects/neon-coast/tools/bench-core.js' }];
+const BENCHES = [{ nome: 'core', comando: 'node projects/neon-coast/tools/bench-core.js' }, { nome: 'jolt', comando: 'node engine/spikes/jolt-vehicles.mjs' }, { nome: 'recast', comando: 'node engine/spikes/recast-navmesh.mjs' }];
+const NEUTRA = /(_ok|_n|_frac|_m|_t_s)$|^ref./;   // contagens, flags e referências: não entram na regra de regressão
 const arg = n => { const i = process.argv.indexOf('--' + n); return i > 0 ? process.argv[i + 1] : null; };
 const mediana = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const git = () => { try { return cp.execSync('git rev-parse --short HEAD', { cwd: raiz }).toString().trim(); } catch (e) { return 'sem-git'; } };
@@ -23,7 +24,7 @@ function comparar(fa, fb) {
   for (const k of Object.keys(B.metricas)) {
     const a = A.metricas[k], b = B.metricas[k]; if (a === undefined) { console.log('  ' + k.padEnd(28) + '(nova) ' + b.mediana); continue; }
     const d = a.mediana ? (b.mediana - a.mediana) / a.mediana * 100 : 0, ruido = Math.max(a.ruido, b.ruido) * 100;
-    const ruim = d > lim && d > ruido * 1.5; if (ruim) regride++;
+    const ruim = !NEUTRA.test(k) && d > lim && d > ruido * 1.5; if (ruim) regride++;
     console.log('  ' + k.padEnd(28) + String(a.mediana).padStart(12) + String(b.mediana).padStart(12) + (d >= 0 ? '  +' : '  ') + d.toFixed(1).padStart(6) + '%  ruído ' + ruido.toFixed(0) + '%' + (ruim ? '  REGRIDE' : ''));
   }
   console.log(regride ? `\n${regride} métrica(s) regrediram` : '\nsem regressão além do limite'); process.exit(regride ? 1 : 0);

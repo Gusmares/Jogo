@@ -14,11 +14,15 @@ Todas as bibliotecas abaixo (ou candidatas) têm licença permissiva: exigem **m
 | fflate | `engine/editor/vendor/fflate.min.js` | MIT | pendente |
 | @electron/packager, electron-builder | empacotamento | MIT | pendente |
 
-## Candidatas (plano de evolução; **nenhuma instalada ainda**)
+## Em teste (devDependencies, só nos spikes; fora do jogo e do .exe)
 | Biblioteca | Fase | Licença | Conferida |
 |---|---|---|---|
-| Jolt Physics (`jolt-physics` 1.1.2, WASM) | 3 | MIT | npm |
-| Recast Navigation (`recast-navigation` 0.44.0; núcleo Recast/Detour é zlib) | 4 | MIT (wrapper) / zlib (núcleo) | npm (wrapper); núcleo pendente |
+| Jolt Physics (`jolt-physics` 1.1.2) | 3 | MIT | npm |
+| Recast Navigation (`recast-navigation` 0.44.0; o núcleo Recast/Detour é zlib, a conferir) | 4 | MIT (wrapper) | npm |
+
+## Candidatas (plano de evolução; **ainda não instaladas**)
+| Biblioteca | Fase | Licença | Conferida |
+|---|---|---|---|
 | FastNoise Lite (`fastnoise-lite` 1.1.1) | 6 | MIT | npm |
 | Effekseer (runtime WebGL) | 6 | MIT | pendente |
 | Ozz Animation | 6 (condicional) | zlib/MIT | pendente |

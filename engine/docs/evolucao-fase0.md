@@ -36,3 +36,36 @@ Concluída em 07/12/2026.
 - **Medido no jogo** (`npm run test:lod-veg-game`, 360 plantas de 40 mil triângulos): 41,9 M -> 8,7 M triângulos renderizados (-79%). Arquivo: `tools/bench/results/fase1-lod-veg.json`. **Não medi fps nem qualidade visual** (sem olhar a imagem); a troca é por célula, então pode haver "pop" visível: ajuste `lodDist` se incomodar.
 - **Impacto hoje no Vale do Sul**: o mapa atual tem 8 objetos e nenhuma planta de pack; o ganho aparece quando você pintar vegetação com o pincel (V) ou no mapa legado.
 - **Não feito**: compressão de GLB com meshopt (`EXT_meshopt_compression`): o `GLTFLoader` r128 do jogo já tem `setMeshoptDecoder`, mas nenhum GLB está comprimido e o decoder não está em `vendor/`; fica para quando a carga/memória pedir. LOD de árvores grandes (impostor já existe) e dos 40k de prédios não foi tocado.
+
+---
+
+# Fases 3 e 4 — spikes de Jolt e Recast (07/12/2026)
+
+Só **medição em Node, sem tocar no jogo**: `npm run spike:jolt`, `npm run spike:recast` (entram no `npm run bench`). `jolt-physics 1.1.2` e `recast-navigation 0.44.0` estão como devDependencies; **não estão em `vendor/` nem registradas no NeonSys**. Resultados em `tools/bench/results/fase3-4-spikes.json`. i5-10400F, Node 24.
+
+## Jolt (veículo com chassi 3D e suspensão por raio)
+| Métrica | Valor |
+|---|---|
+| Carregar o WASM | ≈ 100 ms (arquivo wasm-compat de 3,2 MB; o .wasm puro tem 2 MB) |
+| 1 carro, passo de 1/60 s | ≈ 21 µs |
+| 20 carros | 0,26 ms/passo (≈ 13 µs por carro) |
+| 100 carros | 1,3 ms/passo (≈ 13 µs por carro) |
+| Núcleo atual (referência, 120 Hz) | ≈ 4,8 µs por passo, ou ≈ 9,6 µs por 1/60 s |
+| Contato 3D com rampa lateral de 35° a 90 km/h | carro inclina ~70° e fica apoiado de lado; **capotamento completo não foi demonstrado** |
+
+**Leitura:** o Jolt custa **mais** que o núcleo atual por carro (≈ 1,4–2×), embora já inclua colisão 3D entre todos os carros e o mundo. O carro sintético não foi afinado (0–100 km/h em 18 s, topo 99 km/h): **não comparei sensação de direção**. Corpos dormem (Jolt precisa de `ActivateBody` ao receber comando). **O critério de decisão da Fase 3 ("melhora tombamento/colisão sem piorar fps nem feeling") não foi atingido; recomendo NÃO substituir o núcleo de carro.** Uso possível e barato: só colisão 3D de carroceria/props e ragdoll, mantendo o solver de pneus e motor atual. Decidir depois de afinar um cenário de capotamento de verdade.
+
+## Recast (navmesh de pedestres no relevo real do mapa atual)
+| Métrica | 512 m x 512 m | 1024 m x 1024 m |
+|---|---|---|
+| Gerar o navmesh (célula 1 m) | 64 ms | 351 ms |
+| Consulta de caminho | 35 µs | 37 µs |
+| Multidão (Detour Crowd), passo de 1/60 s | 200 agentes: 0,82 ms | 500 agentes: 1,53 ms |
+| Agentes andando / consultas com sucesso | 99,5% / 100% | 99,8% / 100% |
+
+Carga do WASM ≈ 35 ms (2 MB). Para comparar: o teste de densidade antigo caía a 22 fps com 300 NPCs (custo de IA + animação, não só movimento). **Leitura:** o movimento e a navegação de multidão são baratos; o gargalo dos NPCs é animação e IA. Limitações: o navmesh só vê o **relevo** (sem prédios, vias, pontes, props nem calçadas); falta ligar a obstáculos do mapa e decidir o que é caminhável. O mundo vivo está desligado no Vale do Sul (`LEGACY_CITY=false`), então não há onde plugar hoje. **Recomendação: seguir com a Fase 4 quando o mundo vivo voltar ao mapa novo.**
+
+## Fases não feitas e por quê
+- **Fase 2 (renderização/distância sem biblioteca)**: precisa de GPU parada e olhar o resultado; a linha de base de densidade ainda não foi medida. Ficou fora para não mexer no laço de desenho às cegas.
+- **Fase 5 (simulação por distância/arrays tipados)**: depende de o mundo vivo voltar ao Vale do Sul.
+- **Fase 6 (Effekseer, FastNoise Lite, Ozz) e Fase 7 (painéis no editor)**: condicionais ao perfil; nada instalado.
