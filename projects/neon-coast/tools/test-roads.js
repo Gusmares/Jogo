@@ -760,39 +760,44 @@ const netJ = (net, id) => net.junctions.find(j => j.id === id);
 function media2(a) { return a.reduce((p, q) => p + q, 0) / (a.length || 1); }
 function mk36() { const P = 36; return { type: new Uint8Array(P * P), y: new Float32Array(P * P), nx: new Float32Array(P * P), nz: new Float32Array(P * P), inlet: new Float32Array(P * P) }; }
 
-/* ---------- 11. o mapa real ---------- */
-{
-  const map = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'maps', 'vale-do-sul.json'), 'utf8'));
+/* ---------- 11. o mapa real e a rede de referência ---------- */
+/* O mapa do dono muda pelo editor: nele só valem as verificações que servem para QUALQUER desenho. Contagem de cruzamentos, rotas e valores
+   exatos das junções usam a cópia congelada em fixtures/roads-vias-referencia.json (mesmo relevo base do vale-do-sul). */
+for (const [nome, referencia] of [['mapa', false], ['referência', true]]) {
+  const origem = referencia ? path.join(__dirname, 'fixtures', 'roads-vias-referencia.json') : path.join(__dirname, '..', 'maps', 'vale-do-sul.json');
+  const map = JSON.parse(fs.readFileSync(origem, 'utf8'));
   const hf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'maps', 'vale-do-sul-height.json'), 'utf8')), buf = Buffer.from(hf.samples, 'base64'), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
   const H = (x, z) => { const fx = (x - hf.x) / hf.step, fz = (z - hf.z) / hf.step, ix = Math.max(0, Math.min(hf.width - 2, Math.floor(fx))), iz = Math.max(0, Math.min(hf.height - 2, Math.floor(fz))), tx = fx - ix, tz = fz - iz;
     const g = (a, b) => hf.min + dv.getUint16(((iz + b) * hf.width + ix + a) * 2) * (hf.max - hf.min) / 65535; return (g(0, 0) * (1 - tx) + g(1, 0) * tx) * (1 - tz) + (g(0, 1) * (1 - tx) + g(1, 1) * tx) * tz; };
-  const vias = map.objects.filter(o => o.ref === 'via-spline').map(o => Object.assign({ id: o.id }, o.p));
-  ok(vias.length >= 2, 'mapa: ' + vias.length + ' vias-spline');
+  const vias = referencia ? map.vias : map.objects.filter(o => o.ref === 'via-spline').map(o => Object.assign({ id: o.id }, o.p));
+  if (referencia) ok(vias.length === 3, nome + ': ' + vias.length + ' vias-spline');
   const tempos = []; let net = null, lancou = false;
   try { for (let i = 0; i < 5; i++) { const t0 = performance.now(); net = R.build(R.resolveVias(vias), { terrainHeight: H }); tempos.push(performance.now() - t0); } } catch (e) { lancou = true; console.error(e); }
-  ok(!lancou && net, 'mapa: a rede constrói sem exceção');
+  ok(!lancou && net, nome + ': a rede constrói sem exceção');
   if (net) {
-    ok(Object.values(net.roads).every(r => finitoRoad(r) === null), 'mapa: nenhum NaN nas vias');
-    ok(net.junctions.length >= 2 && net.junctions.every(j => j.polygonValid && j.area > 0 && R.geom.polySimple(j.pavement)), 'mapa: ' + net.junctions.length + ' cruzamentos (T), todos com polígono válido');
-    ok(linksOk(net) === 0, 'mapa: todos os links do grafo válidos');
-    ok(net.report.list.every(q => !(q.severity === 'error' && /link|faixa|conector|polígono|área/.test(q.msg))), 'mapa: nenhum erro de topologia (erros de curva vêm do ponto de controle cru, sem o arredondamento do jogo)');
-    const principal = vias.find(v => net.junctions.every(j => j.arms.filter(a => a.roadId === v.id).length === 2));
-    const trechos = Object.values(net.roads).filter(r => r.parent && r.parent === principal?.id).sort((a,b) => a.s0-b.s0);
-    const faixas = r => (r?.laneIds || []).map(id => net.lanes[id]).filter(l => l.kind === 'driving' && l.direction === 1);
-    const inicio = faixas(trechos[0]), fim = faixas(trechos.at(-1));
-    const interliga = (de,para) => de.some(a => para.some(b => R.route(a.id, b.id, { net }) !== null));
-    ok(trechos.length >= 3 && interliga(inicio,fim), 'mapa: rota pela via principal atravessa os dois T');
-    const ramais = Object.values(net.roads).filter(r => r.parent && r.parent !== principal?.id).flatMap(faixas);
-    ok(interliga(inicio,ramais), 'mapa: rota sai da via principal e entra num ramal pelo T');
-    ok(med(tempos) < 3000, 'mapa: build mediana ' + med(tempos).toFixed(0) + ' ms (limite folgado 3 s)');
-    info('mapa:', net.stats.roads, 'trechos', net.stats.lanes, 'faixas', net.stats.junctions, 'cruzamentos; erros/avisos de curva (ponto cru)', net.report.errors + '/' + net.report.warnings, '; build mediana', med(tempos).toFixed(0), 'ms');
-    {   /* junções como o jogo as constrói (maxJunctionHeight 1): ids, tipo, área, raio e recortes iguais aos de antes do item 14 */
+    ok(Object.values(net.roads).every(r => finitoRoad(r) === null), nome + ': nenhum NaN nas vias');
+    ok((!referencia || net.junctions.length >= 2) && net.junctions.every(j => j.polygonValid && j.area > 0 && R.geom.polySimple(j.pavement)), nome + ': ' + net.junctions.length + ' cruzamentos, todos com polígono válido');
+    ok(linksOk(net) === 0, nome + ': todos os links do grafo válidos');
+    ok(net.report.list.every(q => !(q.severity === 'error' && /link|faixa|conector|polígono|área/.test(q.msg))), nome + ': nenhum erro de topologia (erros de curva vêm do ponto de controle cru, sem o arredondamento do jogo)');
+    if (referencia) {
+      const principal = vias.find(v => net.junctions.every(j => j.arms.filter(a => a.roadId === v.id).length === 2));
+      const trechos = Object.values(net.roads).filter(r => r.parent && r.parent === principal?.id).sort((a,b) => a.s0-b.s0);
+      const faixas = r => (r?.laneIds || []).map(id => net.lanes[id]).filter(l => l.kind === 'driving' && l.direction === 1);
+      const inicio = faixas(trechos[0]), fim = faixas(trechos.at(-1));
+      const interliga = (de,para) => de.some(a => para.some(b => R.route(a.id, b.id, { net }) !== null));
+      ok(trechos.length >= 3 && interliga(inicio,fim), nome + ': rota pela via principal atravessa os dois T');
+      const ramais = Object.values(net.roads).filter(r => r.parent && r.parent !== principal?.id).flatMap(faixas);
+      ok(interliga(inicio,ramais), nome + ': rota sai da via principal e entra num ramal pelo T');
+    }
+    ok(med(tempos) < 3000, nome + ': build mediana ' + med(tempos).toFixed(0) + ' ms (limite folgado 3 s)');
+    info(nome + ':', net.stats.roads, 'trechos', net.stats.lanes, 'faixas', net.stats.junctions, 'cruzamentos; erros/avisos de curva (ponto cru)', net.report.errors + '/' + net.report.warnings, '; build mediana', med(tempos).toFixed(0), 'ms');
+    if (referencia) {   /* junções como o jogo as constrói (maxJunctionHeight 1): ids, tipo, área, raio e recortes iguais aos de antes do item 14 */
       const jogo = R.build(R.resolveVias(vias), { terrainHeight: H, maxJunctionHeight: 1 });
       const esperado = [{"id":"J|viah+viai@-406,2536","kind":"T","area":447.6847,"rho":10.4,"cuts":"19.5228,15.9256,16.9019"},{"id":"J|viah+viai@-57,2125","kind":"T","area":232.6579,"rho":3.64,"cuts":"10.6026,9.263,12.6069"},{"id":"J|viai+viaj@-405,2117","kind":"rotatoria","area":333.9643,"rho":5.6,"cuts":"13.8994,13.8994,13.8994,13.8994"},{"id":"J|viai+viaj@-64,2104","kind":"rotatoria","area":239.8748,"rho":5.6,"cuts":"10.3154,10.3154,10.3154,10.3154"}];
       const obtido = jogo.junctions.map(j => ({ id: j.id, kind: j.kind, area: j.area, rho: j.rho, cuts: j.arms.map(x => x.cutR).join(",") }));
-      ok(JSON.stringify(obtido) === JSON.stringify(esperado), "mapa real: ids, tipos, áreas, raios e recortes das " + obtido.length + " junções idênticos ao anterior" + (JSON.stringify(obtido) === JSON.stringify(esperado) ? "" : " (" + JSON.stringify(obtido) + ")"));
+      ok(JSON.stringify(obtido) === JSON.stringify(esperado), nome + ": ids, tipos, áreas, raios e recortes das " + obtido.length + " junções idênticos ao anterior" + (JSON.stringify(obtido) === JSON.stringify(esperado) ? "" : " (" + JSON.stringify(obtido) + ")"));
     }
-    const s = R.save(); ok(R.load(s).ok && R.save() === s, 'mapa: save/load round-trip (' + (s.length / 1024).toFixed(0) + ' KB)');
+    const s = R.save(); ok(R.load(s).ok && R.save() === s, nome + ': save/load round-trip (' + (s.length / 1024).toFixed(0) + ' KB)');
   }
 }
 
