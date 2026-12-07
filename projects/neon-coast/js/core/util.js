@@ -22,6 +22,39 @@ const smin=(a,b,k)=>{const h=clamp(0.5+0.5*(b-a)/k,0,1);return lerp(b,a,h)-k*h*(
    NOBATCH = true desliga TODAS de uma vez (também com ?nobatch=1 na URL, para medir antes/depois); cada uma tem seu interruptor no topo do arquivo dela. */
 const NOBATCH = typeof location !== 'undefined' && /[?&]nobatch=1/.test(location.search);
 const FAR_CULL = !NOBATCH && true;       // blocos estáticos (terreno, cidade) inteiros além da névoa (fog.far) não são desenhados: seriam só cor de névoa. Função: updateFarCull (foliage-lib.js)
+/* ---- DRAW: distância de renderização (draw distance) ----
+   Todas as distâncias que limitam o que se vê, agrupadas e ajustáveis em tempo de execução, sem UI:
+     ?draw=baixo|padrao|alto na URL, ou window.setDrawDistance('baixo'|'padrao'|'alto') (DRAW.set). 'baixo' = o comportamento de antes (rollback).
+   far        câmera: plano distante (m). O domo do céu fica em 2600 e o composto das nuvens acompanha o far (sky.js).
+   fogNear/fogFar   soma, em bom tempo e só em mapas de relevo (HorizonteVale), ao fog base 150/1200 (sky.js, enquadrar). Chuva/neblina ignoram (visibilidade 0): continua curto.
+   rangeMul   multiplicador do alcance de vegetação/props em lote (cada lote some por DITHER nos últimos 28% do alcance, sem corte seco). treeMul: só árvores (copa grande).
+   impostor   alcance (m) das árvores-cartaz (billboards) além do alcance 3D; 0 desliga. dither: 1 liga a dissolução por ruído de tela (0 = corte seco de antes).
+   capimMul   alcance do capim rasteiro (vegetation.js).   terrenoMargem/terrenoDist: erro extra (m) do LOD do terreno entre terrenoDist[0..1] (terrain.js).
+   terrenoPo  polygonOffset (unidades de profundidade) do terreno: com far grande, vias/decalques não brigam com o terreno na distância.
+   streamMs   orçamento por quadro (ms) para criar blocos novos (capim, árvores-cartaz); streamMax: teto quando o próximo bloco já seria visível (sem buraco); aheadS: antecipa o movimento (s) na ordem de criação. */
+const DRAW = (() => {
+  const P = {
+    baixo:  { far: 2800, fogNear: 190, fogFar: 1000, rangeMul: 1,    treeMul: 1,   impostor: 0,    dither: 0, capimMul: 1,    terrenoMargem: 5,  terrenoDist: [950, 2100], terrenoPo: 0, streamMs: 4,   streamMax: 4,   aheadS: 0 },
+    padrao: { far: 7000, fogNear: 260, fogFar: 3600, rangeMul: 1.35, treeMul: 1.5, impostor: 5200, dither: 1, capimMul: 1.25, terrenoMargem: 14, terrenoDist: [950, 4200], terrenoPo: 1, streamMs: 1.5, streamMax: 3.5, aheadS: 1.6 },
+    alto:   { far: 9500, fogNear: 320, fogFar: 5400, rangeMul: 1.8,  treeMul: 2,   impostor: 7500, dither: 1, capimMul: 1.5,  terrenoMargem: 24, terrenoDist: [950, 6000], terrenoPo: 1, streamMs: 1.5, streamMax: 3.5, aheadS: 2.0 }
+  };
+  const q = typeof location !== 'undefined' ? /[?&]draw=(alto|padrao|baixo)(?:&|$)/.exec(location.search) : null;
+  const D = {
+    presets: P, name: q ? q[1] : 'padrao', cur: null, fadeStart: 0.72,
+    uDf: { value: new THREE.Vector4(0.72, 0, 1, 1) },       // x início do fade (fração do alcance), y liga o dither, z/w multiplicadores (pequena/árvore) — lidos pelos shaders de folhagem
+    onChange: [],
+    set(nome) {
+      if (!P[nome]) return D.name;
+      D.name = nome; D.cur = P[nome]; const u = D.uDf.value; u.set(D.fadeStart, D.cur.dither ? 1 : 0, D.cur.rangeMul, D.cur.treeMul);
+      if (typeof camera !== 'undefined' && camera && camera.far !== D.cur.far) { camera.far = D.cur.far; camera.updateProjectionMatrix(); }
+      for (const f of D.onChange) { try { f(D.cur, nome); } catch (e) { console.warn('DRAW.onChange', e); } }
+      return nome;
+    }
+  };
+  D.set(D.name);
+  if (typeof window !== 'undefined') window.setDrawDistance = n => D.set(n);
+  return D;
+})();
 const FARC = [];
 function farCullAdd(m) {
   if (!FAR_CULL || !m || !(m.isMesh || m.isLineSegments) || m.isSkinnedMesh) return m;

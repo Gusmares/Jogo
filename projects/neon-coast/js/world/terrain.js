@@ -530,6 +530,26 @@ function roadAjustarEncontros(){
     }
   }
 }
+/* Item 10 (G8): cut/fill com talude de inclinação limitada (Roads.daylight: corte 1V:1,5H, aterro 1V:2H, cantos suaves) no lugar do degradê antigo,
+   e ponte/túnel (Roads.structureRuns: via >4 m acima ou >6 m abaixo do terreno por >=20/30 m) SEM corte nem aterro: sob ponte o terreno fica livre, sobre túnel fica
+   intacto. Tudo em tempo de carga sobre HG: Hq, a malha e o LOD do terreno leem o mesmo HG, e o heightfield salvo não é tocado. ?noroads2=1 ou ?nocutfill=1 = degradê antigo. */
+const ROADS_CUTFILL_ON=typeof Roads!=='undefined'&&typeof Roads.daylight==='function'&&!(typeof location!=='undefined'&&/[?&](noroads2|nocutfill)=1/.test(location.search));
+// folga da plataforma do terreno sob o asfalto (m): a malha do asfalto fica a y+.065 (borda abaulada ~y-.03), então .12 deixa >= 9 cm de folga e o degrau visível cai de ~34 para ~9 cm
+const ROAD_DROP_ASFALTO=.12;
+function roadMarcarEstruturas(){
+  const taper=Roads.CUTFILL.structTaper;
+  for(const pf of ROAD_BEDS.values()){
+    if(!pf)continue;
+    const am=pf.amostras,runs=Roads.structureRuns(am.map(a=>a.roadS),am.map(a=>a.roadObra));
+    pf.estruturas=runs;
+    for(const a of am){
+      let est=null,dist=Infinity;
+      for(const q of runs){const d=Math.max(0,q.s0-a.roadS,a.roadS-q.s1);if(d<dist){dist=d;if(d===0)est=q.kind;}}
+      a.roadEstrutura=est;a.roadDistEstr=dist;
+      a.roadLivre=!!est||dist<taper;   // terreno solto da via aqui (ponte/túnel ou rampa de saída): pistas de terra e taludes não se apoiam nele
+    }
+  }
+}
 function aplicarTerrenoVias(objetos){
   for(const [i,delta] of ROAD_TERRAIN)HG[i]-=delta;
   const alterados=new Set(ROAD_TERRAIN.keys());
@@ -549,6 +569,8 @@ function aplicarTerrenoVias(objetos){
   }
   for(const id of vias.keys())obterPerfil(id);
   roadAjustarEncontros();
+  if(ROADS_CUTFILL_ON)roadMarcarEstruturas();
+  const CF=ROADS_CUTFILL_ON?Roads.CUTFILL:null;
   for(const def of vias.values()){
     const perfil=ROAD_BEDS.get(def.id);
     if(!perfil)continue;
@@ -566,7 +588,7 @@ function aplicarTerrenoVias(objetos){
           if(!ROAD_CELLS.has(key))ROAD_CELLS.set(key,[]);
           ROAD_CELLS.get(key).push(segmento);
         }
-      if(k%4&&k!==amostras.length-1)continue;
+      if(CF||(k%4&&k!==amostras.length-1))continue;   // com o item 10 o terreno é moldado por Roads.shapeTerrain (abaixo)
       const inicio=amostras[Math.max(0,k-(k%4||4))];
       const vx=b.x-inicio.x,vz=b.z-inicio.z,dist2=vx*vx+vz*vz;
       if(dist2<1e-8)continue;
@@ -583,6 +605,11 @@ function aplicarTerrenoVias(objetos){
           alvos.set(i,{d,y:lerp(inicio.y,b.y,t)-.28,peso});
       }
     }
+  }
+  if(CF){
+    const deltas=Roads.shapeTerrain({HG,W1,NX,NZ,X0,Z0,CS,roads:[...vias.values()].map(def=>ROAD_BEDS.get(def.id)).filter(Boolean).map(p=>({amostras:p.amostras,largura:p.largura,calcada:p.calcada,drop:p.tipo==='terra'?.28:ROAD_DROP_ASFALTO}))});
+    for(const [i,d] of deltas){HG[i]+=d;ROAD_TERRAIN.set(i,d);alterados.add(i);}
+    return alterados;
   }
   for(const [i,{y,peso}] of alvos){
     const base=HG[i];HG[i]=lerp(base,y,peso);ROAD_TERRAIN.set(i,HG[i]-base);alterados.add(i);
@@ -611,7 +638,7 @@ function roadSurfaceAt(x,z,ignorarId,ignorarTrecho){
     const y=lerp(a.y,b.y,t)+.065+(acesso?.elevacao??0)+(d>pista*escala?.08*rampa:0);
     let height=y;
     let prioridade=2-d/(limite*escala);
-    if(tipo==='terra'){
+    if(tipo==='terra'&&!(a.roadLivre||b.roadLivre)){
       const lateral=d/(pista*escala);
       const emenda=acesso?1-smooth(0,Math.min(4,perfil.largura*.5),acesso.distancia):0;
       const peso=lerp(misturaBeiraTerra(lateral,estacao,perfil),bordaEstradaTerra(lateral,perfil.largura),emenda);
@@ -760,12 +787,12 @@ function terrenoLodIniciar(T){
     renderer.getDrawingBufferSize(v2);const cp=camera.position,fov=camera.fov,H=Math.max(1,v2.y);
     if(!sujo&&!forcar&&ult&&ult.fov===fov&&ult.h===H&&Math.hypot(cp.x-ult.x,cp.y-ult.y,cp.z-ult.z)<2)return;
     const t0=performance.now();ult={x:cp.x,y:cp.y,z:cp.z,fov,h:H};sujo=false;atualizacoes++;
-    const K=H/(2*Math.tan(fov*Math.PI/360)),LIM=lod.limiarPx;
+    const K=H/(2*Math.tan(fov*Math.PI/360)),LIM=lod.limiarPx,DC=DRAW.cur;
     for(const t of ts){
       const dx=cp.x<t.rx0?t.rx0-cp.x:cp.x>t.rx1?cp.x-t.rx1:0,dz=cp.z<t.rz0?t.rz0-cp.z:cp.z>t.rz1?cp.z-t.rz1:0,dy=cp.y>t.hmax?cp.y-t.hmax:cp.y<t.hmin?t.hmin-cp.y:0;
       const d=Math.hypot(dx,dz,dy),k=K/Math.max(1,d),e=t.err;
       // O relevo distante ganha margem em metros, sempre limitado pelo erro na tela.
-      const margem=HorizonteVale.relevo?5*smooth(950,2100,d):0;
+      const margem=HorizonteVale.relevo?DC.terrenoMargem*smooth(DC.terrenoDist[0],DC.terrenoDist[1],d):0;   // DRAW: baixo = 5 m entre 950–2100 m (antes); padrão 14 m até 4,2 km (o erro em pixels continua o limite)
       const TETO=t.costeiro?lod.erroCostaM:lod.erroMaxM+margem;
       let l=t.lv;
       if(e[l]*k>LIM*1.25||e[l]>TETO){while(l>0&&(e[l]*k>LIM||e[l]>TETO))l--;}
@@ -793,6 +820,7 @@ function terrenoLodIniciar(T){
   }
   const lod={on,passos:LOD_PASSOS,limiarPx:1.5,erroMaxM:3,erroCostaM:.2,update,stats,refresh};
   for(const t of ts)calcular(t);
+  DRAW.onChange.push(()=>update(true));   // trocar o preset reavalia os níveis na hora
   T.lod=lod;T.lodRefresh=refresh;
 }
 /* ?nolod=1 (ou ?nobatch=1) = todos os ladrilhos no nível 0 (malha cheia), para medir antes/depois */
@@ -830,6 +858,8 @@ if(SceneRuntime.city) {
   g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
   const tmat=soloPBR.terreno(),TT=8,tw=Math.ceil(NX/TT),th=Math.ceil(NZ/TT);
+  /* DRAW.terrenoPo: com far de km, a resolução da profundidade (d²/(near·2²⁴): ~2 m a 4 km) faz vias/decalques (poucos cm acima do solo) brigarem com o terreno; empurrar o terreno N unidades de profundidade para trás resolve (offset em unidades = escala com a distância; perto é < 1 mm) */
+  {const po=c=>{tmat.polygonOffset=c.terrenoPo>0;tmat.polygonOffsetFactor=0;tmat.polygonOffsetUnits=c.terrenoPo*2;};po(DRAW.cur);DRAW.onChange.push(po);}
   marcasAreia.configurar(g,tmat);
   TERRAIN.geo=g;TERRAIN.tw=tw;TERRAIN.th=th;
   for(let bz=0;bz<TT;bz++)for(let bx=0;bx<TT;bx++){

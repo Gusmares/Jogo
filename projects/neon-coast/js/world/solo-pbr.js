@@ -34,6 +34,33 @@ const superficieMarGLSL=`
     return swell*mix(.045,.48,seaState)*atten+coastalHeightAt(point,time).x;
   }
 `;
+/* TEXSCALE:INICIO
+   Escala das texturas PBR do mundo (pedido do dono: "aumentar umas 3 vezes"). UM só lugar com os metros por tile de cada material e os pesos de ampliação.
+   `?texscale=N` (1..4, padrão 3): N=1 = comportamento antigo (shader e tiles idênticos, sem camada de detalhe); N=3 = tiles ~3x maiores em metros.
+   Material com peso 1 cresce N vezes; peso 0,5 cresce 1+(N-1)/2 (rocha de 6,7 m já era grande; calçada/paralelepípedo têm pedras de tamanho físico). As MARCAÇÕES
+   da via (faixas, atlas do GLB), as gotas da chuva (tamanho físico do respingo), marcas de pneu/pegada (Soil, em mundo, 12,5 cm) e a fachada de escritório NÃO usam isto.
+   Camada de detalhe: a mesma textura a 1/DETALHE.razao do tile (alta frequência, só albedo/normal, modulada de forma neutra: razão cor/média) com fade por distância. */
+const TEXSCALE=(()=>{
+  const PADRAO=3,MIN=1,MAX=4;
+  const busca=typeof location!=='undefined'&&location&&typeof location.search==='string'?location.search:'';
+  const m=/[?&]texscale=([^&#]*)/.exec(busca);
+  let n=PADRAO;
+  if(m){const v=parseFloat(m[1]);if(Number.isFinite(v))n=Math.min(MAX,Math.max(MIN,v));}
+  const ativo=n>1.0001;
+  /* metros por tile ANTES da ampliação (derivados dos multiplicadores de uv antigos: terreno uv = x*0,1, estrada/areia/pacote em metros) */
+  const BASE={grama:10/4.2,terra:10/3.8,rocha:10/1.5,celulas:10/1.45,pacote:1/.48,falesia:1/.26,areia:1/.5,estrada:1/.19,estradaBarro:1/(.19*.82),asfaltoEmenda:4,
+    pbr_calcada:3,pbr_paralelo_ocre:2,pbr_paralelo_cinza:2,pbr_pedra_arredondada:3,pbr_pedra_terra:3,pbr_pedra_escura:2.5,pbr_areia_pedras:2.5,pbr_brita:2,pbr_solo_musgo:2.5};
+  const PESO={grama:1,terra:1,rocha:.5,celulas:.67,pacote:1,falesia:.5,areia:1,estrada:.8,estradaBarro:.8,asfaltoEmenda:0,   // asfaltoEmenda 0: o remendo de cruzamento tem de casar com o asfalto das vias (atlas do GLB, que tem as marcações): fica em 1x
+    pbr_calcada:.5,pbr_paralelo_ocre:.5,pbr_paralelo_cinza:.5,pbr_pedra_arredondada:1,pbr_pedra_terra:1,pbr_pedra_escura:1,pbr_areia_pedras:1,pbr_brita:1,pbr_solo_musgo:1};
+  const mult=nome=>1+(n-1)*(Object.prototype.hasOwnProperty.call(PESO,nome)?PESO[nome]:1);
+  const DETALHE={razao:6,albedo:.5,normal:.55,perto:[10,34]};   // tile de detalhe = tile/razao; força do albedo (razão cor/média) e do normal; fade (m) a partir da câmera
+  return {n,ativo,PADRAO,MIN,MAX,BASE,PESO,DETALHE,
+    mult,                                                     // fator de ampliação do material (1 = antigo)
+    metros:nome=>BASE[nome]*mult(nome),                       // metros por tile depois da ampliação
+    sobre:(nome,antigo)=>antigo/mult(nome),                   // multiplicador de uv antigo -> novo (uv de mundo menor = tile maior)
+    glsl:(nome,antigo)=>(antigo/mult(nome)).toFixed(5)};
+})();
+/* TEXSCALE:FIM */
 const soloPBR=(()=>{
   const cache=new Map(),N=256,mascara=N-1;
   const l=(a,b,t)=>a+(b-a)*t,clamp01=v=>Math.min(1,Math.max(0,v));
@@ -119,6 +146,70 @@ const soloPBR=(()=>{
     pacote.albedo.encoding=THREE.sRGBEncoding;
     cache.set(tipo,pacote);return pacote;
   }
+  /* cor média (linear) de uma imagem: reduções sucessivas pela metade (caixa exata) até 32x32 e média no espaço linear. Alimenta a camada de detalhe (razão cor/média). */
+  function mediaLinear(imagem,srgb=true){
+    try{
+      let w=imagem.width||imagem.naturalWidth,h=imagem.height||imagem.naturalHeight;
+      if(!w||!h||typeof document==='undefined')return null;
+      let fonte=imagem;
+      while(w>32||h>32){
+        w=Math.max(32,w>>1);h=Math.max(32,h>>1);
+        const c=document.createElement('canvas');c.width=w;c.height=h;
+        c.getContext('2d').drawImage(fonte,0,0,w,h);fonte=c;
+      }
+      const d=fonte.getContext?fonte.getContext('2d').getImageData(0,0,w,h).data:null;
+      if(!d)return null;
+      const soma=[0,0,0],lin=v=>{v/=255;return srgb?(v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4)):v;};
+      for(let i=0;i<d.length;i+=4){soma[0]+=lin(d[i]);soma[1]+=lin(d[i+1]);soma[2]+=lin(d[i+2]);}
+      const n=d.length/4;
+      return soma.map(v=>Math.max(.02,v/n));
+    }catch(e){return null;}
+  }
+  /* camada de detalhe (só com TEXSCALE.ativo): GLSL injetado no terreno/areia. A razão cor/média (detMedia*) torna a modulação neutra; as UVs giram 37 graus e são deformadas por
+     ruído de baixa frequência (macro/local), então o detalhe não forma grade nem alinha com o tile macro. Sem sampler novo (as unidades de textura do terreno já estão no limite). */
+  const D=TEXSCALE.DETALHE,f5=v=>v.toFixed(5);
+  const DET_SOLO_GLSL=TEXSCALE.ativo?`
+        perDet=(1.0-smoothstep(${D.perto[0].toFixed(1)},${D.perto[1].toFixed(1)},length(vViewPosition)))*detForca;
+        if(perDet>.01){   // o material dominante (grama/terra/rocha) a 1/razão do tile
+          float wG=(1.0-solo)*(1.0-pedra),wT=solo*(1.0-pedra),wR=pedra;
+          float mxD=max(wG,max(wT,wR)),mnD=min(wG,min(wT,wR)),mdD=wG+wT+wR-mxD-mnD;
+          float confD=smoothstep(.0,.35,mxD-mdD)*perDet*mix(.65,1.0,local);
+          vec2 baseD=mat2(.8,.6,-.6,.8)*sandWorld.xz+vec2(macro,local)*2.0+vec2(7.3,3.1);
+          vec3 corD;vec2 nD;
+          if(wG>=wT&&wG>=wR){
+            vec2 uD=baseD*${f5(D.razao*.42/TEXSCALE.mult('grama'))};
+            corD=mapTexelToLinear(texture2D(map,uD)).rgb/detMediaG;nD=texture2D(normalMap,uD).xy-.5;
+          }else if(wT>=wR){
+            vec2 uD=baseD*${f5(D.razao*.38/TEXSCALE.mult('terra'))};
+            corD=mapTexelToLinear(texture2D(pbrTerra,uD)).rgb/detMediaT;nD=texture2D(pbrNTerra,uD).xy-.5;
+          }else{
+            vec2 uD=baseD*${f5(D.razao*.15/TEXSCALE.mult('rocha'))};
+            corD=mapTexelToLinear(texture2D(pbrRocha,uD)).rgb/detMediaR;nD=texture2D(pbrNRocha,uD).xy-.5;
+          }
+          nD=vec2(.8*nD.x+.6*nD.y,-.6*nD.x+.8*nD.y);
+          diffuseColor.rgb*=mix(vec3(1.0),clamp(corD,vec3(.45),vec3(2.2)),confD*${f5(D.albedo)});
+          pbrNormal.xy+=nD*confD*${f5(D.normal)};
+        }`:'';
+  const DET_AREIA_GLSL=TEXSCALE.ativo?`
+          if(perDet>.01){   // grão da areia a 1/razão do tile
+            vec2 uA=(mat2(.8,.6,-.6,.8)*sandWorld.xz+vec2(macro,local)*2.0+vec2(11.7,5.3))*${f5(D.razao*.5/TEXSCALE.mult('areia'))};
+            vec3 corA=mapTexelToLinear(texture2D(sandColor,uA)).rgb/detMediaA;
+            vec2 nA=texture2D(sandNormal,uA).xy-.5;nA=vec2(.8*nA.x+.6*nA.y,-.6*nA.x+.8*nA.y);
+            float confA=perDet*mix(.65,1.0,local);
+            tomAreia*=mix(vec3(1.0),clamp(corA,vec3(.45),vec3(2.2)),confA*${f5(D.albedo)});
+            normalAreia.xy+=nA*confA*${f5(D.normal)};
+          }`:'';
+  const DET_ESTRADA_GLSL=TEXSCALE.ativo?`
+        {   // cascalho da pista: grão a 1/razão do tile (a lama/poça apaga o detalhe)
+          float perE=(1.0-smoothstep(${D.perto[0].toFixed(1)},${D.perto[1].toFixed(1)},length(vViewPosition)))*detForcaE*(1.0-smoothstep(.45,.9,lama));
+          if(perE>.01){
+            vec2 uE=(mat2(.8,.6,-.6,.8)*xz+vec2(manchas)*2.0+vec2(5.1,9.7))*${f5(D.razao*.19/TEXSCALE.mult('estrada'))};
+            vec3 corE=mapTexelToLinear(texture2D(map,uE)).rgb/detMediaE;
+            vec2 nE=texture2D(normalMap,uE).xy-.5;nE=vec2(.8*nE.x+.6*nE.y,-.6*nE.x+.8*nE.y);
+            corEstrada.rgb*=mix(vec3(1.0),clamp(corE,vec3(.45),vec3(2.2)),perE*${f5(D.albedo)});
+            relevoEstrada.xy+=nE*perE*${f5(D.normal)};
+          }
+        }`:'';
   const digitalizados=new Map();
   function digitalizado(tipo){
     if(digitalizados.has(tipo))return digitalizados.get(tipo);
@@ -140,7 +231,7 @@ const soloPBR=(()=>{
         g.putImageData(mapa,0,0);normais.dispose();rugoso.dispose();
         const normalR=new THREE.CanvasTexture(cv);
         normalR.wrapS=normalR.wrapT=THREE.RepeatWrapping;normalR.anisotropy=8;
-        if(relevo){relevo.wrapS=relevo.wrapT=THREE.RepeatWrapping;relevo.anisotropy=4;relevo.needsUpdate=true;}
+        if(relevo){relevo.wrapS=relevo.wrapT=THREE.RepeatWrapping;relevo.anisotropy=8;relevo.needsUpdate=true;}
         return {albedo,normalR,relevo};
       }).catch(()=>null);
     digitalizados.set(tipo,carregamento);return carregamento;
@@ -152,8 +243,9 @@ const soloPBR=(()=>{
       sandColor:{value:areia.albedo},sandNormal:{value:areia.normalR},sandHeight:{value:areia.altura},
       sandTracks:{value:marcasAreia.textura},sandOrigin:{value:marcasAreia.origem},sandFocus:{value:marcasAreia.foco},
       sandPatchActive:marcasAreia.ativa,sandWet:umidadeVisual.valor,campoDistante:HorizonteVale.campo,
-      ...(SOIL2_ON?{soilDet:{value:marcasAreia.texturaD},soilSnow:marcasAreia.zonaNeve}:{}),
-      packColor:{value:terra.albedo},packNormal:{value:terra.normalR},packReady:{value:0}};
+      ...(SOIL2_ON?{soilDet:{value:marcasAreia.texturaD},soilSnow:marcasAreia.zonaNeve,soilDbg:(window.__soilDbg||(window.__soilDbg={value:new THREE.Vector4()}))}:{}),   // SOILDBG-TEMP
+      packColor:{value:terra.albedo},packNormal:{value:terra.normalR},packReady:{value:0},
+      ...(TEXSCALE.ativo?{detForca:{value:0},detMediaG:{value:new THREE.Vector3(.5,.5,.5)},detMediaT:{value:new THREE.Vector3(.5,.5,.5)},detMediaR:{value:new THREE.Vector3(.5,.5,.5)},detMediaA:{value:new THREE.Vector3(.5,.5,.5)}}:{})};
     const loader=new THREE.TextureLoader();
     material.userData.pacotesReady=Promise.all(['solo-base.jpg','solo-normal-rugosidade.png'].map(nome=>loader.loadAsync('assets/world/texturas-pbr/'+nome))).then(([base,normal])=>{
       for(const mapa of [base,normal]){mapa.minFilter=THREE.LinearFilter;mapa.generateMipmaps=false;mapa.needsUpdate=true;}
@@ -169,7 +261,11 @@ const soloPBR=(()=>{
       if(te){amostras.pbrTerra.value=te.albedo;amostras.pbrNTerra.value=te.normalR;}
       if(ro){amostras.pbrRocha.value=ro.albedo;amostras.pbrNRocha.value=ro.normalR;}
       if(ar){amostras.sandColor.value=ar.albedo;amostras.sandNormal.value=ar.normalR;}
-      if(relevo){relevo.wrapS=relevo.wrapT=THREE.RepeatWrapping;relevo.anisotropy=4;relevo.needsUpdate=true;amostras.sandHeight.value=relevo;}
+      if(relevo){relevo.wrapS=relevo.wrapT=THREE.RepeatWrapping;relevo.anisotropy=8;relevo.needsUpdate=true;amostras.sandHeight.value=relevo;}
+      if(TEXSCALE.ativo&&gr&&te&&ro&&ar){   // camada de detalhe: só liga com as 4 médias reais (antes disso a razão cor/média mudaria o brilho do chão)
+        const ms=[mediaLinear(gr.albedo.image),mediaLinear(te.albedo.image),mediaLinear(ro.albedo.image),mediaLinear(ar.albedo.image)];
+        if(ms.every(Boolean)){amostras.detMediaG.value.set(...ms[0]);amostras.detMediaT.value.set(...ms[1]);amostras.detMediaR.value.set(...ms[2]);amostras.detMediaA.value.set(...ms[3]);amostras.detForca.value=1;}
+      }
       return Boolean(gr&&te&&ro);
     });
     material.onBeforeCompile=sh=>{
@@ -199,8 +295,9 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
         uniform sampler2D pbrTerra,pbrRocha,pbrNTerra,pbrNRocha,packColor,packNormal;
         uniform sampler2D sandColor,sandNormal,sandHeight,sandTracks;
         uniform vec2 sandOrigin,sandFocus;
-        uniform float sandWet,sandPatchActive,packReady,campoDistante;${SOIL2_ON?`
-        uniform sampler2D soilDet;uniform vec4 soilSnow;
+        uniform float sandWet,sandPatchActive,packReady,campoDistante;${TEXSCALE.ativo?`
+        uniform float detForca;uniform vec3 detMediaG,detMediaT,detMediaR,detMediaA;`:''}${SOIL2_ON?`
+        uniform sampler2D soilDet;uniform vec4 soilSnow,soilDbg;
         ${SOIL_GLSL_FN}`:''}
         ${superficieMarGLSL}
         ${costaMolhada?shoreWeightGLSL:''}
@@ -298,8 +395,8 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           if(sandPatchActive>.5&&all(greaterThanEqual(uvLocal,vec2(0)))&&all(lessThan(uvLocal,vec2(1))))discard;
         #endif
         vec2 aSolo,bSolo,cSolo;vec3 pesosSolo;
-        celulasSolo(vUv*1.45,aSolo,bSolo,cSolo,pesosSolo);
-        vec2 uvGrama=vUv*4.2, uvTerra=vUv*3.8, uvRocha=vUv*1.5;
+        celulasSolo(vUv*${TEXSCALE.glsl('celulas',1.45)},aSolo,bSolo,cSolo,pesosSolo);
+        vec2 uvGrama=vUv*${TEXSCALE.glsl('grama',4.2)}, uvTerra=vUv*${TEXSCALE.glsl('terra',3.8)}, uvRocha=vUv*${TEXSCALE.glsl('rocha',1.5)};
         float distancia=smoothstep(24.0,130.0,length(vViewPosition));
         float terrenoDistante=smoothstep(88.0,128.0,length(vViewPosition));
         vec2 coordenadas=vUv*.47;
@@ -332,7 +429,7 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           float gramaVariada=smoothstep(.36,.68,variacao+grao*.18);
           float terraVariada=smoothstep(.27,.59,variacao+grao*.19);
           float pedraVariada=smoothstep(.32,.66,variacao+grao*.19);
-          vec2 uvLocalPack=sandWorld.xz*.48;
+          vec2 uvLocalPack=sandWorld.xz*${TEXSCALE.glsl('pacote',.48)};
           vec3 basePack=vec3(0.0);
           vec4 normalPack=vec4(0.0);
           float serapilheira=smoothstep(.44,.77,coberturaSolo(sandWorld.xz*.029+vec2(32.4,19.1)))*.58;
@@ -347,16 +444,20 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           misturarPacote(3.0,uvLocalPack,cascalhoMisto*(1.0-pedraVariada),basePack,normalPack);
           misturarPacote(11.0,uvLocalPack,cascalhoMisto*pedraVariada*(1.0-leito),basePack,normalPack);
           misturarPacote(13.0,uvLocalPack,cascalhoMisto*pedraVariada*leito,basePack,normalPack);
-          misturarPacote(14.0,sandWorld.xz*.26,pesoPedra*paredao*(1.0-pedraVariada),basePack,normalPack);
-          misturarPacote(15.0,sandWorld.xz*.26,pesoPedra*paredao*pedraVariada,basePack,normalPack);
+          misturarPacote(14.0,sandWorld.xz*${TEXSCALE.glsl('falesia',.26)},pesoPedra*paredao*(1.0-pedraVariada),basePack,normalPack);
+          misturarPacote(15.0,sandWorld.xz*${TEXSCALE.glsl('falesia',.26)},pesoPedra*paredao*pedraVariada,basePack,normalPack);
           misturarPacote(4.0,uvLocalPack,pesoTerra*terraVariada,basePack,normalPack);
           float soma=pesoGrama+pesoTerra+pesoPedra;
           diffuseColor.rgb=diffuseColor.rgb*(1.0-soma*pertoPacote)+basePack*pertoPacote;
           pbrNormal=pbrNormal*(1.0-soma*pertoPacote)+normalPack*pertoPacote;
         }
+        float perDet=0.0;${DET_SOLO_GLSL}
         vec2 marcaNormal=vec2(0.0);
+${SOIL2_ON?`        float alcS=1.0-smoothstep(14.0,19.4,distance(sandWorld.xz,sandFocus));   // G7: o relevo do Soil vale para areia E para grama/terra fora da faixa de areia
+        vec4 mtS=vec4(0.0);vec2 soilSlS=vec2(0.0);vec3 soilDdS=vec3(0.0);
+        if(alcS>.001&&soilDbg.y<.5){mtS=soilMacroAt(sandWorld.xz,soilSlS);soilDdS=soilDetalhe(sandWorld.xz,1.0-smoothstep(4.0,13.0,length(vViewPosition)));}`:''}
         if(faixa>.025){
-          vec2 texAreia=sandWorld.xz*.50;
+          vec2 texAreia=sandWorld.xz*${TEXSCALE.glsl('areia',.5)};
           float hCosta=sandWorld.y-nivelAreia;
           float molhadaCosta=0.0;
           bool ondaGrande=coastWave.w>0.0&&waterTime>=coastStart&&waterTime<coastStart+26.0;
@@ -378,10 +479,10 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           float alcanceMarca=1.0-smoothstep(14.0,19.4,distance(sandWorld.xz,sandFocus));
 ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
           if(alcanceMarca>.001){   // G7: relevo físico do Soil (macro) + piso do pneu/sola (detalhe procedural)
-            vec2 soilSl;vec4 mt=soilMacroAt(sandWorld.xz,soilSl);
+            vec2 soilSl=soilSlS;vec4 mt=mtS;
             marca=vec2(clamp(mt.r*4.0,0.0,1.0),clamp(mt.g*3.0,0.0,1.0))*alcanceMarca;
             soilM=mt.a*alcanceMarca;soilC=mt.b*alcanceMarca;
-            vec3 soilDd=soilDetalhe(sandWorld.xz,1.0-smoothstep(4.0,13.0,length(vViewPosition)));
+            vec3 soilDd=soilDdS;
             marcaNormal=-(soilSl*2.4+soilDd.xy)*faixa*alcanceMarca;
             soilC=max(soilC,soilDd.z*.5);
           }`:`          if(alcanceMarca>.001){
@@ -416,6 +517,7 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
             tomAreia=mix(tomAreia,areiaPack,.69*pertoPacote);
             normalAreia=mix(normalAreia,areiaNormalPack,.64*pertoPacote);
           }
+          ${DET_AREIA_GLSL}
           float molhada=${SOIL2_ON?'max(max(sandWet*.45,molhadaCosta),soilM)':'max(sandWet*.45,molhadaCosta)'};
           vec3 areiaClara=mix(tomAreia,vec3(.54,.43,.30),.56)*mix(.94,1.13,macro);
           tomAreia=mix(areiaClara,areiaClara*vec3(.73,.71,.66),molhada)*(1.0-marca.r*.40+marca.g*(1.0-marca.r)*.40);${SOIL2_ON?`
@@ -449,6 +551,21 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
         dossel.g+=.035*coberturaCapim;
         float tapete=manchaCapim*longeCapim*mix(.66,.87,campoHorizon);
         diffuseColor.rgb=mix(diffuseColor.rgb,mix(tomCapim,dossel,campoHorizon),tapete);
+${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achata; com pressão a terra aparece; molhado/encharcado vira barro escuro e liso (a trilha do pneu vem do detalhe procedural)
+        if(alcS>.001&&soilDbg.z<.5){
+          float wS=(1.0-faixa)*alcS;
+          float profS=clamp(mtS.r*5.0,0.0,1.0),compS=clamp(mtS.b*2.6,0.0,1.0),detS=clamp(soilDdS.z*1.2,0.0,1.0);
+          float pisada=max(max(profS,compS),detS)*wS;
+          if(pisada>.008){
+            float barro=smoothstep(.32,.8,mtS.a);
+            float expoe=smoothstep(.2,.78,profS*1.1+compS*.5+detS*.45)*wS;
+            float capimS=(1.0-solo)*(1.0-pedra);   // sobre capim a terra que aparece é a do subsolo; sobre terra nua o pneu só amassa e escurece o que já está lá
+            vec3 chaoS=mix(diffuseColor.rgb*mix(vec3(.86,.78,.7),vec3(.5,.42,.36),barro),te*1.62*mix(vec3(1.0,.88,.72),vec3(.62,.48,.36),barro),capimS);
+            diffuseColor.rgb=mix(diffuseColor.rgb*(1.0-.1*compS*wS),chaoS,expoe);
+            pbrNormal.a=mix(pbrNormal.a,mix(.66,.24,barro),expoe);
+            marcaNormal+=-(soilSlS*2.4+soilDdS.xy)*wS;
+          }
+        }`:''}
       `).replace('#include <roughnessmap_fragment>','float roughnessFactor = pbrNormal.a;')
         .replace('#include <normal_fragment_maps>',`
           vec3 mapN=pbrNormal.xyz*2.0-1.0;
@@ -457,7 +574,7 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
           normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);
         `);
     };
-    material.customProgramCacheKey=()=> 'neon-solo-pbr-costa-v12'+(SOIL2_ON?'-s2':'');
+    material.customProgramCacheKey=()=> 'neon-solo-pbr-costa-v13'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(SOIL2_ON?'-s2b':'');
     return materialMolhado(material,.55,true);
   }
   function pedra(material){
@@ -476,12 +593,14 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
     const variantes={
       estradaBarro:{value:t.albedo},estradaNBarro:{value:t.normalR},
       estradaLama:{value:t.albedo},estradaNLama:{value:t.normalR},
-      alturaLama:{value:t.altura},varianteEstrada:{value:0},umidadeEstrada:umidadeVisual.valor
+      alturaLama:{value:t.altura},varianteEstrada:{value:0},umidadeEstrada:umidadeVisual.valor,
+      ...(TEXSCALE.ativo?{detForcaE:{value:0},detMediaE:{value:new THREE.Vector3(.5,.5,.5)}}:{})
     };
     const baseReady=digitalizado('ground079s').then(async cascalho=>{
       const foto=cascalho||await digitalizado('terra');
       if(foto){material.map=foto.albedo;material.normalMap=foto.normalR;material.needsUpdate=true;}
       if(cascalho?.relevo)mapaAltura.value=cascalho.relevo;
+      if(TEXSCALE.ativo&&foto){const me=mediaLinear(foto.albedo.image);if(me){variantes.detMediaE.value.set(...me);variantes.detForcaE.value=1;}}   // detalhe só com a média real do cascalho
       return !!foto;
     });
     const lamaReady=Promise.all(['ground105','ground050'].map(digitalizado)).then(([barro,lama])=>{
@@ -517,12 +636,13 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
         varying vec3 estradaMundo;
         varying float coberturaEstrada,usoEstrada;
         uniform sampler2D alturaEstrada,alturaLama,estradaBarro,estradaNBarro,estradaLama,estradaNLama;
-        uniform float varianteEstrada,umidadeEstrada;${deformarSolo?`
+        uniform float varianteEstrada,umidadeEstrada;${TEXSCALE.ativo?`
+        uniform float detForcaE;uniform vec3 detMediaE;`:''}${deformarSolo?`
         uniform sampler2D sandTracks,soilDet;uniform vec2 sandFocus;
         ${SOIL_GLSL_FN}`:''}
         ${lamaEstradaGLSL}
       `+sh.fragmentShader.replace('#include <map_fragment>',`
-        vec2 uvSolo=estradaMundo.xz*.19;
+        vec2 uvSolo=estradaMundo.xz*${TEXSCALE.glsl('estrada',.19)};
         vec3 nSolo=normalize(vNormal);
         vec3 p0=dFdx(-vViewPosition),p1=dFdy(-vViewPosition);
         vec2 s0=dFdx(uvSolo),s1=dFdy(uvSolo);
@@ -545,7 +665,7 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
           }
         }`:''}
         ${asfaltoEmenda?'':`if(perto>.01){
-          vec2 passo=clamp(direcao/max(.27,abs(dot(nSolo,olhar))),vec2(-1.4),vec2(1.4))*.003*perto;
+          vec2 passo=clamp(direcao/max(.27,abs(dot(nSolo,olhar))),vec2(-1.4),vec2(1.4))*${(.003/TEXSCALE.mult('estrada')).toFixed(5)}*perto;
           float camada=0.;
           for(int i=0;i<6;i++){
             float alt=texture2D(alturaEstrada,uvSolo).r;
@@ -568,6 +688,7 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
           relevoEstrada=mix(relevoEstrada,texture2D(estradaNLama,uvSolo*.82),poca*.92);
           relevoEstrada.a=mix(relevoEstrada.a,min(.34,relevoEstrada.a),poca*.92);
         }
+        ${DET_ESTRADA_GLSL}
         float variacao=mix(.92,1.06,manchas)-compactacao*.08;
         float areiaNaBorda=sin(estradaMundo.x*6.1+sin(estradaMundo.z*2.7))*sin(estradaMundo.z*5.6);
         float borda=clamp(coberturaEstrada+areiaNaBorda*min(coberturaEstrada,1.0-coberturaEstrada)*.67,0.0,1.0);
@@ -585,7 +706,7 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
           corEstrada.rgb=mix(corEstrada.rgb,mudCor*1.25,mudRespingo*.5);
         }
         ${deformarSolo?'corEstrada.rgb*=mix(1.0,soilDark,.42);':''}diffuseColor*=vec4(corEstrada.rgb*variacao,1.0);
-        ${asfaltoEmenda?`vec3 asfalto=tomAsfaltoEmenda+(texture2D(asfaltoEmenda,estradaMundo.xz*.25).rgb-vec3(.27))*.52;
+        ${asfaltoEmenda?`vec3 asfalto=tomAsfaltoEmenda+(texture2D(asfaltoEmenda,estradaMundo.xz*${TEXSCALE.glsl('asfaltoEmenda',.25)}).rgb-vec3(.27))*.52;
         vec4 atlas=texture2D(atlasAsfaltoEmenda,pinturaAsfalto.xy);
         asfalto=mix(asfalto,mix(atlas.rgb,sRGBToLinear(atlas).rgb,atlasSRGBEmenda),pinturaAsfalto.z*atlasAtivoEmenda);
         // Fim do asfalto: a rampa suave por vértice (misturaAsfalto) vira borda irregular e nítida (limiar com ruído em coordenadas de mundo), com asfalto gasto e cascalho espalhado.
@@ -640,11 +761,80 @@ ${SOIL2_ON?`          float soilM=0.0,soilC=0.0;
         }
         #include <lights_physical_fragment>`);
     };
-    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v8'+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
+    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v9'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
     material.needsUpdate=true;
     return material;
   }
-  return {terreno,pedra,estrada};
+  /* camada de detalhe para os materiais PBR dos objetos do editor (calçada, paralelepípedo, pedras: placements.js mapMaterial). O mesmo mapa a 1/razao do tile, uv em repetições (vUv);
+     o fade vai por distância e a posição de mundo (wetPosition, do materialMolhado) deforma a uv e modula a força (sem grade legível). media/forca: uniformes {value} do material. */
+  function detalheObjeto(material,media,forca,repeticoesPorTile=1){
+    if(!TEXSCALE.ativo||!material||material.userData.detalhePBR)return material;
+    material.userData.detalhePBR=true;
+    const anterior=material.onBeforeCompile,chave=material.customProgramCacheKey();
+    material.customProgramCacheKey=()=>chave+':det'+TEXSCALE.n;
+    material.onBeforeCompile=function(sh,r){
+      anterior.call(this,sh,r);
+      sh.uniforms.detMediaO=media;sh.uniforms.detForcaO=forca;
+      sh.fragmentShader='uniform vec3 detMediaO;uniform float detForcaO;\n'+sh.fragmentShader
+        .replace('#include <map_fragment>',`#include <map_fragment>
+          float detPO=0.0;vec2 detUO=vec2(0.0);
+          #if defined(USE_MAP) && defined(USE_NORMALMAP)
+          {
+            vec2 wxz=wetPosition.xz;
+            detPO=(1.0-smoothstep(${D.perto[0].toFixed(1)},${D.perto[1].toFixed(1)},length(vViewPosition)))*detForcaO*mix(.6,1.0,.5+.5*sin(wxz.x*.23+sin(wxz.y*.19)*1.7));
+            detUO=(mat2(.8,.6,-.6,.8)*vUv+vec2(sin(wxz.x*.21+wxz.y*.13),cos(wxz.y*.17-wxz.x*.11))*.6)*${f5(D.razao/repeticoesPorTile)};
+            if(detPO>.01){
+              vec3 corDO=mapTexelToLinear(texture2D(map,detUO)).rgb/detMediaO;
+              diffuseColor.rgb*=mix(vec3(1.0),clamp(corDO,vec3(.45),vec3(2.2)),detPO*${f5(D.albedo)});
+            }
+          }
+          #endif`)
+        .replace('vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;',`vec3 mapN = texture2D( normalMap, vUv ).xyz * 2.0 - 1.0;
+          if(detPO>.01){vec2 nDO=texture2D(normalMap,detUO).xy-.5;mapN.xy+=vec2(.8*nDO.x+.6*nDO.y,-.6*nDO.x+.8*nDO.y)*detPO*${f5(D.normal*2.0)};}`);
+    };
+    return material;
+  }
+  /* grão de asfalto/concreto (procedural, 128x128 periódico, uma vez): razão de albedo em R (média 0,5 = neutro; shader multiplica por 2). As vias usam um atlas de GLB com as marcações:
+     o tile base NÃO pode crescer sem esticar as faixas, então o asfalto ganha só esta camada de alta frequência, em coordenadas de mundo (0,67 m por tile). */
+  let graoAsfalto=null;
+  function graoAsfaltoTextura(){
+    if(graoAsfalto)return graoAsfalto;
+    const M=128,dados=new Uint8Array(M*M*4),v=new Float32Array(M*M);
+    let soma=0;
+    for(let j=0;j<M;j++)for(let i=0;i<M;i++){
+      const x=i/M,y=j/M,[d,,tom]=celula(x,y,22,22,203);
+      const seixo=(1-s(.12,.34,d))*(tom-.5);
+      const g=ruido(x,y,64,64,205)*.55+ruido(x,y,32,32,207)*.30+ruido(x,y,9,9,209)*.15;
+      v[j*M+i]=1+.30*(g-.5)+.55*seixo;soma+=v[j*M+i];
+    }
+    const m=soma/(M*M);
+    for(let k=0;k<M*M;k++){const a=k*4,c=Math.round(clamp01(v[k]/m*.5)*255);dados[a]=c;dados[a+1]=c;dados[a+2]=c;dados[a+3]=255;}
+    const t=new THREE.DataTexture(dados,M,M,THREE.RGBAFormat);
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.generateMipmaps=true;t.anisotropy=8;t.needsUpdate=true;
+    return graoAsfalto=t;
+  }
+  function detalheAsfalto(material,forca=1){   // material com `map` (atlas da via) + materialMolhado (wetPosition): só albedo
+    if(!TEXSCALE.ativo||!material||material.userData.detalheAsfalto)return material;
+    material.userData.detalheAsfalto=true;
+    const un={value:graoAsfaltoTextura()},fo={value:forca};
+    const anterior=material.onBeforeCompile,chave=material.customProgramCacheKey();
+    material.customProgramCacheKey=()=>chave+':asf'+TEXSCALE.n;
+    material.onBeforeCompile=function(sh,r){
+      anterior.call(this,sh,r);
+      sh.uniforms.asfGrao=un;sh.uniforms.asfForca=fo;
+      sh.fragmentShader='uniform sampler2D asfGrao;uniform float asfForca;\n'+sh.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+        {
+          float pAsf=(1.0-smoothstep(${D.perto[0].toFixed(1)},${D.perto[1].toFixed(1)},length(vViewPosition)))*asfForca;
+          if(pAsf>.01){
+            vec2 wA=wetPosition.xz;
+            float g=texture2D(asfGrao,mat2(.8,.6,-.6,.8)*wA*1.5+vec2(sin(wA.x*.17+wA.y*.11),cos(wA.y*.13-wA.x*.09))*.5).r*2.0;
+            diffuseColor.rgb*=mix(1.0,clamp(g,.55,1.8),pAsf*${f5(D.albedo*.8)});
+          }
+        }`);
+    };
+    return material;
+  }
+  return {terreno,pedra,estrada,mediaLinear,detalheObjeto,detalheAsfalto};
 })();
 
 const umidadeVisual={valor:{value:0},chuva:{value:0},tempo:{value:0}};
@@ -749,8 +939,10 @@ const rainParsGLSL=`
   }
 `;
 /* corpo injetado antes de lights_physical_fragment. pos: expressão vec3 da posição em mundo; base: molhado escalar fora da janela; ret: retenção do material;
-   poca: o material pode ter poça; fluxo: escorrimento em faces verticais (só materialMolhado, que declara wetRain/wetTime/wetDrops) */
-function rainBodyGLSL(pos,base,ret,poca,fluxo){
+   poca: o material pode ter poça; fluxo: escorrimento em faces verticais (só materialMolhado, que declara wetRain/wetTime/wetDrops);
+   asfalto (item 11, ruas): a pista desenhada pela malha de Roads (uv.y = posição transversal) ganha lâmina fina na sarjeta (escorrimento de Rain.runoffAt, canal A da cobertura), poça só junto ao meio-fio
+   (cresce com a profundidade), gotas/respingos sobre a pista só durante a chuva (gotas-mascara.png, o mesmo `wetDrops` do molhado) e anéis nas poças */
+function rainBodyGLSL(pos,base,ret,poca,fluxo,asfalto){
   return `
     vec4 rmA=rainMapAt(${pos},${base});
     float rwet=rmA.x,rpud=rmA.y,rexp=rmA.w;
@@ -765,6 +957,15 @@ function rainBodyGLSL(pos,base,ret,poca,fluxo){
         float nz=rnN(${pos}.xz*.85)*.6+rnN(${pos}.xz*2.6+7.3)*.4;
         puddle=smoothstep(.42,.60,rpud+(nz-.5)*.6)*smoothstep(.5,.86,wetNormal.y);
       }`:''}
+      ${asfalto?`float latN=0.0,kerbD=99.0;
+      #ifdef USE_MAP
+        latN=clamp(abs(vUv.y-.5)/.36,0.0,1.0);kerbD=(1.0-latN)*7.0;   // v = .14..86 na pista: distância aproximada (m) ao meio-fio (pistas de 14-16 m)
+      #endif
+      vec2 ruvA=(${pos}.xz-rainOrg.xy)*rainOrg.z,edA=min(ruvA,1.0-ruvA);
+      float flowA=(1.0-texture2D(rainCover,clamp(ruvA,vec2(.002),vec2(.998))).a)*smoothstep(0.0,.1,min(edA.x,edA.y));
+      float flowS=smoothstep(.02,.45,flowA),lam=flowS*(1.0-smoothstep(.12,mix(.4,1.0,flowS),kerbD))*smoothstep(.5,.86,wetNormal.y);
+      puddle=puddle*(1.0-smoothstep(mix(.25,1.2,smoothstep(.3,.95,rpud)),mix(.55,2.4,smoothstep(.3,.95,rpud)),kerbD));
+      puddle=max(puddle,lam*.85);`:''}
       float flow=0.0;
       ${fluxo?`{
         float streak=pow(.5+.5*sin(dot(wetPosition.xz,vec2(17.1,19.7))+sin(wetPosition.x*5.4)*2.0),12.0);
@@ -787,6 +988,15 @@ function rainBodyGLSL(pos,base,ret,poca,fluxo){
         vec3 nw=normalize(vec3(rp.x,1.0,rp.y));
         normal=normalize(mix(normal,normalize((viewMatrix*vec4(nw,0.0)).xyz),puddle*.9));
       }
+      ${asfalto?`float beads=0.0;
+      if(rainRainy>.03&&wetDropsReady>.5&&rexp>.5&&top>.5){   // gotas e respingos sobre o asfalto: só com chuva (seco ou pós-chuva = sem gotas), perto da câmera
+        float nearA=1.0-smoothstep(5.0,26.0,length(vViewPosition));
+        if(nearA>.01){
+          // gotas de ~1-3 cm: a máscara estática (3,4 repetições/m) vezes uma cópia que deriva devagar; onde as duas coincidem há gota, e a coincidência muda com o tempo (nascem, estouram e voltam)
+          float m1=texture2D(wetDrops,${pos}.xz*3.4).r,m2=texture2D(wetDrops,${pos}.xz*2.1+vec2(17.3,5.1)+vec2(rainTime*.071,rainTime*.043)*(.5+rainRainy)).r;
+          beads=m1*m2*nearA*smoothstep(.04,.4,rwet)*(1.0-puddle)*smoothstep(.03,.5,rainRainy);
+        }
+      }`:''}
       float nv=clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
       float fres=.02+.98*pow(1.0-nv,5.0);
       // película (molhado sem lâmina): com o tempo bom/pós-chuva o reflexo é FOSCO e tingido pelo próprio material (cor do albedo na luminância do céu), não o azul do céu
@@ -797,6 +1007,8 @@ function rainBodyGLSL(pos,base,ret,poca,fluxo){
       vec3 filmWarm=mix(vec3(1.0),min(filmAlb/max(filmLum,.004),vec3(1.8)),.78);
       vec3 filmCool=mix(vec3(1.0),skyR/max(skyLum,.004),.85);
       vec3 filmC=skyLum*mix(filmWarm,filmCool,clamp(rainRainy*1.3,0.0,1.0));
+      ${asfalto?`roughnessFactor=mix(roughnessFactor,.05,beads*.85);diffuseColor.rgb*=1.0-beads*.2;
+      totalEmissiveRadiance+=skyR*(.3+1.0*fres)*beads;   // a gota é uma lente: reflete o céu mesmo de frente (o asfalto molhado em si é escuro)`:''}
       totalEmissiveRadiance+=skyR*fres*puddle*.9+filmC*min(fres,.55)*film*(1.0-puddle)*.40*mix(.3,1.0,top)+vec3(.04,.057,.078)*flow;
     }
   `;
@@ -809,8 +1021,8 @@ function rainUniforms(sh){
 const materiaisMolhados=new WeakSet();
 const mascaraGotas={value:null},gotasImportadas={value:0};
 let gotasReady;
-function materialMolhado(material, retencao=1, poca=false){
-  if(!material?.isMeshStandardMaterial||material.transparent||materiaisMolhados.has(material))return material;
+/* máscara de gotas (gotas-mascara.png, 512²): carregada uma vez; materialMolhado e os veículos (vehicle-look.js, item 12 parte B) usam o mesmo uniforme */
+function gotasCarregar(){
   if(!gotasReady){
     gotasReady=new THREE.TextureLoader().loadAsync('assets/world/texturas-pbr/gotas-mascara.png').then(mapa=>{
       mapa.wrapS=mapa.wrapT=THREE.RepeatWrapping;
@@ -819,10 +1031,15 @@ function materialMolhado(material, retencao=1, poca=false){
       return true;
     }).catch(()=>false);
   }
+  return gotasReady;
+}
+function materialMolhado(material, retencao=1, poca=false, asfalto=false){
+  if(!material?.isMeshStandardMaterial||material.transparent||materiaisMolhados.has(material))return material;
+  gotasCarregar();
   materiaisMolhados.add(material);
   const compilar=material.onBeforeCompile;
   const chave=material.customProgramCacheKey();
-  material.customProgramCacheKey=()=>chave+':chuva:'+retencao+(rainR2()?':r2'+(poca?'p':''):'');
+  material.customProgramCacheKey=()=>chave+':chuva:'+retencao+(rainR2()?':r2'+(poca?'p':'')+(asfalto?'a':''):'');
   material.onBeforeCompile=function(shader,renderizador){
     compilar.call(this,shader,renderizador);
     shader.uniforms.wetness=umidadeVisual.valor;
@@ -845,7 +1062,7 @@ function materialMolhado(material, retencao=1, poca=false){
         varying vec3 wetPosition;
         uniform float wetness,wetRain,wetTime,wetDropsReady;
         uniform sampler2D wetDrops;
-        `+rainParsGLSL+shader.fragmentShader.replace('#include <lights_physical_fragment>',rainBodyGLSL('wetPosition','wetness',retencao,poca,true)+'\n#include <lights_physical_fragment>');
+        `+rainParsGLSL+shader.fragmentShader.replace('#include <lights_physical_fragment>',rainBodyGLSL('wetPosition','wetness',retencao,poca,true,asfalto)+'\n#include <lights_physical_fragment>');
       return;
     }
     shader.fragmentShader=`
@@ -1063,14 +1280,41 @@ const SOIL2_ON=typeof Soil!=='undefined'&&typeof renderer!=='undefined'&&!!rende
 const marcasSolo=SOIL2_ON?(()=>{
   const n=768,lado=48,nd=1024,ladoD=24,passoD=ladoD/nd,passo=lado/n,CELL=Soil.CELL,NC=512,NW=Math.round(lado/CELL);
   const origem=new THREE.Vector2(1e6,1e6),foco=new THREE.Vector2(),ativa={value:0};
-  const macro=new Uint8Array(n*n*4),det=new Uint8Array(nd*nd*4);
+  const macro=new Uint8Array(n*n*4),det=new Uint8Array(nd*nd*4),det32=new Uint32Array(det.buffer);
   const mk=(data,w)=>{const t=new THREE.DataTexture(data,w,w,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.generateMipmaps=false;t.flipY=false;t.needsUpdate=true;return t;};
   const textura=mk(macro,n),texturaD=mk(det,nd);
   const stR=new Float32Array(NC*NC),stB=new Float32Array(NC*NC),stC=new Float32Array(NC*NC),stM=new Float32Array(NC*NC);
   const CH=16,CW=NW+8,cE=new Float32Array(CW*(CH+4)),cD=new Float32Array(CW*(CH+4)),cC=new Float32Array(CW*(CH+4)),cM=new Float32Array(CW*(CH+4));
   const jobs=[];
+  const malhaCoord=(()=>{const c=[];for(let m=0;m<=lado+1e-6;){c.push(m);m+=(m>=12-1e-6&&m<lado-12-1e-6)?CELL:CELL*2;}return c;})(),malhaIx=new Int32Array(malhaCoord.length),malhaTx=new Float64Array(malhaCoord.length);
   let wx0=1e9,wz0=1e9,remontar=false,fonte=null,materialFonte=null,malha=null,temMarcas=false,ultimoEnvio=-1,tempo=0,dados=false,ultimaChecagem=-1;
-  let rowLo=1e9,rowHi=-1,dRowLo=1e9,dRowHi=-1,dox=null,doz=null;
+  let dox=null,doz=null;
+  /* retângulos SUJOS por atlas (texels, em toro): só eles sobem à GPU. Antes eram faixas de linhas inteiras: cada deslocamento da janela de detalhe (a cada 1,5 m de percurso)
+     fazia uma faixa vertical suja em TODAS as linhas e subia 4 MB; agora sobe a faixa (64 colunas). Passa de 6 retângulos => um retângulo envolvente. */
+  const sujoM={n,list:[]},sujoD={n:nd,list:[]};
+  function sujoAdd(S,x0,z0,x1,z1){
+    const N=S.n;
+    if(x1-x0+1>=N){x0=0;x1=N-1;}
+    if(z1-z0+1>=N){z0=0;z1=N-1;}
+    const ax=((x0%N)+N)%N,az=((z0%N)+N)%N,w=x1-x0+1,h=z1-z0+1;
+    const xs=ax+w<=N?[[ax,ax+w-1]]:[[ax,N-1],[0,ax+w-1-N]],zs=az+h<=N?[[az,az+h-1]]:[[az,N-1],[0,az+h-1-N]];
+    for(const X of xs)for(const Z of zs)sujoRect(S,X[0],Z[0],X[1],Z[1]);
+  }
+  function sujoRect(S,x0,z0,x1,z1){
+    const L=S.list;
+    for(let i=0;i<L.length;i++){
+      const r=L[i];
+      if(x0>r.x1+1||x1<r.x0-1||z0>r.z1+1||z1<r.z0-1)continue;   // disjuntos e não adjacentes
+      const u0=Math.min(x0,r.x0),v0=Math.min(z0,r.z0),u1=Math.max(x1,r.x1),v1=Math.max(z1,r.z1);
+      if((u1-u0+1)*(v1-v0+1)<=((x1-x0+1)*(z1-z0+1)+(r.x1-r.x0+1)*(r.z1-r.z0+1))*1.25){r.x0=u0;r.z0=v0;r.x1=u1;r.z1=v1;return;}
+    }
+    L.push({x0,z0,x1,z1});
+    if(L.length>6){
+      let u0=1e9,v0=1e9,u1=-1,v1=-1;
+      for(const r of L){if(r.x0<u0)u0=r.x0;if(r.z0<v0)v0=r.z0;if(r.x1>u1)u1=r.x1;if(r.z1>v1)v1=r.z1;}
+      L.length=0;L.push({x0:u0,z0:v0,x1:u1,z1:v1});
+    }
+  }
   const stats={uploadsMacro:0,uploadsDet:0,texelsComposed:0,stamps:0,jobsMax:0,msTrabalho:0,msUpload:0,msMalha:0,quadros:0};
   const mod=(a,m)=>((a%m)+m)%m,cl=(v,a,b)=>v<a?a:v>b?b:v;
   function configurar(geometria,material){
@@ -1084,9 +1328,20 @@ const marcasSolo=SOIL2_ON?(()=>{
       return;
     }
     if(!malha){
-      const segmentos=400;
-      const g=new THREE.PlaneGeometry(lado,lado,segmentos,segmentos).rotateX(-Math.PI/2);
-      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3));
+      /* malha NÃO uniforme (menos vértices = remontagem e desenho mais baratos): passo de 1 célula (12,5 cm, alinhado às células do Soil) a até 12 m do centro da janela
+         (foco a <= 4 m do centro + 8 m de alcance do rastro nítido) e de 2 células (25 cm) nas faixas de 12 m das bordas, onde o relevo já está esmaecendo (fade 14-19,4 m). */
+      const G=malhaCoord.length,N=G*G;
+      const g=new THREE.BufferGeometry();
+      g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(N*3),3));
+      g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(N*3),3));
+      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(N*3),3));
+      g.setAttribute('uv',new THREE.BufferAttribute(new Float32Array(N*2),2));
+      const ind=new Uint32Array((G-1)*(G-1)*6);let k=0;
+      for(let j=0;j<G-1;j++)for(let i=0;i<G-1;i++){   // i = x, j = z: a=(i,j) b=(i,j+1) c=(i+1,j) d=(i+1,j+1), anti-horário visto de cima (+y)
+        const a0=j*G+i,b0=a0+G,c0=a0+1,d0=b0+1;
+        ind[k++]=a0;ind[k++]=b0;ind[k++]=c0;ind[k++]=c0;ind[k++]=b0;ind[k++]=d0;
+      }
+      g.setIndex(new THREE.BufferAttribute(ind,1));
       const material=materialFonte.clone();
       material.defines={...material.defines,NEON_SAND_PATCH:1};
       material.onBeforeCompile=materialFonte.onBeforeCompile;
@@ -1105,28 +1360,31 @@ const marcasSolo=SOIL2_ON?(()=>{
     }
     if(remontar){
       const {position,normal,color,uv}=malha.geometry.attributes;
+      const pa=position.array,na=normal.array,ca=color.array,ua=uv.array;
       const baseNormal=fonte.attributes.normal.array,baseColor=fonte.attributes.color.array;
-      const grade=Math.round(Math.sqrt(position.count)),passoMalha=lado/(grade-1);
-      for(let i=0;i<position.count;i++){
-        const x=origem.x+(i%grade)*passoMalha,z=origem.y+Math.floor(i/grade)*passoMalha;
-        const fx=(x-X0)/CS,fz=(z-Z0)/CS;
-        const ix=Math.min(NX-1,Math.floor(fx)),iz=Math.min(NZ-1,Math.floor(fz));
-        const tx=fx-ix,tz=fz-iz,a=iz*W1+ix;
-        const superior=tx+tz<=1;
-        const i0=superior?a:a+W1+1, i1=a+1,i2=a+W1;
-        const u=superior?tx:1-tz,v=superior?tz:1-tx,w=1-u-v;
-        const h=HG[i0]*w+HG[i1]*u+HG[i2]*v;
-        position.setXYZ(i,x,h,z);
-        uv.setXY(i,x*.10,z*.10);
-        for(let k=0;k<3;k++){
-          const j=i*3+k;
-          normal.array[j]=baseNormal[i0*3+k]*w+baseNormal[i1*3+k]*u+baseNormal[i2*3+k]*v;
-          color.array[j]=baseColor[i0*3+k]*w+baseColor[i1*3+k]*u+baseColor[i2*3+k]*v;
+      const G=malhaCoord.length,ox=origem.x,oz=origem.y,inv=1/CS;
+      for(let i=0;i<G;i++){   // colunas: célula do terreno e fração em x (iguais para todas as linhas)
+        const fx=(ox+malhaCoord[i]-X0)*inv,ix=Math.min(NX-1,Math.floor(fx));
+        malhaIx[i]=ix;malhaTx[i]=fx-ix;
+      }
+      let o3=0,o2=0,ymin=1e9,ymax=-1e9;
+      for(let j=0;j<G;j++){
+        const z=oz+malhaCoord[j],fz=(z-Z0)*inv,iz=Math.min(NZ-1,Math.floor(fz)),tz=fz-iz,linha=iz*W1;
+        for(let i=0;i<G;i++,o3+=3,o2+=2){
+          const tx=malhaTx[i],a=linha+malhaIx[i],superior=tx+tz<=1;
+          const i0=superior?a:a+W1+1,i1=a+1,i2=a+W1,u=superior?tx:1-tz,v=superior?tz:1-tx,w=1-u-v;
+          const x=ox+malhaCoord[i];
+          const h=HG[i0]*w+HG[i1]*u+HG[i2]*v;if(h<ymin)ymin=h;if(h>ymax)ymax=h;
+          pa[o3]=x;pa[o3+1]=h;pa[o3+2]=z;
+          ua[o2]=x*.10;ua[o2+1]=z*.10;
+          const n0=i0*3,n1=i1*3,n2=i2*3;
+          na[o3]=baseNormal[n0]*w+baseNormal[n1]*u+baseNormal[n2]*v;na[o3+1]=baseNormal[n0+1]*w+baseNormal[n1+1]*u+baseNormal[n2+1]*v;na[o3+2]=baseNormal[n0+2]*w+baseNormal[n1+2]*u+baseNormal[n2+2]*v;
+          ca[o3]=baseColor[n0]*w+baseColor[n1]*u+baseColor[n2]*v;ca[o3+1]=baseColor[n0+1]*w+baseColor[n1+1]*u+baseColor[n2+1]*v;ca[o3+2]=baseColor[n0+2]*w+baseColor[n1+2]*u+baseColor[n2+2]*v;
         }
       }
       for(const atributo of [position,normal,color,uv])atributo.needsUpdate=true;
-      malha.geometry.computeBoundingSphere();
-      malha.geometry.boundingSphere.radius+=.12;
+      const bs=malha.geometry.boundingSphere||(malha.geometry.boundingSphere=new THREE.Sphere());   // esfera envolvente calculada junto com o laço (sem varrer 83 mil vértices de novo)
+      bs.center.set(ox+lado/2,(ymin+ymax)/2,oz+lado/2);bs.radius=Math.hypot(lado/2,lado/2,(ymax-ymin)/2)+.2;
       remontar=false;
     }
     malha.visible=true;
@@ -1156,8 +1414,7 @@ const marcasSolo=SOIL2_ON?(()=>{
       }
     }
     stats.texelsComposed+=(ix1-ix0+1)*(iz1-iz0+1)*4;
-    const lo=mod(2*iz0,n),hi=mod(2*iz1+1,n);
-    if(lo<=hi&&hi-lo<n-1){if(lo<rowLo)rowLo=lo;if(hi>rowHi)rowHi=hi;}else{rowLo=0;rowHi=n-1;}
+    sujoAdd(sujoM,2*ix0,2*iz0,2*ix1+1,2*iz1+1);
   }
   function fatia(ix0,iz0,ix1,iz1){   // copia do Soil (margem de 2 células) para o staging em toro e compõe os texels
     const mx0=ix0-2,mz0=iz0-2,w=ix1-ix0+5,h=iz1-iz0+5;
@@ -1166,8 +1423,7 @@ const marcasSolo=SOIL2_ON?(()=>{
     for(let j=0;j<h;j++){const row=((mz0+j)&511)*NC;for(let i=0;i<w;i++){const k=row+((mx0+i)&511),o=j*w+i;stR[k]=cE[o]+cC[o];stB[k]=cD[o];stC[k]=cC[o];stM[k]=cM[o];}}
     if(found===0){   // sem nenhum tile na região (com a margem): todas as entradas são 0, então os texels são 0 (exato) e a convolução é pulada
       for(let j=iz0;j<=iz1;j++)for(let b=0;b<2;b++){const tz=mod(2*j+b,n);for(let i=ix0;i<=ix1;i++)for(let a=0;a<2;a++){const p=(tz*n+mod(2*i+a,n))*4;macro[p]=macro[p+1]=macro[p+2]=macro[p+3]=0;}}
-      const lo=mod(2*iz0,n),hi=mod(2*iz1+1,n);
-      if(lo<=hi&&hi-lo<n-1){if(lo<rowLo)rowLo=lo;if(hi>rowHi)rowHi=hi;}else{rowLo=0;rowHi=n-1;}
+      sujoAdd(sujoM,2*ix0,2*iz0,2*ix1+1,2*iz1+1);
       return .06;
     }
     composicao(ix0,iz0,ix1,iz1);
@@ -1190,9 +1446,9 @@ const marcasSolo=SOIL2_ON?(()=>{
   /* ---------- detalhe ---------- */
   const SOLO_PI2=Math.PI*2;
   function limparDet(tx0,tz0,tx1,tz1){
-    for(let tz=tz0;tz<=tz1;tz++){const row=mod(tz,nd)*nd;for(let tx=tx0;tx<=tx1;tx++){const p=(row+mod(tx,nd))*4;det[p]=det[p+1]=det[p+2]=det[p+3]=0;}}
-    const lo=mod(tz0,nd),hi=mod(tz1,nd);
-    if(lo<=hi&&hi-lo<nd-1){if(lo<dRowLo)dRowLo=lo;if(hi>dRowHi)dRowHi=hi;}else{dRowLo=0;dRowHi=nd-1;}
+    const w=tx1-tx0+1,ax=mod(tx0,nd),r1=Math.min(w,nd-ax);   // um fill de 32 bits por trecho contíguo da linha (o toro divide em até 2)
+    for(let tz=tz0;tz<=tz1;tz++){const row=mod(tz,nd)*nd;det32.fill(0,row+ax,row+ax+r1);if(w>r1)det32.fill(0,row,row+Math.min(w-r1,nd));}
+    sujoAdd(sujoD,tx0,tz0,tx1,tz1);
   }
   function rasterizar(x0,z0,x1,z1,hw,hl,h,kind,amp,cx0,cz0,cx1,cz1){
     if(dox===null)return;
@@ -1217,8 +1473,7 @@ const marcasSolo=SOIL2_ON?(()=>{
         if(vb>=det[p]-1){det[p]=vb;det[p+1]=gx;det[p+2]=gz;det[p+3]=Math.round(v*kf*255);}
       }
     }
-    const lo=mod(tz0,nd),hi=mod(tz1,nd);
-    if(lo<=hi&&hi-lo<nd-1){if(lo<dRowLo)dRowLo=lo;if(hi>dRowHi)dRowHi=hi;}else{dRowLo=0;dRowHi=nd-1;}
+    sujoAdd(sujoD,tx0,tz0,tx1,tz1);
   }
   function estampar(t){
     if(!t)return;
@@ -1245,7 +1500,7 @@ const marcasSolo=SOIL2_ON?(()=>{
     centralizarDet(x,z);
     const deslocou=Math.abs(x-origem.x-lado/2)>=4||Math.abs(z-origem.y-lado/2)>=4;
     if(!deslocou)return;
-    const nx=Math.floor((x-lado/2)/CELL),nz=Math.floor((z-lado/2)/CELL);
+    const nx=Math.floor((x-lado/2)/CELL/2)*2,nz=Math.floor((z-lado/2)/CELL/2)*2;   // origem em células PARES: os vértices de 25 cm da malha caem sempre nas mesmas posições do mundo
     const ox=wx0,oz=wz0;
     origem.set(nx*CELL,nz*CELL);remontar=true;
     wx0=nx;wz0=nz;
@@ -1260,12 +1515,24 @@ const marcasSolo=SOIL2_ON?(()=>{
     return f>0?Soil.heightDelta(x,z)*f:0;
   }
   const fonteSrc=new THREE.DataTexture(new Uint8Array(4),1,1,THREE.RGBAFormat),posSub=new THREE.Vector2();
-  function subir(tex,data,w,lo,hi){
-    if(!renderer.copyTextureToTexture){tex.needsUpdate=true;return;}
-    const rows=hi-lo+1;
-    fonteSrc.image={data:data.subarray(lo*w*4,(hi+1)*w*4),width:w,height:rows};
-    posSub.set(0,lo);
-    renderer.copyTextureToTexture(posSub,fonteSrc,tex);
+  const staging=new Uint8Array(1024*1024*4);
+  function subir(tex,data,w,S){
+    const L=S.list;
+    if(!L.length)return;
+    if(!renderer.copyTextureToTexture){tex.needsUpdate=true;L.length=0;return;}
+    for(const r of L){
+      const cw=r.x1-r.x0+1,rows=r.z1-r.z0+1;
+      let fonte;
+      if(cw===w)fonte=data.subarray(r.z0*w*4,(r.z1+1)*w*4);   // largura inteira: as linhas já são contíguas
+      else{
+        fonte=staging.subarray(0,cw*rows*4);
+        for(let j=0;j<rows;j++){const o=((r.z0+j)*w+r.x0)*4;fonte.set(data.subarray(o,o+cw*4),j*cw*4);}
+      }
+      fonteSrc.image={data:fonte,width:cw,height:rows};
+      posSub.set(r.x0,r.z0);
+      renderer.copyTextureToTexture(posSub,fonteSrc,tex);
+    }
+    L.length=0;
   }
   function enviar(){
     tempo=performance.now()*.001;
@@ -1284,15 +1551,15 @@ const marcasSolo=SOIL2_ON?(()=>{
     stats.msMalha+=performance.now()-tB;
     const tC=performance.now();
     if(tempo-ultimoEnvio>=.033){
-      if(rowHi>=rowLo){subir(textura,macro,n,rowLo,rowHi);rowLo=1e9;rowHi=-1;stats.uploadsMacro++;}
-      if(dRowHi>=dRowLo){subir(texturaD,det,nd,dRowLo,dRowHi);dRowLo=1e9;dRowHi=-1;stats.uploadsDet++;}
+      if(sujoM.list.length){subir(textura,macro,n,sujoM);stats.uploadsMacro++;}
+      if(sujoD.list.length){subir(texturaD,det,nd,sujoD);stats.uploadsDet++;}
       ultimoEnvio=tempo;
     }
     stats.msUpload+=performance.now()-tC;
   }
   function limpar(){   // descarta tudo e reconstrói a janela (load/reset)
     macro.fill(0);det.fill(0);stR.fill(0);stB.fill(0);stC.fill(0);stM.fill(0);jobs.length=0;
-    rowLo=0;rowHi=n-1;dRowLo=0;dRowHi=nd-1;
+    sujoM.list.length=0;sujoD.list.length=0;sujoAdd(sujoM,0,0,n-1,n-1);sujoAdd(sujoD,0,0,nd-1,nd-1);
     if(wx0<1e8)enfileirar(wx0,wz0,wx0+NW-1,wz0+NW-1,false);
     if(dox!==null){const a=dox,b=doz;dox=null;centralizarDet((a+nd/2)*passoD,(b+nd/2)*passoD);}
   }
@@ -1337,11 +1604,40 @@ const SOIL_GLSL_FN=SOIL2_ON?`
 /* G7 — adaptador do Soil para o contrato único do backend de pneus (sampleCarGround em car-physics.js): só MULTIPLICA a aderência e o rolamento que o G6 já usava;
    devolve também sinkageM / rollingResistance / compaction01 (informativos) e o material-base (sb, sm, ss) que o evento de contato reutiliza. Sem força nova. */
 const soilScratch=SOIL2_ON?Soil.sampleWith(0,0,1,0,0,null,0,0,false):null;
+/* G7-b — chão aberto (fora de estrada, areia e água): grama, terra solta ou cascalho, pela MESMA partição do shader do terreno (`solo` = manchas de terra nua, `pedra` = inclinação;
+   as mesmas contas de capimCobertura em vegetation.js e do GLSL: coberturaSolo(x·0,047) e coberturaSolo(x·0,1598+…)). Umidade/saturação: Rain (G4, por posição) ou, com ?norain2=1, a umidade
+   global do solo + o mapa de lama das estradas. Só vale perto do foco (soilAlcance.v m): longe daqui ninguém vê nem sente, e as contas ficam fora do caminho quente. */
+const SOIL_ABERTO=SOIL2_ON&&!/[?&]nosoilgrama=1/.test(location.search);   // ?nosoilgrama=1: só areia e estrada de terra, como antes
+const soilAlcance={v:64},soilAberto={base:7,m:0,s:0};
+const soilFr=v=>v-Math.floor(v);
+function soilHashC(a,b){let q=soilFr(a*.1031),r=soilFr(b*.1030),s=soilFr(a*.0973);const d=q*(r+33.33)+r*(s+33.33)+s*(q+33.33);q+=d;r+=d;s+=d;return soilFr((q+r)*s);}
+function soilRuidoC(a,b){const i=Math.floor(a),j=Math.floor(b),u=smooth(0,1,soilFr(a)),v=smooth(0,1,soilFr(b));return lerp(lerp(soilHashC(i,j),soilHashC(i+1,j),u),lerp(soilHashC(i,j+1),soilHashC(i+1,j+1),u),v);}
+const soilCobC=(a,b)=>.58*soilRuidoC(a,b)+.28*soilRuidoC(a*2.13+16.4,b*2.13+16.4)+.14*soilRuidoC(a*4.67+51.7,b*4.67+51.7);
+function soilSoloAberto(x,z,r){
+  if(r.height-alturaTrianguloTerreno(x,z)>.22)return false;   // laje, rampa ou piso colocado no editor: rígido
+  if(typeof mapGroundAt==='function'&&typeof MAP_SURF!=='undefined'&&MAP_SURF.size&&mapGroundAt(x,z)>-1e8)return false;
+  if(typeof cityAt==='function'&&cityAt(x,z))return false;
+  const mac=soilCobC(x*.047,z*.047),loc=soilCobC(x*.1598+29.1,z*.1598+17.7);
+  const inc=1-1/Math.sqrt(1+r.gx*r.gx+r.gz*r.gz);
+  const pedra=smooth(.105,.34,inc+(loc-.5)*.16),solo=smooth(.49,.76,mac*.74+loc*.26);
+  const A=soilAberto;
+  A.base=pedra>.55?Soil.ID.cascalho:solo>.5?Soil.ID.terraSolta:Soil.ID.grama;
+  const umid=umidadeVisual.valor.value;
+  if(typeof RAIN2_ON!=='undefined'&&RAIN2_ON&&typeof Rain!=='undefined'){A.m=Math.max(umid*.8,Rain.wetnessAt(x,z));A.s=Rain.saturationAt(x,z);}
+  else{A.m=umid*.8;A.s=lamaEstradaEm(x,z,umid);}
+  if(A.base===Soil.ID.cascalho){A.m*=.5;A.s=0;}
+  return true;
+}
 const soilAdaptGround=SOIL2_ON?((r,x,z,via,lama,umid)=>{
   const n=r.name;let base,moist=0,sat=0;
   if(n==='areia'){base=Soil.ID.areiaSeca;moist=umid;}
   else if(n==='lama'&&!via){base=Soil.ID.areiaUmida;moist=1;}
   else if(via&&via.tipo==='terra'){if(n==='lama'){base=Soil.ID.lama;sat=1;moist=lama;}else{base=Soil.ID.terra;sat=lama;moist=lama*.7;}}
+  else if(n==='terra'&&!via){   // chão aberto fora de estrada (G7-b)
+    const fo=marcasSolo.foco,al=soilAlcance.v;
+    if(!SOIL_ABERTO||window.__soilGramaOff||Math.abs(x-fo.x)>al||Math.abs(z-fo.y)>al||!soilSoloAberto(x,z,r))return;
+    base=soilAberto.base;moist=soilAberto.m;sat=soilAberto.s;
+  }
   else return;
   const nv=marcasSolo.zonaNeve.value;   // zona de neve de teste (?soilsnow=x,z,r ou soilZonaNeve): só sobre areia
   if(nv.w>.5&&!via){const dx=x-nv.x,dz=z-nv.y;if(dx*dx+dz*dz<nv.z*nv.z){base=Soil.ID.neve;moist=.1;sat=0;}}
@@ -1354,7 +1650,7 @@ function soilZonaNeve(x,z,r){marcasSolo.zonaNeve.value.set(x,z,r,r>0?1:0);}
 if(SOIL2_ON){
   const m=/[?&]soilsnow=(-?[\d.]+),(-?[\d.]+),([\d.]+)/.exec(location.search);
   if(m)soilZonaNeve(+m[1],+m[2],+m[3]);
-  Soil.configure({providers:{
+  Soil.configure({config:{dirtyRadiusM:44},providers:{
     env:(x,z)=>{const g=sampleCarGround(x,z);return {material:g.sb!==undefined?g.sb:(g.name==='asfalto'?0:Soil.ID.terra),moisture:g.sm||0,saturation:g.ss||0,waterDepth:0};},
     swash:(x,z)=>typeof shoreWetnessAt==='function'?shoreWetnessAt(x,z):0,
     baseHeight:(x,z)=>alturaTrianguloTerreno(x,z)
@@ -1365,7 +1661,7 @@ const soilEv=SOIL2_ON?{entityId:0,contactId:0,type:'wheel',position:{x:0,y:0,z:0
   patchShape:{widthM:.2,lengthM:.15,wheelRadiusM:.33},dtSeconds:0,headingRad:0,env:{material:1,moisture:0,saturation:0}}:null;
 const soilRes=SOIL2_ON?{}:null,soilIds=new WeakMap(),soilVfx={puffs:0,emitidos:0,orcamento:6};
 let soilIdN=1;
-const SOIL_PUFF_COR=[0x888888,0xd9c28f,0x8e7d5e,0x4e3b29,0xeef2f6,0x9a9486,0x7a6244];
+const SOIL_PUFF_COR=[0x888888,0xd9c28f,0x8e7d5e,0x4e3b29,0xeef2f6,0x9a9486,0x7a6244,0x6f7a4a,0x8a6c48];
 function soilPoeira(w,res,p,x,z,y){
   const acc=(w.soilAcc||0)+res.particlesM3*(res.materialId===3?1.6:1);
   const limiar=2.2e-5,n=Math.min(2,Math.floor(acc/limiar));
@@ -1378,9 +1674,74 @@ function soilPoeira(w,res,p,x,z,y){
       R2(.8,1.5),R2(.28,.46),R2(1,1.9),res.materialId===1||res.materialId===4);
   }
 }
+/* G7-b — ALCANCE: carros fora dos 26 m do foco (até SOIL_LOD.mid m) e carros em LOD de simulação (moveCarFar, sem pneus nem suspensão) também deformam, de forma simplificada:
+   UM contato por eixo (as rodas de um lado, depois as do outro: cada roda é amostrada a cada 2 disparos, com o dt acumulado) a 1/SOIL_LOD.perMid s (perto) ou 1/SOIL_LOD.perFar s (LOD),
+   sem detalhe de pneu nem poeira (tipo 'nodetail': o anel de trilhas é só dos carros do foco). Perto: a carga e o escorregamento reais de cada roda; LOD: carga estática por eixo
+   (m·g·b/L, m·g·a/L), sem escorregamento. O LOD só consulta o chão (sampleCarGround) quando o carro não estava sobre piso rígido na checagem anterior (a cada 0,5 s), então o trânsito
+   de asfalto quase não paga nada. ?nosoillod=1 desliga (volta aos 26 m). */
+const SOIL_LOD=SOIL2_ON?{on:!/[?&]nosoillod=1/.test(location.search),mid:60,perMid:1/30,perFar:1/20,rigido:.5,medir:false,stats:{disparos:0,eventos:0,ms:0}}:null;   // medir: acumula em stats.ms o tempo gasto aqui (capturas); desligado = zero custo
+function soilLodEvento(c,id,i,w,x,z,y,F,vx,vz,sr,sa,ang,dtw,g){
+  const ev=soilEv,width=clamp(w.r*.62,.12,.34),len=clamp(F/(width*180000),.05,.30);
+  ev.entityId=id;ev.contactId=i;ev.type='nodetail';
+  ev.position.x=x;ev.position.y=y;ev.position.z=z;
+  ev.normalForceN=F;ev.contactAreaM2=width*len;
+  ev.relativeVelocityMps.x=vx;ev.relativeVelocityMps.z=vz;
+  ev.slipRatio=sr;ev.slipAngleRad=sa;
+  ev.patchShape.widthM=width;ev.patchShape.lengthM=len;ev.patchShape.wheelRadiusM=w.r;
+  ev.dtSeconds=dtw;ev.headingRad=ang;
+  ev.env.material=g.sb;ev.env.moisture=g.sm;ev.env.saturation=g.ss;
+  Soil.applyContact(ev,soilRes);ev.type='wheel';
+  SOIL_LOD.stats.eventos++;
+}
+function soilLod(c,p,dt,longe){
+  if(!SOIL_LOD.medir)return soilLodAlcance(c,p,dt,longe);
+  const t0=performance.now();soilLodAlcance(c,p,dt,longe);SOIL_LOD.stats.ms+=performance.now()-t0;
+}
+function soilLodAlcance(c,p,dt,longe){
+  const L=SOIL_LOD;
+  if(longe&&c.soilLodRig>0){c.soilLodRig-=dt;return;}
+  const per=longe?L.perFar:L.perMid,a=(c.soilLodA||0)+dt;
+  if(a<per){c.soilLodA=a;return;}
+  c.soilLodA=0;const dtw=a+(c.soilLodPrev||a);c.soilLodPrev=a;
+  const lado=c.soilLodLado=-(c.soilLodLado||1);
+  let id=soilIds.get(c);if(!id){id=soilIdN++;soilIds.set(c,id);}
+  L.stats.disparos++;
+  const ws=p.wheels,sh=Math.sin(c.h),ch=Math.cos(c.h);
+  if(!longe){
+    for(let i=0;i<ws.length;i++){
+      const w=ws[i],g=w.g;
+      if(!w.contact||w.lost||!g||g.sb===undefined||!(w.load>20))continue;
+      if((Math.abs(w.x)<.05?lado:w.x>0?1:-1)!==lado)continue;
+      const rx=w.mx-c.x,rz=w.mz-c.z,wvx=p.vx+p.yawV*rz,wvz=p.vz-p.yawV*rx;
+      const ang=c.h+(w.front?c.steer:0),s=Math.sin(ang),co=Math.cos(ang);
+      const lon=wvx*s+wvz*co,lat=wvx*co-wvz*s,sp=Math.hypot(wvx,wvz);
+      soilLodEvento(c,id,i,w,w.mx,w.mz,g.height,w.load,wvx,wvz,clamp(w.slipSpin*w.r/Math.max(sp,1.5),-1,1),Math.atan2(lat,Math.max(Math.abs(lon),1)),ang,dtw,g);
+    }
+    return;
+  }
+  // LOD: nada de w.g/w.load (a física não roda); o chão vem de sampleCarGround com o alcance aberto
+  const cz=p.centerZ||0;
+  if(Math.abs(c.speed)<.3)return;
+  soilAlcance.v=1e9;
+  const g0=sampleCarGround(c.x,c.z);
+  if(g0.sb===undefined){soilAlcance.v=64;c.soilLodRig=L.rigido;return;}
+  let nF=0,nR=0;for(const w of ws)w.front?nF++:nR++;
+  const mg=(p.cfg&&p.cfg.mass||1300)*9.81,wb=Math.max(.5,p.wheelbase||2.6);
+  for(let i=0;i<ws.length;i++){
+    const w=ws[i];
+    if((Math.abs(w.x)<.05?lado:w.x>0?1:-1)!==lado)continue;
+    const lz=w.z-cz,x=c.x+w.x*ch+lz*sh,z=c.z-w.x*sh+lz*ch;
+    const g=sampleCarGround(x,z);
+    if(g.sb===undefined)continue;
+    const F=mg*(w.front?p.b/wb/Math.max(1,nF):p.a/wb/Math.max(1,nR));
+    soilLodEvento(c,id,i,w,x,z,g.height,F,sh*c.speed,ch*c.speed,0,0,c.h+(w.front?c.steer:0),dtw,g);
+  }
+  soilAlcance.v=64;
+}
+const soilCarFar=SOIL2_ON?((c,p,dt)=>{if(SOIL_LOD.on)soilLod(c,p,dt,true);}):null;
 const soilCarStep=SOIL2_ON?((c,p,dt)=>{
-  const fo=marcasSolo.foco;
-  if(Math.abs(c.x-fo.x)>26||Math.abs(c.z-fo.y)>26)return;
+  const fo=marcasSolo.foco,dx=Math.abs(c.x-fo.x),dz=Math.abs(c.z-fo.y);
+  if(dx>26||dz>26){if(SOIL_LOD.on&&dx<=SOIL_LOD.mid&&dz<=SOIL_LOD.mid)soilLod(c,p,dt,false);return;}
   let id=soilIds.get(c);if(!id){id=soilIdN++;soilIds.set(c,id);}
   const ev=soilEv;
   for(let i=0;i<p.wheels.length;i++){
@@ -1417,6 +1778,7 @@ function soilPe(ator){
   if(ator.car||ator.dead||ator.trans||Math.hypot(ator.vx,ator.vz)<.40||Math.abs(ator.y-carGroundHeight(ator.x,ator.z))>.17){soilPeUltimo=null;return;}
   const g=sampleCarGround(ator.x,ator.z);
   if(g.sb===undefined){soilPeUltimo=null;return;}
+  if(g.sb===Soil.ID.grama&&(g.sm||0)<.5&&(g.ss||0)<.35){soilPeUltimo=null;return;}   // capim seco: o pé não deixa marca (e não cria tile à toa por todo o mapa)
   const v=Math.hypot(ator.vx,ator.vz),passada=clamp(.5+.12*v,.5,1.3);
   if(soilPeUltimo&&Math.hypot(ator.x-soilPeUltimo.x,ator.z-soilPeUltimo.z)<passada)return;
   soilPeLado=-soilPeLado;

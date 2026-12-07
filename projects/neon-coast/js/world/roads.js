@@ -15,8 +15,10 @@
    5) LANE GRAPH INDEPENDENTE DA MALHA: Road{id,nodes,referenceSpline,elevationProfile,crossSection,materialId,laneIds,predecessor,successor,junctionId} e
       Lane{id,roadId,direction,widthProfile,offsetProfile,speedLimitMps,nextLaneIds,allowedTurns,signalGroup} (+ campos extras: kind, laneIndex, yieldTo, priority, length...).
       Conectores de conversão (uma Road por par de faixas, `junctionId` preenchido), calçadas, travessias, grupos semafóricos, prioridades. A* em `route`.
-   6) CUT/FILL: `terrainMask`/`adaptHeight` são CONSULTAS (nunca alteram o heightfield): faixa de transição que cresce com o desnível; pontes e túneis são trechos marcados
-      (a máscara vale 0 neles: o solo não é projetado sob ponte). 7) DRENAGEM: bueiros (sumidouros) em pontos baixos do perfil, a cada `inletSpacing` e nos cantos; `flowAt`.
+   6) CUT/FILL (item 10): modelo único `daylight` (talude de corte 1V:1,5H e aterro 1V:2H, cantos suaves, plataforma exata) usado por `shapeTerrain` (grade; é o que terrain.js aplica ao HG em tempo
+      de carga) e por `terrainMask`/`adaptHeight` (consultas; nunca alteram o heightfield). Pontes (>4 m acima do terreno por >=20 m) e túneis (>6 m abaixo por >=30 m) vêm de `structureRuns` (regra
+      única): sem aterro nem corte sobre eles, efeito nasce em `CUTFILL.structTaper` m depois. 7) DRENAGEM: bueiros (sumidouros) em pontos baixos do perfil, a cada `inletSpacing` e nos cantos;
+      `drainSinks`/`drainLines` (sarjetas em polilinha) consultáveis; `flowAt`; `meshSection` = perfil da pista para a malha (centro mais alto, sarjeta mais baixa).
    Rollback no jogo: ?noroads2=1 (ver placements.js). */
 'use strict';
 var Roads=(()=>{
@@ -113,6 +115,23 @@ var Roads=(()=>{
     }
     return p[p.length-1].z;
   };
+  /* Perfil da pista PARA A MALHA do jogo (item 10): centro mais alto (caimento `crown` do template), borda e sarjeta mais baixas.
+     Os valores são RELATIVOS ao plano físico das vias (z=0 no meio da faixa externa): a física (roadSurfaceAt) segue um plano, e a malha casa
+     com ele onde as rodas andam (meio da meia-pista), subindo no eixo e descendo até a sarjeta. pts = [{a,z}] com a (|distância ao eixo|) crescente. */
+  const MESH_Y0=.065;
+  function meshProfile(t,withCurb){
+    const E=t.edge,pave=t.paveHalf,cr=t.crown,ref=pave*.5;
+    const zc=a=>a<=pave?-cr*a:-cr*pave-t.shoulderSlope*(a-pave),z0=zc(ref),pts=[{a:0,z:zc(0)-z0}];
+    const g=withCurb&&t.gutterW>0?Math.min(t.gutterW,E*.5):0,add=(a,z)=>{if(a>pts[pts.length-1].a+1e-6)pts.push({a,z});};
+    if(E>pave+1e-6)add(pave,zc(pave)-z0);
+    if(g>0)add(E-g,zc(E-g)-z0);
+    add(E,zc(E)-z0-(withCurb?t.gutterDepth:0));
+    return {y0:MESH_Y0,edge:E,ref,crown:cr,gutterW:g,gutterDepth:withCurb?t.gutterDepth:0,pts,
+      maxDevM:Math.max(...pts.map(p=>abs(p.z)))};
+  }
+  const meshZ=(pf,a)=>{const p=pf.pts;a=abs(a);if(a<=p[0].a)return p[0].z;for(let k=0;k<p.length-1;k++)if(a<=p[k+1].a+1e-12)return lerp(p[k].z,p[k+1].z,(a-p[k].a)/Math.max(1e-9,p[k+1].a-p[k].a));return p[p.length-1].z;};
+  /* v = {tipo,largura,calcada} (como as vias do jogo); a calçada liga meio-fio e sarjeta */
+  const meshSection=v=>meshProfile(templateFor(v),!!(v&&fin(v.calcada)?v.calcada>0:true));
 
   /* ===================== curva, amostragem e frames ===================== */
   function dist3(a,b){return hyp(a[0]-b[0],a[1]-b[1],a[2]-b[2]);}
@@ -486,6 +505,8 @@ var Roads=(()=>{
       if(abs(a)>6*(wi+wj)||abs(b)>6*(wi+wj))return {kind:'straight',a:0,b:0,t:0,phi};
       return {kind:'miter',a,b,t:0,phi};
     }
+    /* ângulo agudo (< 60°, X/Y oblíquo; os cantos do mapa real são >= 66° e não mudam): o ponto de tangência do arredondamento anda r/tan(φ/2) além do canto e o remendo virava uma mancha enorme; o recuo é limitado a ~1,6 meia-largura */
+    if(phi<PI/3)tcap=Math.min(tcap,Math.max(6,1.6*Math.max(wi,wj)));
     let rr=Math.max(.3,rho-shrink),t=rr/Math.tan(phi/2);
     if(t>tcap){rr=tcap*Math.tan(phi/2);t=tcap;}
     return {kind:'fillet',a,b,t,rho:rr,phi};
@@ -733,7 +754,7 @@ var Roads=(()=>{
       const r=makeRoad(v,o,W);if(r)orig.push(r);
     }
     /* pontes e túneis automáticos (só marcação; o terreno não é projetado sob ponte) */
-    if(net.terrainHeight)for(const r of orig)autoStructures(r,net.terrainHeight);
+    if(net.terrainHeight){const so={};for(const k of ['bridgeH','tunnelH','minBridge','minTunnel'])if(fin(o[k]))so[k]=o[k];for(const r of orig)autoStructures(r,net.terrainHeight,so);}
     /* cruzamentos */
     let clusters=clusterEvents(detectEvents(orig,o)).map(c=>({c,arms:makeArms(c,orig,o)}));
     const junctions=[],continuations=[],cuts=new Map(orig.map(r=>[r.id,[]]));
@@ -764,6 +785,8 @@ var Roads=(()=>{
         const volta=a.dir>0?estacoes[0]+rua.length:estacoes.at(-1)-rua.length;
         const vizinha=proxima??(rua.closed&&estacoes.length>1?volta:null);
         if(vizinha!==null)a.limiteCorte=Math.max(.7,(abs(vizinha-a.sc)-o.minSegment-.5)*.5);
+        /* via curta: o corte não pode passar do fim da via (senão o braço fica sem trecho e o cruzamento não vira remendo) */
+        if(!rua.closed)a.limiteCorte=Math.min(a.limiteCorte??Infinity,Math.max(.7,(a.dir>0?rua.length-a.sc:a.sc)-o.minSegment-.5));
       }
     }
     for(const {c,arms} of jBuilt){
@@ -880,23 +903,33 @@ var Roads=(()=>{
   }
 
   /* ===================== estruturas, drenagem, cut/fill ===================== */
-  function autoStructures(r,H){
-    const R=r.referenceSpline;let run=null;
-    const flush=(i)=>{if(run&&R.s[i]-R.s[run.i]>=(run.kind==='bridge'?20:30))r.structures.push({kind:run.kind,s0:R.s[run.i],s1:R.s[i],auto:true});run=null;};
-    for(let i=0;i<R.n;i++){
-      const g=H(R.x[i],R.z[i]),d=R.y[i]-g,kind=d>6?'bridge':d<-8?'tunnel':null;
+  /* limiares de ponte/túnel (item 10): via mais de `bridgeH` m ACIMA do terreno = ponte; mais de `tunnelH` (18) m ABAIXO (corte MUITO fundo; abaixo disso é corte aberto com talude 1V:1,5H) = túnel; trecho mínimo em metros.
+     structureRuns é a regra ÚNICA: o jogo (terrain.js, ao aplicar o corte/aterro) e o grafo (autoStructures) chamam esta mesma função. */
+  const STRUCT={bridgeH:4,tunnelH:18,minBridge:20,minTunnel:40};
+  function structureRuns(S,D,o){
+    o=Object.assign({},STRUCT,o||{});const out=[];let run=null;
+    const flush=i=>{if(run&&S[i]-S[run.i]>=(run.kind==='bridge'?o.minBridge:o.minTunnel))out.push({kind:run.kind,s0:S[run.i],s1:S[i]});run=null;};
+    for(let i=0;i<S.length;i++){
+      const d=D[i],kind=d>o.bridgeH?'bridge':d<-o.tunnelH?'tunnel':null;
       if(run&&run.kind!==kind)flush(i);
       if(kind&&!run)run={kind,i};
     }
-    flush(R.n-1);
+    if(S.length)flush(S.length-1);
+    return out;
+  }
+  function autoStructures(r,H,o){
+    const R=r.referenceSpline,S=[],D=[];
+    for(let i=0;i<R.n;i++){S.push(R.s[i]);D.push(R.y[i]-H(R.x[i],R.z[i]));}
+    for(const q of structureRuns(S,D,o))r.structures.push({kind:q.kind,s0:q.s0,s1:q.s1,auto:true});
   }
   const structureAt=(road,s)=>{for(const q of road.structures)if(s>=q.s0&&s<=q.s1)return q.kind;return null;};
+  const structureDist=(road,s)=>{let b=Infinity;for(const q of road.structures){const d=Math.max(0,q.s0-s,s-q.s1);if(d<b)b=d;}return b;};
   function drainage(net,o){
     net.drains=[];
     for(const id of Object.keys(net.roads)){
       const r=net.roads[id];
       if(r.junctionId||r.crossSection.template.surface==='terra'||r.crossSection.template.curbH<=0&&r.crossSection.template.kind!=='urban')continue;
-      const R=r.referenceSpline,t=r.crossSection.template,u=t.edge-Math.max(.15,t.gutterW/2),pos=[];
+      const R=r.referenceSpline,t=r.crossSection.template,u=t.edge-Math.max(.15,t.gutterW/2),pos=[],mp=meshProfile(t,true);
       for(let i=1;i<R.n-1;i++)if(R.y[i]<R.y[i-1]-1e-6&&R.y[i]<=R.y[i+1]+1e-6)pos.push(R.s[i]);
       for(let s=o.inletSpacing/2;s<r.length;s+=o.inletSpacing)pos.push(s);
       pos.sort((a,b)=>a-b);
@@ -904,15 +937,100 @@ var Roads=(()=>{
       ded.forEach((s,k)=>{
         for(const sg of [-1,1]){
           const p=at(r,s),x=p.x+p.nx*u*sg,z=p.z+p.nz*u*sg,y=p.y+profileZ(t,p.e,u*sg);
-          net.drains.push({id:r.id+':d'+k+(sg<0?'R':'L'),roadId:r.id,s:r4(s),u:r4(u*sg),x:r4(x),y:r4(y),z:r4(z),capacityLps:20,kind:'bueiro'});
+          net.drains.push({id:r.id+':d'+k+(sg<0?'R':'L'),roadId:r.id,s:r4(s),u:r4(u*sg),x:r4(x),y:r4(y),z:r4(z),ym:r4(p.y+mp.y0+meshZ(mp,u)),capacityLps:20,kind:'bueiro'});
         }
       });
     }
   }
-  function drainSinks(rect){
-    const net=cur;if(!net)return [];
+  /* bueiros (pontos); `ym` = altura na malha do jogo (plano físico + perfil de meshProfile), `y` = altura do perfil teórico do template */
+  function drainSinks(rect,netArg){
+    const net=netArg||cur;if(!net)return [];
     if(!rect)return net.drains.slice();
     return net.drains.filter(d=>d.x>=rect.x0&&d.x<=rect.x1&&d.z>=rect.z0&&d.z<=rect.z1);
+  }
+  /* sarjetas (linhas): uma polilinha por lado de cada via urbana, no eixo da sarjeta; com `rect` só entram as que têm algum ponto dentro (a linha vem inteira) */
+  function drainLines(rect,netArg){
+    const net=netArg||cur;if(!net)return [];
+    const out=[];
+    for(const id of Object.keys(net.roads)){
+      const r=net.roads[id],t=r.crossSection.template;
+      if(r.junctionId||t.surface==='terra'||t.curbH<=0&&t.kind!=='urban')continue;
+      const R=r.referenceSpline,u=t.edge-Math.max(.15,t.gutterW/2),mp=meshProfile(t,true);
+      for(const sg of [-1,1]){
+        const pts=[];let dentro=!rect;
+        for(let i=0;i<R.n;i++){
+          const nl=hyp(R.nx[i],R.nz[i])||1,x=R.x[i]+R.nx[i]/nl*u*sg,z=R.z[i]+R.nz[i]/nl*u*sg;
+          pts.push([r4(x),r4(R.y[i]+mp.y0+meshZ(mp,u)),r4(z),r4(R.s[i])]);
+          if(rect&&x>=rect.x0&&x<=rect.x1&&z>=rect.z0&&z<=rect.z1)dentro=true;
+        }
+        if(dentro&&pts.length>1)out.push({roadId:r.id,side:sg,widthM:t.gutterW||.3,pts});
+      }
+    }
+    return out;
+  }
+  /* Item 11 (chuva sobre ruas): raster das vias para o Rain, sem THREE. Preenche, para n x n células de lado `cell` com origem (x0,z0) (centro = origem + (i+.5)*cell):
+       out.type (Uint8) 0 = fora de via; 1 = pista; 2 = borda COM meio-fio (faixa de `band` m junto à sarjeta); 3 = borda sem meio-fio (rodovia/acostamento: a água sai para fora);
+                4 = meio-fio/calçada (a água não passa);
+       out.y (Float32) altura (m) da superfície da MALHA da pista (plano físico + meshProfile: centro alto, sarjeta baixa); nas bordas é a altura da SARJETA na posição s da
+                célula (monótona ao longo da via: o deslocamento lateral do centro da célula não cria falsos mínimos ao longo da sarjeta);
+       out.nx/out.nz (Float32) normal lateral unitária; out.inlet (Float32) vazão nominal (L/s) do bueiro atribuído à célula de borda mais próxima dele.
+     Só vias de asfalto/concreto (não 'terra', não conectores de cruzamento); a ponta da via vale até `tail` m além do último ponto. Devolve o nº de células de via (0 = nada por perto). */
+  const STREET={band:2,tail:.9};
+  const mpCache=new WeakMap();
+  function streetProfile(r){let m=mpCache.get(r);if(!m){m=meshProfile(r.crossSection.template,true);mpCache.set(r,m);}return m;}
+  function streetCells(x0,z0,n,cell,out,netArg,o){
+    const net=netArg||cur,N2=n*n;
+    out.type.fill(0);out.y.fill(0);out.nx.fill(0);out.nz.fill(0);out.inlet.fill(0);
+    if(!net)return 0;
+    o=o||STREET;const band=o.band||STREET.band,tail=o.tail===undefined?STREET.tail:o.tail;
+    const x1=x0+n*cell,z1=z0+n*cell,half=n*cell*.5,cands=candidates(net,x0+half,z0+half,half*1.4143+16);
+    if(!cands.length)return 0;
+    const bd=new Float32Array(N2).fill(Infinity),bi=new Int16Array(N2).fill(-1),bu=new Float32Array(N2),by=new Float32Array(N2),bs=[];
+    const roadIdx=new Map(),roadsL=[];
+    let count=0;
+    for(const [id,i] of cands){
+      const r=net.roads[id];if(!r||r.junctionId||r.connector)continue;
+      const t=r.crossSection.template;if(t.surface==='terra'||t.kind==='pedestrian'||t.kind==='bike')continue;
+      let ri=roadIdx.get(id);if(ri===undefined){ri=roadsL.length;roadIdx.set(id,ri);roadsL.push(r);}
+      const R=r.referenceSpline,ax=R.x[i],az=R.z[i],bx=R.x[i+1],bz=R.z[i+1],dx=bx-ax,dz=bz-az,l2=dx*dx+dz*dz,outer=t.outerHalf+.01;
+      const pad=outer+tail;
+      const i0=Math.max(0,Math.floor((Math.min(ax,bx)-pad-x0)/cell)),i1=Math.min(n-1,Math.floor((Math.max(ax,bx)+pad-x0)/cell));
+      const j0=Math.max(0,Math.floor((Math.min(az,bz)-pad-z0)/cell)),j1=Math.min(n-1,Math.floor((Math.max(az,bz)+pad-z0)/cell));
+      for(let j=j0;j<=j1;j++)for(let ii=i0;ii<=i1;ii++){
+        const x=x0+(ii+.5)*cell,z=z0+(j+.5)*cell,tt=l2>1e-12?clamp(((x-ax)*dx+(z-az)*dz)/l2,0,1):0;
+        const px=ax+dx*tt,pz=az+dz*tt,ex=x-px,ez=z-pz,d2=ex*ex+ez*ez,k=j*n+ii;
+        if(d2>=bd[k]*bd[k])continue;
+        const nx=R.nx[i]+(R.nx[i+1]-R.nx[i])*tt,nz=R.nz[i]+(R.nz[i+1]-R.nz[i])*tt,nl=hyp(nx,nz)||1,u=(ex*nx+ez*nz)/nl;
+        if(abs(u)>outer)continue;
+        if((tt===0||tt===1)&&sqrt(Math.max(0,d2-u*u))>tail&&!(r.closed))continue;   // além da ponta da via
+        bd[k]=sqrt(d2);bi[k]=ri;bu[k]=u;by[k]=R.y[i]+(R.y[i+1]-R.y[i])*tt;
+        out.nx[k]=nx/nl;out.nz[k]=nz/nl;
+      }
+    }
+    for(let k=0;k<N2;k++){
+      const ri=bi[k];if(ri<0)continue;
+      const r=roadsL[ri],t=r.crossSection.template,E=t.edge,au=abs(bu[k]),mp=streetProfile(r),kerb=t.curbH>0||t.kind==='urban';
+      if(au<=E){
+        const edge=au>E-Math.min(band,E);
+        out.type[k]=edge?(kerb?2:3):1;
+        out.y[k]=by[k]+mp.y0+meshZ(mp,edge?E:au);
+        count++;
+      }else if(kerb&&t.outerHalf>E+1e-6){out.type[k]=4;out.y[k]=by[k]+mp.y0+meshZ(mp,E)+t.curbH;}
+      else{out.nx[k]=0;out.nz[k]=0;}
+    }
+    /* bueiros: cada um vai para a célula de borda (tipo 2/3) mais próxima dele, entre as 3x3 da célula que o contém (só os que têm essa vizinhança toda dentro do retângulo) */
+    for(const d of net.drains){
+      const gi=Math.floor((d.x-x0)/cell),gj=Math.floor((d.z-z0)/cell);
+      if(gi<1||gj<1||gi>n-2||gj>n-2)continue;
+      let best=-1,bdd=Infinity;
+      for(let dj=-1;dj<=1;dj++)for(let di=-1;di<=1;di++){
+        const k=(gj+dj)*n+gi+di,ty=out.type[k];if(ty!==2&&ty!==3)continue;
+        const dd=hyp(x0+(gi+di+.5)*cell-d.x,z0+(gj+dj+.5)*cell-d.z);
+        if(dd<bdd-1e-9){bdd=dd;best=k;}
+      }
+      if(best>=0)out.inlet[best]=Math.max(out.inlet[best],d.capacityLps||20);
+    }
+    return count;
   }
   /* índice espacial por células */
   function index(net){
@@ -996,10 +1114,72 @@ var Roads=(()=>{
     return null;
   }
 
-  /* ===================== máscara cut/fill (consulta) e fluxo de drenagem ===================== */
+  /* ===================== cut/fill (talude com inclinação limitada) e fluxo de drenagem ===================== */
+  /* Modelo ÚNICO de terraplenagem (usado por terrain.js ao aplicar as vias e por terrainMask): ao lado da plataforma da via (cota yP),
+     o terreno fica dentro de um envelope de taludes: nunca acima de yP+cut·e (corte, 1V:1,5H) nem abaixo de yP-fill·e (aterro, 1V:2H),
+     com e = distância além da borda da plataforma. Dentro do envelope o terreno natural é preservado. Cantos arredondados (mínimo/máximo suave
+     de largura `soft`, que cresce de 0 na borda até 3 m, para a plataforma ficar exata) e, além de `reach`, volta ao natural em `taper` m.
+     Constantes expostas em Roads.CUTFILL; nunca altera o heightfield salvo (quem chama aplica em tempo de carga/consulta). */
+  const CUTFILL={cut:2/3,fill:.5,soft:1.2,reach:40,taper:16,structTaper:16};
+  const smin=(a,b,k)=>{if(!(k>0))return Math.min(a,b);const h=Math.max(k-abs(a-b),0)/k;return Math.min(a,b)-h*h*k*.25;};
+  function daylight(ground,yP,e,o){
+    o=o?Object.assign({},CUTFILL,o):CUTFILL;e=Math.max(0,e);
+    const k=o.soft*smooth01(e/3);
+    let h=smin(ground,yP+o.cut*e,k);
+    h=-smin(-h,-(yP-o.fill*e),k);
+    if(e>o.reach)h=lerp(h,ground,smooth01((e-o.reach)/o.taper));
+    return h;
+  }
+  /* Aplica o modelo de talude a uma grade de alturas (o que terrain.js faz sobre o HG do jogo; função PURA, testada em node).
+     o = {HG,W1,NX,NZ,X0,Z0,CS, roads:[{amostras:[{x,y,z,roadEstrutura?,roadDistEstr?}],largura,calcada,drop?}], margin?, drop?, chunk?, cutfill?}.
+     Cada via reivindica cada vértice da grade pelo trecho (4 amostras) mais próximo que NÃO seja ponte/túnel: plataforma plana na cota da via -drop até
+     largura/2+calçada+margin (margem de 1,45 célula: a pista cabe na face inteira, inclusive na diagonal), depois Roads.daylight. Trechos de ponte/túnel não
+     moldam nada (terreno livre sob a ponte, morro intacto sobre o túnel: o vértice cujo trecho mais próximo DESSA via é uma estrutura fica de fora) e a influência nasce em structTaper m depois deles. Vias diferentes que chegam ao
+     mesmo vértice (cotas diferentes) se misturam com peso (1/d^4 - 1/alcance^4)+, que vai a 0 no alcance: sem degrau na fronteira entre elas; com uma via só o
+     resultado é exato. Devolve Map(índice -> delta) SEM alterar HG (quem chama soma). */
+  function shapeTerrain(o){
+    const {HG,W1,NX,NZ,X0,Z0,CS}=o,cf=o.cutfill?Object.assign({},CUTFILL,o.cutfill):CUTFILL;
+    const margin=o.margin!==undefined?o.margin:CS*1.45,drop0=o.drop!==undefined?o.drop:.28,passo=o.chunk||4,alcance=cf.reach+cf.taper,alvos=new Map();
+    o.roads.forEach((rd,ri)=>{
+      const am=rd.amostras,centro=rd.largura/2+rd.calcada+margin,faixa=centro+alcance,drop=rd.drop!==undefined?rd.drop:drop0;   // rd.drop: folga por via (asfalto .12, terra .28)
+      for(let k=1;k<am.length;k++){
+        if(k%passo&&k!==am.length-1)continue;
+        const a=am[Math.max(0,k-(k%passo||passo))],b=am[k],est=!!(a.roadEstrutura||b.roadEstrutura);
+        const vx=b.x-a.x,vz=b.z-a.z,dist2=vx*vx+vz*vz;
+        if(dist2<1e-8)continue;
+        const ds=Math.min(a.roadDistEstr===undefined?Infinity:a.roadDistEstr,b.roadDistEstr===undefined?Infinity:b.roadDistEstr);
+        const x0=Math.max(0,Math.ceil((Math.min(a.x,b.x)-faixa-X0)/CS)),x1=Math.min(NX,Math.floor((Math.max(a.x,b.x)+faixa-X0)/CS));
+        const z0=Math.max(0,Math.ceil((Math.min(a.z,b.z)-faixa-Z0)/CS)),z1=Math.min(NZ,Math.floor((Math.max(a.z,b.z)+faixa-Z0)/CS));
+        for(let iz=z0;iz<=z1;iz++)for(let ix=x0;ix<=x1;ix++){
+          const x=X0+ix*CS-a.x,z=Z0+iz*CS-a.z,t=clamp((x*vx+z*vz)/dist2,0,1),d=hyp(x-t*vx,z-t*vz);
+          if(d>=faixa)continue;
+          const i=iz*W1+ix;let l=alvos.get(i);if(!l)alvos.set(i,l=[]);
+          let q=null;for(const c of l)if(c.ri===ri){q=c;break;}
+          if(q&&d>=q.d)continue;
+          if(!q)l.push(q={ri});
+          q.d=d;q.y=lerp(a.y,b.y,t)-drop;q.e=Math.max(0,d-centro);q.ds=ds;q.faixa=faixa;q.est=est;
+        }
+      }
+    });
+    const deltas=new Map();
+    for(const [i,l] of alvos){
+      const base=HG[i];let sw=0,sd=0;
+      for(const q of l){
+        const w=Math.max(0,1/Math.pow(Math.max(q.d,1),4)-1/Math.pow(q.faixa,4));
+        if(w<=0||q.est)continue;   // o trecho mais próximo desta via é ponte/túnel: ela não mexe aqui
+        sw+=w;sd+=w*(lerp(base,daylight(base,q.y,q.e,cf),smooth01(q.ds/cf.structTaper))-base);
+      }
+      const dl=sw>0?sd/sw:0;
+      if(abs(dl)>=1e-6)deltas.set(i,dl);
+    }
+    return deltas;
+  }
+  /* consulta: altura final do terreno em (x,z) e peso. targetY já é a altura final (daylight); w = 0 sob ponte/túnel, sobe de 0 a 1 em structTaper m ao
+     sair de um deles e é 0 além do alcance; adaptHeight = lerp(base,targetY,w). opts: ground, terrainHeight, net, shoulder (faixa plana extra além da calçada), cutfill, reach. */
   function terrainMask(x,z,o){
     o=o||{};const net=o.net||cur;if(!net)return null;
-    const H=o.terrainHeight||net.terrainHeight,ground=o.ground!==undefined?o.ground:(H?H(x,z):0),reach=o.reach||44;
+    const H=o.terrainHeight||net.terrainHeight,ground=o.ground!==undefined?o.ground:(H?H(x,z):0),cf=o.cutfill?Object.assign({},CUTFILL,o.cutfill):CUTFILL;
+    const reach=o.reach||cf.reach+cf.taper,shoulder=o.shoulder||0;
     for(const J of net.junctions){
       if(hyp(x-J.x,z-J.z)>60||!inPoly(x,z,J.outer))continue;
       const pl=J.plane,ty=pl.y0+pl.gx*(x-pl.cx)+pl.gz*(z-pl.cz)-.1;
@@ -1008,18 +1188,18 @@ var Roads=(()=>{
     let best=null;
     for(const [id,i] of candidates(net,x,z,reach)){
       const r=net.roads[id];if(r.junctionId)continue;
-      const t=r.crossSection.template,p=projectSeg(r,i,x,z),lim=t.outerHalf+reach;
-      if(p.d>lim)continue;
-      const edge=t.outerHalf,over=Math.max(0,abs(p.u)-edge);
-      if(!best||over<best.over)best={r,p,t,over};
+      const t=r.crossSection.template,p=projectSeg(r,i,x,z),half=t.outerHalf+shoulder;
+      if(p.d>half+reach)continue;
+      const over=Math.max(0,abs(p.u)-half);
+      if(!best||over<best.over-1e-9||(abs(over-best.over)<=1e-9&&p.d<best.p.d))best={r,p,t,over};   // empate na faixa lateral: vale o trecho mais próximo
     }
-    if(!best)return {w:0,roadId:null,kind:null,cutFill:null,structure:null,targetY:ground,transitionM:0,over:0};
-    const {r,p,t,over}=best,pc=at(r,p.s),au=Math.min(abs(p.u),t.edge),targetY=pc.y+profileZ(t,pc.e,Math.sign(p.u||1)*au)-.1,delta=targetY-ground,band=clamp(abs(delta)*2+3,3,40);
-    const st=structureAt(r,p.s);
-    let w=1-smooth01(over/band);
-    if(st)w=0;
-    if(over>band)w=0;
-    return {w,roadId:r.id,s:p.s,u:p.u,kind:abs(p.u)<=edgeOf(t)?'pista':'transicao',cutFill:delta<-.02?'cut':delta>.02?'fill':null,structure:st,targetY,transitionM:band,over,delta};
+    if(!best)return {w:0,roadId:null,kind:null,cutFill:null,structure:null,targetY:ground,transitionM:0,over:0,delta:0};
+    const {r,p,t,over}=best,pc=at(r,p.s),au=Math.min(abs(p.u),t.edge),yP=pc.y+profileZ(t,pc.e,Math.sign(p.u||1)*au)-.1;
+    const st=structureAt(r,p.s),ds=structureDist(r,p.s),dif=yP-ground;
+    const alvo=daylight(ground,yP,over,cf),wS=st?0:smooth01(ds/cf.structTaper),dentro=over<=cf.reach+cf.taper;
+    const toe=dif<0?-dif/cf.cut:dif/cf.fill;
+    return {w:dentro?wS:0,roadId:r.id,s:p.s,u:p.u,kind:abs(p.u)<=t.outerHalf?'pista':'transicao',cutFill:dif<-.02?'cut':dif>.02?'fill':null,structure:st,targetY:dentro?alvo:ground,
+      transitionM:Math.min(cf.reach+cf.taper,toe),over,delta:(dentro?alvo:ground)-ground,platformY:yP};
   }
   const edgeOf=t=>t.outerHalf;
   const adaptHeight=(x,z,baseY,o)=>{const m=terrainMask(x,z,Object.assign({ground:baseY},o||{}));return m?lerp(baseY,m.targetY,m.w):baseY;};
@@ -1181,7 +1361,7 @@ var Roads=(()=>{
   }
 
   return {VERSION,TEMPLATES,resolveTemplate,templateFor,sectionPoints,profileZ,sampleCurve,makeCurve,simplify,resolveVias,encontrosDeNivel,build,validate,laneAt,nearestLane,nearestRoad,route,save,load,at,vertex,extrude,
-    terrainMask,adaptHeight,drainSinks,flowAt,signalState,structureAt,
+    terrainMask,adaptHeight,daylight,shapeTerrain,CUTFILL,structureRuns,structureDist,STRUCT,meshProfile,meshSection,meshZ,drainSinks,drainLines,streetCells,STREET,flowAt,signalState,structureAt,
     geom:{earClip,polyArea,polySimple,segInter,inPoly,fitPlane,cornerGeom},
     get net(){return cur;},setNet(n){cur=n;},defaults:DEF};
 })();

@@ -6,6 +6,7 @@
 //   node tools/test-car-physics.js --check          compara com a referência e falha (código 1) se algo mudou
 //   node tools/test-car-physics.js --params         handling por definição: cada parâmetro de CarPhysics.PARAMS muda uma métrica (não usa assets/)
 //   node tools/test-car-physics.js --rollover       capotamento/impacto de carroceria (regime livre; não usa assets/; também roda no modo padrão)
+//   node tools/test-car-physics.js --wet            grip por célula molhada: frenagem seco/molhado/poça, aquaplanagem, poça de um lado, adaptador real com Rain/Soil (roda também no teste padrão)
 //   --base-file <arquivo>                           com --baseline/--check: usa outro arquivo de referência
 'use strict';
 const fs = require('fs'), path = require('path');
@@ -346,6 +347,111 @@ function testRollover() {
   CP.setMode('neon');
   console.log('OK: capotamento (regime livre): sem pirueta (voltas limitadas), rotação livre, repouso de teto/lado, energia, atrito, tropeço, sem contato fantasma, dano e passo de tempo (modos neon e gta4); freio de mão a 25 m/s (alto capota, baixo desliza), rampa em quarto de círculo (volta completa, ponta cabeça) e giro sem gimbal');
 }
+/* ---------- grip por célula molhada (--wet; roda também no teste padrão): item 12 do G4 ---------- */
+function testWetGrip() {
+  const assert = require('assert'), vm = require('vm'), dt = CP.STEP;
+  CP.setMode('neon');
+  /* 1) a função pura: seco = 1/0 exato, molhado ~0,58 do mu do carro (mu absoluto ~0,72), poça tira mais, aquaplanagem gradual com a velocidade, entradas inválidas sem NaN */
+  { const W = CP.wetAsphalt;
+    for (const v of [0, 10, 30, 50]) { const o = W(0, 0, v); assert(o.grip === 1 && o.rolling === 0, 'seco mudou: ' + JSON.stringify(o)); }
+    const drizzle = W(0.1, 0, 20); assert(drizzle.grip === 1 && drizzle.rolling === 0, 'garoa fraca (wet<0,15) não pode mudar nada: ' + JSON.stringify(drizzle));
+    const film = W(1, 0, 25); assert(film.grip > 0.5 && film.grip < 0.65 && film.rolling > 0 && film.rolling < 0.1, 'película: ' + JSON.stringify(film));
+    let prev = 1; for (const w of [0.2, 0.4, 0.6, 0.8, 1]) { const g = W(w, 0, 20).grip; assert(g <= prev + 1e-12, 'grip cresce com o molhado'); prev = g; }
+    const deep = d => v => W(1, d, v / 3.6).grip, d6 = deep(6), d3 = deep(3);
+    assert(d6(40) > 0.7 * film.grip * 0.8 && d6(40) < film.grip, 'poça a 40 km/h: só a lâmina parada (' + d6(40).toFixed(3) + ')');   // abaixo de ~65 km/h ainda não aquaplana
+    let p = Infinity; for (const v of [40, 60, 70, 80, 90, 100, 110, 120, 140]) { const g = d6(v); assert(g <= p + 1e-12, 'grip da poça sobe com a velocidade'); p = g; }
+    assert(d6(120) < 0.25 * film.grip + 0.02 && d6(120) < d6(70) * 0.6, 'aquaplanagem funda a 120 km/h: ' + d6(120).toFixed(3));
+    assert(d3(110) > d6(110) && d3(110) < film.grip, 'a perda é proporcional à profundidade: 3 mm perde menos que 6 mm');
+    assert(Math.abs(deep(0.5)(130) - film.grip) < 1e-9, 'lâmina de 0,5 mm não aquaplana');
+    for (const w of [W(NaN, NaN, NaN), W(-5, -3, -80), W(Infinity, Infinity, Infinity), W(undefined, undefined, undefined), W(1e9, 1e9, 1e9)]) assert(Number.isFinite(w.grip) && Number.isFinite(w.rolling) && w.grip > 0 && w.grip <= 1 && w.rolling >= 0, 'entrada inválida: ' + JSON.stringify(w));
+    assert(W(1, 6, 30).rolling > W(1, 2, 30).rolling && W(1, 2, 30).rolling > film.rolling, 'rolamento sobe com a lâmina'); }
+
+  const DIMS = { height: 1.5, width: 1.8, len: 4.4 };
+  const WHEELS = [[0.8, 1.35], [-0.8, 1.35], [0.8, -1.35], [-0.8, -1.35]].map(([x, z]) => ({ x, y: 0.33, z, r: 0.33, front: z > 0 }));
+  const car = (speed = 0, h = 0, S) => { const c = { x: 0, z: 0, h, speed, steer: 0, kind: 'car', len: DIMS.len, modelId: 'teste', dims: DIMS, wr: 0.33 }; CP.create(c, WHEELS.map(w => ({ ...w })), {}, S); return c; };
+  /* o mesmo contrato do adaptador do jogo: o solver passa a velocidade como 3º argumento e o estado do chão é lido NA POSIÇÃO da roda */
+  const wetS = field => (x, z, v) => { const s = field(x, z), f = CP.wetAsphalt(s.wet, s.d, v); return { height: 0.06, name: 'asfalto', grip: f.grip, rolling: f.rolling, gx: 0, gz: 0 }; };
+  const DRY = () => ({ wet: 0, d: 0 }), WET = () => ({ wet: 1, d: 0 }), PUD = d => () => ({ wet: 1, d });
+  const sane = p => [p.vx, p.vy, p.vz, p.yawV, p.pitchV, p.rollV, p.roll, p.pitch, p.y].every(Number.isFinite);
+  const brake = (field, make = car) => { const S = wetS(field), c = make(100 / 3.6, 0, S); let d = 0; for (let t = 0; t < 14 && c.speed > 0.3; t += dt) { CP.step(c, { brake: 1 }, dt, S); d += c.speed * dt; assert(sane(c.physics), 'frenagem: NaN'); } return { d, h: c.h, x: c.x, c }; };
+
+  /* 2) frenagem 100 -> 0 km/h: seco, molhado e poça funda (distâncias plausíveis; molhado 1,3-1,6x o seco em carros de rua) */
+  { const dry = brake(DRY), wet = brake(WET), pud = brake(PUD(6)), p2 = brake(PUD(2));
+    const r = wet.d / dry.d;
+    assert(dry.d > 30 && dry.d < 45, 'seco 100->0: ' + dry.d.toFixed(1) + ' m');
+    assert(r >= 1.3 && r <= 1.6, 'molhado deveria frear em 1,3-1,6x o seco: ' + r.toFixed(2) + ' (' + wet.d.toFixed(1) + ' / ' + dry.d.toFixed(1) + ')');
+    assert(p2.d >= wet.d && pud.d > p2.d * 1.15 && pud.d < dry.d * 2.6, 'poça funda: ' + pud.d.toFixed(1) + ' m (2 mm ' + p2.d.toFixed(1) + ', molhado ' + wet.d.toFixed(1) + ')');
+    assert(Math.abs(dry.h) < 1e-6 && Math.abs(wet.h) < 1e-6, 'frenagem reta virou');
+    console.log('  frenagem 100->0 km/h (carro sintético): seco ' + dry.d.toFixed(1) + ' m, molhado ' + wet.d.toFixed(1) + ' m (' + r.toFixed(2) + 'x), poça 2 mm ' + p2.d.toFixed(1) + ' m, poça 6 mm ' + pud.d.toFixed(1) + ' m (' + (pud.d / dry.d).toFixed(2) + 'x)');
+    /* carros reais (se houver assets): tabela informativa; o limite 1,3-1,6x só vale onde o freio não manda (picape off-road reduz 55% do efeito da superfície, por contrato do solver) */
+    const have = id => fs.existsSync(path.join(root, 'assets/models', id, 'model.json')), rows = [];
+    for (const id of ['vw_gol', 'br_sultan', 'br_infernus', 'palio_rp', 'hilux_tor', 'br_bus']) if (have(id)) {
+      const M = load(id), mk = (v, h, S) => make(M, S, v, h), a = brake(DRY, mk), b = brake(WET, mk), c6 = brake(PUD(6), mk);
+      rows.push(id + ' seco ' + a.d.toFixed(0) + ' molhado ' + b.d.toFixed(0) + ' (' + (b.d / a.d).toFixed(2) + 'x) poça ' + c6.d.toFixed(0) + ' (' + (c6.d / a.d).toFixed(2) + 'x)');
+      assert(b.d >= a.d && c6.d >= b.d && b.d / a.d < 1.8 && c6.d / a.d < 2.6, id + ': distâncias fora do plausível');
+      if (['vw_gol', 'br_sultan', 'palio_rp'].includes(id)) assert(b.d / a.d >= 1.25 && b.d / a.d <= 1.6, id + ' molhado ' + (b.d / a.d).toFixed(2) + 'x'); }
+    if (rows.length) console.log('  carros reais: ' + rows.join(' | ')); }
+
+  /* 3) aquaplanagem: faixa de poça funda na pista; a 120 km/h o grip das rodas cai na poça e volta ao sair; a 50 km/h quase não muda */
+  { const field = (x, z) => z > 60 && z < 100 ? { wet: 1, d: 6 } : { wet: 1, d: 0 };
+    const pass = kmh => { const S = wetS(field), c = car(kmh / 3.6, 0, S); let inMin = 9, before = 9, after = 0; const hold = cc => ({ throttle: cc.speed < kmh / 3.6 ? 0.6 : 0.1 });
+      for (let t = 0; t < 14 && c.z < 160; t += dt) { CP.step(c, hold(c), dt, S); const g = Math.min(...c.physics.wheels.map(w => w.g ? w.g.grip : 9)); if (c.z < 55) before = Math.min(before, g); else if (c.z > 62 && c.z < 98) inMin = Math.min(inMin, g); else if (c.z > 125) after = Math.max(after, g); assert(sane(c.physics)); }
+      return { before, inMin, after, z: c.z }; };
+    const fast = pass(120), slow = pass(50);
+    assert(fast.z > 150 && fast.inMin < 0.25 * fast.before && fast.after > 0.9 * fast.before, 'aquaplanagem a 120 km/h: antes ' + fast.before.toFixed(2) + ' na poça ' + fast.inMin.toFixed(2) + ' depois ' + fast.after.toFixed(2));
+    assert(slow.inMin > 0.7 * slow.before && slow.inMin > 2.5 * fast.inMin && slow.after > 0.9 * slow.before, 'a 50 km/h não aquaplana: antes ' + slow.before.toFixed(2) + ' na poça ' + slow.inMin.toFixed(2) + ' depois ' + slow.after.toFixed(2) + ' (120 km/h na poça ' + fast.inMin.toFixed(2) + ')');
+    console.log('  aquaplanagem (poça 6 mm): grip na roda 120 km/h ' + fast.before.toFixed(2) + ' -> ' + fast.inMin.toFixed(2) + ' -> ' + fast.after.toFixed(2) + '; 50 km/h ' + slow.before.toFixed(2) + ' -> ' + slow.inMin.toFixed(2) + ' -> ' + slow.after.toFixed(2)); }
+
+  /* 4) poça de um lado só: freando a 100 km/h o carro puxa para o lado seco; espelhado, para o outro; simétrico, não puxa */
+  { const side = sign => (x, z) => x * sign > 0 && z > 2 ? { wet: 1, d: 4 } : { wet: 1, d: 0 };
+    const sym = brake(() => ({ wet: 1, d: 0 })), a = brake(side(1)), b = brake(side(-1));
+    assert(Math.abs(sym.h) < 1e-6, 'molhado simétrico puxou: ' + sym.h);
+    assert(Math.abs(a.h) > 0.02 && Math.abs(b.h) > 0.02 && Math.sign(a.h) === -Math.sign(b.h) && Math.abs(a.h + b.h) < 0.4 * Math.abs(a.h), 'poça de um lado deveria puxar para lados opostos: ' + a.h.toFixed(3) + ' / ' + b.h.toFixed(3));
+    console.log('  poça de um lado: rumo ao fim da frenagem ' + a.h.toFixed(3) + ' rad (espelhada ' + b.h.toFixed(3) + ', simétrico ' + sym.h.toExponential(0) + ')'); }
+
+  /* 5) curva a 60 km/h: molhado segura menos g lateral que o seco; determinismo (duas execuções iguais bit a bit) */
+  { const corner = field => { const S = wetS(field), c = car(60 / 3.6, 0, S); let g = 0, n = 0; for (let t = 0; t < 4; t += dt) { CP.step(c, { throttle: c.speed < 60 / 3.6 ? 0.6 : 0.1, steer: 1 }, dt, S); if (t > 2) { g += Math.abs(c.physics.yawV * c.speed) / 9.81; n++; } assert(sane(c.physics)); } return { g: g / n, p: JSON.stringify([c.x, c.z, c.h, c.speed, c.physics.vx, c.physics.vz]) }; };
+    const d = corner(DRY), w = corner(WET), w2 = corner(WET);
+    assert(w.g < 0.8 * d.g && w.g > 0.3 * d.g, 'g lateral molhado ' + w.g.toFixed(2) + ' contra seco ' + d.g.toFixed(2));
+    assert(w.p === w2.p, 'não determinístico');
+    console.log('  curva a 60 km/h: g lateral seco ' + d.g.toFixed(2) + ', molhado ' + w.g.toFixed(2)); }
+
+  /* 6) o adaptador REAL do jogo (js/entities/car-physics.js) com o Rain REAL (rain.js) e o Soil REAL, em vm: seco intacto, célula molhada e poça por roda, flags de rollback */
+  { const readJs = f => fs.readFileSync(path.join(root, 'js', f), 'utf8'), carSrc = readJs('entities/car-physics.js');
+    const a = carSrc.indexOf('const WETGRIP_ON'), b = carSrc.indexOf('function sampleCarGround');
+    assert(a > 0 && b > a, 'adaptador não encontrado em car-physics.js');
+    const base = { Math, Number, Object, String, JSON, Array, Float32Array, Float64Array, Uint8Array, Int8Array, Int16Array, Int32Array, Uint16Array, Map, Set, performance, console };
+    const rainCtx = vm.createContext({ ...base }); vm.runInContext(readJs('world/rain.js'), rainCtx);
+    const soilCtx = vm.createContext({ ...base }); vm.runInContext(readJs('world/soil.js'), soilCtx);
+    const Rain = rainCtx.Rain, Soil = soilCtx.Soil;
+    Rain.bind({ height: (x, z) => 10 + Math.min(1.2, 0.0025 * ((x - 32) * (x - 32) + (z - 32) * (z - 32))), precip: () => 0 }); Rain.setFocus(32, 32); Rain.prime(32, 32, 40);   // bacia em (32,32): retém poça
+    const load2 = (search, rain2 = true, soil2 = true) => { const g = vm.createContext({ ...base, RAIN2_ON: rain2, SOIL2_ON: soil2, Rain, Soil, CarPhysics: CP, location: { search } });
+      vm.runInContext(carSrc.slice(a, b) + '\n;globalThis.__w={on:WETGRIP_ON,adapt:wetGripAdapt,stats:wetGripStats};', g); return g.__w; };
+    const W = load2(''), asf = () => ({ name: 'asfalto', grip: 1, rolling: 0 });
+    assert(W.on === true, 'WETGRIP_ON deveria estar ligado');
+    for (const q of ['?nowetgrip=1', '?noroadrain=1', '?nocutfill=1', '?noroads2=1', '?x=1&nowetgrip=1']) assert(load2(q).on === false, q + ' deveria desligar');
+    assert(load2('', false, true).on === false, '?norain2=1 (RAIN2_ON=false) deveria desligar');
+    assert(load2('', true, false).on === false, '?nosoil2=1 (SOIL2_ON=false) deveria desligar');
+    const sample = (x, z, v, mk = asf) => { const r = mk(); W.adapt(r, x, z, null, v); return r; };
+    let r = sample(50, 30, 33); assert(r.grip === 1 && r.rolling === 0 && r.wet01 === undefined, 'seco: nada pode mudar (regressão)');
+    Rain.setCell(50, 30, 0.1, 0); r = sample(50, 30, 33); assert(r.grip === 1 && r.rolling === 0, 'chuva fraca (película mínima) não muda nada: ' + r.grip);
+    for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) Rain.setCell(50 + i * 2, 30 + j * 2, 0.6, 0);
+    r = sample(50, 30, 20); assert(r.grip > 0.5 && r.grip < 0.65 && r.rolling > 0 && Math.abs(r.waterMm || 0) < 1.5, 'molhado do Rain real: ' + JSON.stringify(r));
+    for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) Rain.setCell(32 + i * 2, 32 + j * 2, 6.6, 0);   // poça de ~6 mm no fundo da bacia
+    const pf = sample(32, 32, 33), ps = sample(32, 32, 10); assert(pf.waterMm > 5 && pf.grip < 0.2 && ps.grip > 0.4 && ps.grip < 0.62, 'poça a 120 km/h ' + pf.grip.toFixed(2) + ' (' + pf.waterMm.toFixed(1) + ' mm) e a 36 km/h ' + ps.grip.toFixed(2));
+    const left = sample(32, 32, 33), right = sample(50, 30, 33); assert(left.grip < 0.5 * right.grip, 'rodas em células diferentes têm grip diferente: ' + left.grip.toFixed(2) + ' / ' + right.grip.toFixed(2));
+    r = sample(1e5, 1e5, 33); assert(Number.isFinite(r.grip) && r.grip === 1, 'fora da janela e sem blocos: seco');
+    r = sample(NaN, NaN, NaN); assert(Number.isFinite(r.grip), 'NaN');
+    /* chão aberto: razão do material do Soil (grama), seco intacto */
+    const gr = () => ({ name: 'terra', grip: 0.7, rolling: 0.45, sb: Soil.ID.grama, sm: 0, ss: 0 }); let o = sample(0, 0, 10, gr); assert(o.grip === 0.7 && o.rolling === 0.45, 'grama seca intacta');
+    const g2 = () => ({ name: 'terra', grip: 0.7, rolling: 0.45, sb: Soil.ID.grama, sm: 0.7, ss: 0.2 }); o = sample(0, 0, 10, g2); assert(o.grip < 0.7 && o.grip > 0.7 * 0.5 && o.rolling > 0.45, 'grama molhada: ' + o.grip.toFixed(3) + ' / ' + o.rolling.toFixed(3));
+    const g3 = () => ({ name: 'terra', grip: 0.7, rolling: 0.45, sb: Soil.ID.grama, sm: 1, ss: 1 }); const o3 = sample(0, 0, 10, g3); assert(o3.grip < o.grip && o3.grip >= 0.7 * 0.5, 'grama encharcada vira lama: ' + o3.grip.toFixed(3));
+    const ar = () => ({ name: 'areia', grip: 0.6, rolling: 0.9 }); o = sample(50, 30, 10, ar); assert(o.grip === 0.6 && o.rolling === 0.9, 'areia: não soma de novo (já é por posição)');
+    const via = { tipo: 'terra' }, rd = { name: 'terra', grip: 0.5, rolling: 1, sb: Soil.ID.terra, sm: 1, ss: 1 }; W.adapt(rd, 0, 0, via, 10); assert(rd.grip === 0.5, 'estrada de terra: a lama já cobre (sem duplicar)');
+    console.log('  adaptador real + Rain/Soil reais: seco intacto, molhado ' + sample(50, 30, 20).grip.toFixed(2) + ', poça 120 km/h ' + pf.grip.toFixed(2) + ' / 36 km/h ' + ps.grip.toFixed(2) + ', grama molhada ' + sample(0, 0, 10, g2).grip.toFixed(2) + '; flags de rollback ok'); }
+  console.log('OK: grip por célula molhada (película, poça, aquaplanagem, lado a lado, rolamento, determinismo, sem NaN, rollback)');
+}
+if (process.argv.includes('--wet')) { testWetGrip(); return; }
 if (process.argv.includes('--rollover')) { testRollover(); return; }
 if (process.argv.includes('--params')) { testParams(); return; }
 
@@ -392,6 +498,7 @@ if (process.argv.includes('--baseline') || process.argv.includes('--check')) {
 }
 
 testRollover();      // capotamento (sintético): falha o comando se algo quebrar
+testWetGrip();       // grip por célula molhada (item 12 do G4; sintético + adaptador real em vm)
 const bad = [];
 console.log('id'.padEnd(26) + 'cat     kg   tr  0-100  máx  fr100  g60  g100 β100  raio  resp  βsolta βpé  freioMão slalomβ terra rolagem');
 for (const id of list) {

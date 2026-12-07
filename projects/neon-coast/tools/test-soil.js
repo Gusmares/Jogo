@@ -292,5 +292,148 @@ function perfil(S, zc, x0 = -2, x1 = 2) { let mn = 1e9, mx = -1e9; for (let x = 
   ok(finitoTudo(S), 'grade finita depois da carga');
   ok(S.volumeStats().residualM3 < 1e-8, 'balanço fecha depois da carga (' + S.volumeStats().residualM3.toExponential(1) + ')');
 }
+/* ---------- 14) grama e terra solta fora de estrada (G7-b) ---------- */
+{
+  const S0 = novo();
+  ok(S0.ID.asfalto === 0 && S0.ID.areiaSeca === 1 && S0.ID.areiaUmida === 2 && S0.ID.lama === 3 && S0.ID.neve === 4 && S0.ID.cascalho === 5 && S0.ID.terra === 6, 'ids antigos (0..6) mantidos');
+  ok(S0.ID.grama === 7 && S0.ID.terraSolta === 8 && S0.NAMES[7] === 'grama' && S0.NAMES[8] === 'terraSolta', 'grama = 7 e terraSolta = 8 (acrescentados no fim)');
+  // afundamento de equilíbrio (carro de 1500 kg): lama > terra solta > grama seca; grama seca afunda pouco
+  const eq = (mat, m, sat) => { const P = S0.params(S0.ID[mat], m, sat); return S0.equilibrium(3680, .22, .15, .33, P.k, P.n, Math.max(.004, P.layer * .85)); };
+  const zg = eq('grama', 0, 0), zgw = eq('grama', .8, 0), zt = eq('terraSolta', 0, 0), zl = eq('lama', 1, 1), zgm = eq('grama', 1, 1), ztm = eq('terraSolta', 1, 1);
+  info('afundamento de equilíbrio (cm): grama', (zg * 100).toFixed(2), 'molhada', (zgw * 100).toFixed(2), 'encharcada', (zgm * 100).toFixed(2), '| terra solta', (zt * 100).toFixed(2), 'encharcada', (ztm * 100).toFixed(2), '| lama', (zl * 100).toFixed(2));
+  ok(zg > .006 && zg < .025, 'grama seca afunda ~1–2,5 cm no 1º pneu (' + (zg * 100).toFixed(2) + ' cm)');
+  ok(zt > zg && zt < .045, 'terra solta afunda mais que a grama seca (' + (zt * 100).toFixed(2) + ' > ' + (zg * 100).toFixed(2) + ' cm)');
+  ok(zgw > zg * 1.15, 'grama molhada afunda mais que a seca (' + (zgw * 100).toFixed(2) + ' > ' + (zg * 100).toFixed(2) + ' cm)');
+  ok(zl > zt && zl > zg, 'lama afunda mais que as duas (' + (zl * 100).toFixed(2) + ' cm)');
+  ok(zgm > zg * 2.2 && ztm > zt * 2.5, 'encharcadas viram lama: grama ' + (zgm * 100).toFixed(1) + ' cm, terra solta ' + (ztm * 100).toFixed(1) + ' cm');
+  ok(S0.params(7, 1, 1).id === 3 && S0.params(8, 1, 1).id === 3 && S0.params(7, 0, 0).id === 7 && S0.params(8, 0, 0).id === 8 && S0.params(8, .3, .2).id === 8, 'resolução do material: seca = grama/terra solta, encharcada = lama');
+  // trilha de pneu: grama seca = sulco raso + capim compactado + desenho do pneu; terra solta = sulco mais fundo e poeira; úmido/encharcado afunda mais
+  const R = {};
+  for (const [nome, mat, moist, sat] of [['grama', 'grama', 0, 0], ['gramaMolhada', 'grama', .8, .3], ['gramaLama', 'grama', 1, 1], ['terra', 'terraSolta', 0, 0], ['terraLama', 'terraSolta', 1, 1]]) {
+    const S = novo(17), r = carro(S, { x: 0, z: 0, v: 5, dist: 9, mat, moist, sat, slipRatio: .3, id: 1 });
+    S.settle(120);
+    const p = perfil(S, 4), st = S.volumeStats(), amo = S.sampleWith(.8, 4, S.ID[mat], moist, sat, null, 0, 0, false);
+    R[nome] = { fundo: -p.min, berma: p.max, comp: st.compactedM3, part: r.part, ok: st.residualM3, amo, treads: S.treadCount, id: amo.materialId };
+  }
+  info('trilha (fundo / berma cm, compactado L):', Object.entries(R).map(([k, v]) => k + ' ' + (v.fundo * 100).toFixed(2) + '/' + (v.berma * 100).toFixed(2) + '/' + (v.comp * 1000).toFixed(1)).join(' | '));
+  ok(R.grama.fundo > .004 && R.grama.fundo < .03, 'trilha na grama seca: sulco de ' + (R.grama.fundo * 100).toFixed(2) + ' cm (visível e raso)');
+  ok(R.grama.comp > 0 && R.grama.amo.compaction01 > .3, 'a grama pisada fica compactada (' + R.grama.amo.compaction01.toFixed(2) + ')');
+  ok(R.grama.treads > 0, 'a grama gera o desenho do pneu (' + R.grama.treads + ' segmentos de trilha)');
+  ok(R.gramaMolhada.fundo > R.grama.fundo * 1.1 && R.gramaLama.fundo > R.gramaMolhada.fundo, 'quanto mais úmida, mais fundo: ' + [R.grama, R.gramaMolhada, R.gramaLama].map(v => (v.fundo * 100).toFixed(2)).join(' < ') + ' cm');
+  ok(R.gramaLama.id === 3 && R.terraLama.id === 3 && R.grama.id === 7 && R.terra.id === 8, 'o material da amostra acompanha a umidade (grama 7 → lama 3; terra solta 8 → lama 3)');
+  ok(R.terra.fundo > R.grama.fundo && R.terra.part > R.grama.part, 'terra solta: sulco mais fundo e mais poeira que a grama (' + (R.terra.fundo * 100).toFixed(2) + ' cm; ' + R.terra.part.toExponential(1) + ' > ' + R.grama.part.toExponential(1) + ' m³)');
+  ok(R.terraLama.fundo > R.terra.fundo * 1.5, 'terra solta encharcada afunda bem mais (lama): ' + (R.terraLama.fundo * 100).toFixed(2) + ' cm');
+  ok(Object.values(R).every(v => v.ok < 1e-9), 'conservação de volume com grama/terra solta/lama (resíduos ' + Object.values(R).map(v => v.ok.toExponential(0)).join(' ') + ')');
+  // a 2ª e a 3ª passada afundam menos (capim já pisado)
+  const S = novo(17); const d = []; for (let k = 1; k <= 4; k++) { carro(S, { x: 0, z: 0, v: 5, dist: 9, mat: 'grama', id: k }); S.settle(100); d.push(-perfil(S, 4).min); }
+  ok(d[1] - d[0] < d[0] * .5 && d[3] < .06, 'a grama satura: ' + d.map(v => (v * 100).toFixed(2)).join(' → ') + ' cm');
+  ok(S.volumeStats().residualM3 < 1e-9 && finitoTudo(S), 'balanço fecha e a grade fica finita depois de 4 passadas');
+  // determinismo
+  const run = seed => { const T = novo(seed); for (let k = 0; k < 4; k++) carro(T, { x: k * .5, z: 0, v: 5, dist: 8, mat: k % 2 ? 'grama' : 'terraSolta', moist: k * .2, sat: k * .15, slipRatio: .2, id: k }); T.settle(40); return JSON.stringify(T.save()); };
+  ok(run(9) === run(9) && run(9) !== run(10), 'determinismo por semente com os materiais novos');
+  // recuperação do capim: a compactação da grama se levanta com o tempo; a terra solta fica; a escavação não volta; o balanço segue fechando
+  const G = novo(23), Tt = novo(23);
+  carro(G, { x: 0, z: 0, v: 5, dist: 9, mat: 'grama', slipRatio: .3, id: 1 }); G.settle(60);
+  carro(Tt, { x: 0, z: 0, v: 5, dist: 9, mat: 'terraSolta', slipRatio: .3, id: 1 }); Tt.settle(60);
+  const g0 = G.volumeStats(), t0 = Tt.volumeStats(), gh0 = -perfil(G, 4).min;
+  G.takeDirty(); for (let i = 0; i < 4800; i++) { G.update(.25, {}); Tt.update(.25, {}); }   // 20 min
+  const g1 = G.volumeStats(), t1 = Tt.volumeStats(), gh1 = -perfil(G, 4).min;
+  ok(g1.compactedM3 < g0.compactedM3 * .25, 'o capim se levanta: compactação ' + (g0.compactedM3 * 1000).toFixed(2) + ' → ' + (g1.compactedM3 * 1000).toFixed(2) + ' L em 20 min');
+  ok(Math.abs(t1.compactedM3 - t0.compactedM3) < t0.compactedM3 * .01, 'a terra solta não se recupera sozinha (' + (t0.compactedM3 * 1000).toFixed(2) + ' → ' + (t1.compactedM3 * 1000).toFixed(2) + ' L)');
+  ok(gh1 < gh0 && gh1 > 0, 'a trilha na grama fica mais rasa (' + (gh0 * 100).toFixed(2) + ' → ' + (gh1 * 100).toFixed(2) + ' cm), mas a escavação por derrapagem não volta');
+  ok(g1.residualM3 < 1e-9 && Math.abs(g1.storedNetM3 - g0.storedNetM3) < 1e-9, 'a recuperação do capim não cria nem apaga volume solto');
+  ok(G.takeDirty().length > 0, 'a recuperação marca o visual para recompor (o capim volta a aparecer no shader)');
+  // tile frio: a recuperação é aplicada na volta (catch-up)
+  const F = novo(23, { coldDistM: 30, maxHotTiles: 2 });
+  carro(F, { x: 0, z: 0, v: 5, dist: 9, mat: 'grama', id: 1 }); F.settle(30); const c0 = F.volumeStats().compactedM3;
+  F.setFocus(500, 500); for (let i = 0; i < 20; i++) F.update(.25, {});
+  const frio = F.volumeStats().coldTiles; for (let i = 0; i < 4800; i++) F.update(.25, {}); F.setFocus(0, 0);
+  { const a = new Float32Array(192 * 192), b = new Float32Array(192 * 192); F.copyRegion(-64, -64, 192, 192, a, b, null, null); }   // descongela todos os tiles
+  const c1 = F.volumeStats().compactedM3;
+  ok(frio > 0 && c1 < c0 * .35, 'tile frio: o capim também se levantou enquanto esperava (' + (c0 * 1000).toFixed(2) + ' → ' + (c1 * 1000).toFixed(2) + ' L, ' + frio + ' frios)');
+  // retângulos sujos: com dirtyRadiusM, um contato longe do foco não vira retângulo (e não funde os do foco); perto, vira
+  const D = novo(3, { dirtyRadiusM: 44 }); D.setFocus(0, 0);
+  carro(D, { x: 200, z: 200, v: 6, dist: 8, mat: 'grama', id: 1 }); const longe = D.takeDirty().length;
+  carro(D, { x: 0, z: 0, v: 6, dist: 8, mat: 'grama', id: 2 }); const perto = D.takeDirty().length;
+  ok(longe === 0 && perto > 0, 'retângulo sujo só perto do foco (longe ' + longe + ', perto ' + perto + ')');
+}
+/* ---------- 15) persistência: ids novos e saves antigos ---------- */
+{
+  const fix = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'soil-g7-save.json'), 'utf8')), antigo = fix.save, pr = fix.probe;
+  const S = novo(5), cel = (x, z) => S.peek(Math.floor(x / .125), Math.floor(z / .125));
+  ok(S.load(antigo) === true, 'save do G7 (ids 0..6, gravado antes dos materiais novos) carrega: ' + S.lastError);
+  ok(Math.abs(S.heightDelta(pr.x, pr.z) - pr.delta) < 1e-4 && Math.abs(S.heightDelta(pr.x2, pr.z) - pr.delta2) < 1e-4 && Math.abs(S.heightDelta(pr.x3, pr.z) - pr.delta3) < 1e-4, 'save antigo: as alturas são as gravadas (' + S.heightDelta(pr.x, pr.z).toFixed(5) + ' vs ' + pr.delta.toFixed(5) + ')');
+  ok(cel(pr.x, pr.z).mat === pr.mat && cel(pr.x2, pr.z).mat === pr.mat2 && cel(pr.x3, pr.z).mat === pr.mat3, 'save antigo: areia (1), terra (6) e lama (3) continuam com os mesmos ids');
+  const j = JSON.stringify(S.save()); ok(S.load(JSON.parse(j)) === true && JSON.stringify(S.save()) === j, 'save antigo: round-trip estável depois de carregado');
+  S.update(1, {}); S.settle(10); ok(S.volumeStats().residualM3 < 1e-9, 'save antigo: o balanço fecha e o solo segue vivo (update/settle)');
+  // novo save com grama/terra solta/areia: round-trip bit-estável, ids 7/8 preservados
+  const N = novo(31);
+  carro(N, { x: 0, z: 0, v: 5, dist: 8, mat: 'grama', id: 1 }); carro(N, { x: 3, z: 0, v: 5, dist: 8, mat: 'terraSolta', moist: .2, id: 2 }); carro(N, { x: 6, z: 0, v: 5, dist: 8, mat: 'areiaSeca', id: 3 });
+  N.settle(40);
+  const jn = JSON.stringify(N.save()), M = novo(1), cm = (x, z) => M.peek(Math.floor(x / .125), Math.floor(z / .125));
+  ok(M.load(JSON.parse(jn)) === true && JSON.stringify(M.save()) === jn, 'save com grama/terra solta/areia: round-trip bit-estável');
+  ok(cm(.8, 4).mat === 7 && cm(3.8, 4).mat === 8 && cm(6.8, 4).mat === 1, 'ids 7 e 8 voltam do save (' + cm(.8, 4).mat + ', ' + cm(3.8, 4).mat + ')');
+  ok(M.volumeStats().residualM3 < 1e-9, 'balanço fecha depois de carregar o save novo');
+  // id desconhecido (save de versão futura): vira terra, sem lançar nem produzir NaN
+  const fut = JSON.parse(jn); const t = fut.tiles.find(e => e.tx === 0 && e.tz === 0) || fut.tiles[0];
+  const un = new Function(src + ';return Soil;')().create({ seed: 1 });
+  un.load(JSON.parse(jn));
+  const alvo = JSON.parse(JSON.stringify(un.save()));
+  // troca por um id desconhecido (200) no RLE de 'mat': reescreve o campo com o codec do núcleo (Int16 RLE base64) via um save intermediário
+  const enc = a => { const out = []; let i = 0; while (i < a.length) { if (a[i] === 0) { let j = i; while (j < a.length && a[j] === 0) j++; out.push(0, j - i); i = j; } else { let j = i; while (j < a.length && a[j] !== 0) j++; out.push(1, j - i); for (let q = i; q < j; q++) out.push(a[q]); i = j; } } const u8 = new Uint8Array(new Int16Array(out).buffer); return Buffer.from(u8).toString('base64'); };
+  const m200 = new Int16Array(4096).fill(200); alvo.tiles[0].mat = enc(m200);
+  const X = novo(1); const lido = X.load(alvo);
+  ok(lido === true, 'save com id de material desconhecido (200) ainda carrega: ' + X.lastError);
+  ok(X.peek(alvo.tiles[0].tx * 64 + 3, alvo.tiles[0].tz * 64 + 3).mat === 6, 'o id desconhecido vira terra (6)');
+  let falhou = false; try { for (let i = 0; i < 400; i++) X.update(.25, { windMps: 8, rain01: .3 }); X.settle(5); } catch (e) { falhou = true; }
+  ok(!falhou && finitoTudo(X), 'update/settle com o id desconhecido não lança nem gera NaN');
+}
+/* ---------- 16) alcance: um contato por eixo (LOD) e orçamento ---------- */
+{
+  const dt = 1 / 120, G9 = 9.81;
+  // carro "LOD": 2 eventos (um por eixo, lado alternado) a cada 1/30 s com dt acumulado, vs. 4 rodas a 120 Hz
+  const lod = (S, { x, v, per = 1 / 30, mat = 'grama', dist = 12, id = 5 }) => {
+    const n = Math.round(dist / (v * dt)); let acc = 0, lado = 1, ev = 0, prev = 0;
+    for (let i = 0; i < n; i++) {
+      acc += dt;
+      if (acc >= per) {
+        lado = -lado; const dtw = acc + (prev || acc); prev = acc; acc = 0;
+        for (const [wz, k] of [[1.3, 0], [-1.3, 2]]) {
+          const t = i * v * dt, wx = lado * .8;
+          S.applyContact({ entityId: id, contactId: k + (lado > 0 ? 1 : 0), type: 'nodetail', position: { x: x + wx, y: 0, z: t + wz }, normalForceN: 1500 * G9 / 4, contactAreaM2: .028, relativeVelocityMps: v, slipRatio: 0, slipAngleRad: 0, patchShape: { widthM: .22, lengthM: .15, wheelRadiusM: .33 }, dtSeconds: dtw, headingRad: 0, env: { material: mat, moisture: 0, saturation: 0 } }); ev++;
+        }
+      }
+      if (i % 2) S.update(dt * 2, {});
+    }
+    return ev;
+  };
+  const A = novo(41), B = novo(41);
+  const eN = (() => { let e = 0; const n = Math.round(12 / (10 * dt)); carro(A, { x: 0, z: 0, v: 10, dist: 12, mat: 'grama', id: 1 }); return n * 4; })();
+  const eL = lod(B, { x: 0, v: 10 });
+  const pA = perfil(A, 6), pB = perfil(B, 6);
+  info('rastro perto (4 rodas, 120 Hz):', (-pA.min * 100).toFixed(2), 'cm,', eN, 'eventos | LOD (1 contato por eixo, 30 Hz):', (-pB.min * 100).toFixed(2), 'cm,', eL, 'eventos');
+  ok(eL < eN / 6, 'o LOD usa ~1/8 dos eventos (' + eL + ' vs ' + eN + ')');
+  ok(-pB.min > .004 && Math.abs(pB.min - pA.min) < .012, 'o rastro do LOD tem profundidade parecida (' + (-pB.min * 100).toFixed(2) + ' vs ' + (-pA.min * 100).toFixed(2) + ' cm)');
+  // duas trilhas separadas (não um corredor único): a altura entre as rodas continua intocada
+  const meio = B.heightDelta(0, 6), roda = B.heightDelta(.8, 6);
+  ok(Math.abs(meio) < Math.abs(roda) * .25 + 1e-4 && roda < -.003, 'o LOD mantém uma trilha por lado (entre as rodas ' + (meio * 100).toFixed(2) + ' cm, na roda ' + (roda * 100).toFixed(2) + ' cm)');
+  ok(B.volumeStats().residualM3 < 1e-9, 'o LOD conserva o volume (' + B.volumeStats().residualM3.toExponential(1) + ')');
+  // orçamento: 24 carros em LOD (1 evento por quadro cada, passo 1/30 s) + 8 de perto: mediana por quadro
+  const S = novo(61); S.setFocus(0, 0);
+  const ms = [], frames = 600;
+  for (let f = 0; f < frames + 60; f++) {
+    const t0 = performance.now();
+    for (let c = 0; c < 24; c++) {   // 24 carros LOD: dois eventos a cada 2 quadros de 60 Hz = 1 por quadro
+      if (f % 2 === c % 2) for (let k = 0; k < 2; k++) S.applyContact({ entityId: 100 + c, contactId: k * 2 + ((f >> 1) & 1), type: 'nodetail', position: { x: 30 + (c % 6) * 6 + ((f >> 1) & 1 ? .8 : -.8), y: 0, z: (c >> 1) * 5 + f * .17 + (k ? -1.3 : 1.3) }, normalForceN: 7000, contactAreaM2: .028, relativeVelocityMps: 10, slipRatio: 0, slipAngleRad: 0, patchShape: { widthM: .22, lengthM: .15, wheelRadiusM: .33 }, dtSeconds: .067, headingRad: 0, env: { material: c % 3 ? 'grama' : 'terraSolta', moisture: .1 } });
+    }
+    S.update(1 / 60, { windMps: 3, rain01: 0 });
+    if (f >= 60) ms.push(performance.now() - t0);
+  }
+  ms.sort((a, b) => a - b);
+  const med = ms[frames >> 1], p95 = ms[Math.floor(frames * .95)];
+  info('CPU por quadro com 24 carros LOD (1 contato por eixo): mediana', med.toFixed(3), 'ms, p95', p95.toFixed(3), 'ms');
+  ok(med < 1.5 && p95 < 8, 'orçamento do alcance: mediana ' + med.toFixed(3) + ' ms (< 1,5; limite folgado) e p95 ' + p95.toFixed(3) + ' ms (< 8)');
+  ok(S.volumeStats().residualM3 < 1e-8 && finitoTudo(S), 'balanço fecha e a grade fica finita depois da carga de LOD');
+}
 console.log(falhas ? '\n' + falhas + ' FALHA(S) de ' + total : '\nOK: ' + total + ' verificações');
 process.exit(falhas ? 1 : 0);

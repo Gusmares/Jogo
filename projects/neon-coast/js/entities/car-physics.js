@@ -19,12 +19,35 @@ function carGroundHeight(x,z){
   if(typeof MAP_SURF!=='undefined'&&MAP_SURF.size)height=Math.max(height,mapGroundAt(x,z));   // rampas e pisos colocados no editor (placements.js)
   return height;
 }
-function sampleCarGround(x,z){
+/* item 12 (G4): GRIP POR RODA SOB CHUVA. sampleCarGround é chamado pelo solver na posição de CADA roda (e recebe a velocidade do carro como 3º argumento), então o estado
+   molhado LOCAL do Rain entra aqui como simples fator em grip/rolling (nenhuma força nova; o backend de pneus é o mesmo):
+   • asfalto: CarPhysics.wetAsphalt(molhado, lâmina em mm, velocidade) com Rain.wetStateAt na roda: película (mu ~0,74), poça (-20%) e aquaplanagem acima de ~65-95 km/h;
+     roda esquerda/direita em células diferentes = aderência diferente (o carro puxa); fora da janela de 256 m vale o molhado regional do Rain;
+   • estrada de terra: a lama usa o molhado da célula (o MESMO valor que o shader da pista lê), não o escalar da câmera;
+   • chão aberto (capim/terra solta/cascalho do Soil G7): razão mu(úmido, saturado)/mu(seco) e rr(úmido)/rr(seco) do próprio material do Soil (frictionModelId), sem repetir o gripFactor do Soil;
+   • areia: já era por posição (shoreWetnessAt = Rain.wetnessAt), nada a somar.
+   ?nowetgrip=1 desliga só isto; ?norain2=1, ?noroadrain=1 (e ?nocutfill/?noroads2) e ?nosoil2=1 voltam ao comportamento anterior. Seco: fatores exatamente 1. */
+const WETGRIP_ON=typeof RAIN2_ON!=='undefined'&&RAIN2_ON&&typeof SOIL2_ON!=='undefined'&&SOIL2_ON&&typeof Rain!=='undefined'&&typeof Rain.wetStateAt==='function'&&!/[?&](nowetgrip|noroadrain|nocutfill|noroads2)=1/.test(location.search);
+const wetGripS={wet01:0,sat01:0,puddleMm:0,puddle01:0},wetGripO={};
+const wetGripStats={calls:0,wetCalls:0};
+function wetGripAdapt(r,x,z,via,speed){
+  if(r.name==='asfalto'){
+    const s=Rain.wetStateAt(x,z,wetGripS);wetGripStats.calls++;
+    if(s.wet01<.0005&&s.puddleMm<.0005)return;
+    const f=CarPhysics.wetAsphalt(s.wet01,s.puddleMm,speed,wetGripO);wetGripStats.wetCalls++;
+    r.grip*=f.grip;r.rolling+=f.rolling;r.wet01=s.wet01;r.waterMm=s.puddleMm;r.aquaplane01=f.aquaplane;
+  }else if(r.name==='terra'&&!via&&r.sb!==undefined&&(r.sm>0||r.ss>0)){   // chão aberto classificado pelo Soil (grama, terra solta, cascalho): só a variação da umidade
+    const wet=Soil.params(r.sb,r.sm,r.ss),mu=wet.mu,rr=wet.rr,dry=Soil.params(r.sb,0,0);
+    if(dry.mu>0)r.grip*=mu/dry.mu;
+    if(dry.rr>0)r.rolling*=rr/dry.rr;
+  }
+}
+function sampleCarGround(x,z,speed){
   const height=carGroundHeight(x,z),e=.3;
   let name='terra',grip=.7,rolling=.45,lamaV=0,umidV=0;
   const via=typeof roadSurfaceAt==='function'?roadSurfaceAt(x,z):null;
   if(via?.tipo==='terra'){
-    const lama=typeof lamaEstradaEm==='function'?lamaEstradaEm(x,z):0;lamaV=lama;
+    const lama=typeof lamaEstradaEm==='function'?(WETGRIP_ON?lamaEstradaEm(x,z,Rain.wetStateAt(x,z,wetGripS).wet01):lamaEstradaEm(x,z)):0;lamaV=lama;
     name=lama>.54?'lama':'terra';
     grip=lerp(.7,.43,lama);rolling=lerp(.45,1.45,lama);
   }else{
@@ -37,6 +60,7 @@ function sampleCarGround(x,z){
   }
   const r={height,name,grip,rolling,gx:(carGroundHeight(x+e,z)-carGroundHeight(x-e,z))/(2*e),gz:(carGroundHeight(x,z+e)-carGroundHeight(x,z-e))/(2*e)};
   if(typeof soilAdaptGround==='function'&&soilAdaptGround)soilAdaptGround(r,x,z,via,lamaV,umidV);   // G7: o Soil só multiplica aderência/rolamento (sem força nova); nulo com ?nosoil2=1
+  if(WETGRIP_ON)wetGripAdapt(r,x,z,via,speed);   // item 12: molhado local por roda (depois do Soil: ele não toca no asfalto e não tem o fator de umidade do chão aberto)
   return r;
 }
 function ensureCarPhysics(c){
@@ -111,6 +135,7 @@ function moveCarFar(c,target,diff,dt){
   p.vx=sh*c.speed;p.vz=ch*c.speed;p.vy=p.yawV=p.pitchV=p.rollV=0;p.rolling=p.freeActive=false;p.dig=0;p.lastX=c.x;p.lastZ=c.z;p.lastSpeed=c.speed;
   p.accel=p.slip=p.beta=p.impact=p.airTime=p.wheelspin=0;p.grounded=p.wheels.length;p.rest=null;p.restT=0;
   for(const w of p.wheels){w.contact=true;w.offset=0;w.slipSpin=0;w.skidEffect=0;w.lastLength=undefined;w.alpha=undefined;w.spin+=c.speed/w.r*dt;}
+  if(typeof soilCarFar==='function'&&soilCarFar)soilCarFar(c,p,dt);   // G7-b: um contato por eixo, simplificado, também no LOD de simulação (solo-pbr.js; null com ?nosoil2=1)
 }
 function advanceCarPhysics(c,dt,input){
   const p=ensureCarPhysics(c),ox=c.x,oz=c.z;

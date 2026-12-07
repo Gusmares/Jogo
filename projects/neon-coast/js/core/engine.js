@@ -6,7 +6,7 @@ renderer.setPixelRatio(Math.min(devicePixelRatio,1.25));
 renderer.shadowMap.enabled=true;
 renderer.shadowMap.type=THREE.PCFShadowMap;
 const scene=new THREE.Scene();
-const camera=new THREE.PerspectiveCamera(65,1,0.5,2800);
+const camera=new THREE.PerspectiveCamera(65,1,0.5,DRAW.cur.far);   // far vem de DRAW (util.js): 2800 em ?draw=baixo, 7000 no padrão
 scene.fog=new THREE.Fog(0x7cc4ff,150,1200);
 scene.background=new THREE.Color(0x7cc4ff);
 function resize(){renderer.setSize(innerWidth,innerHeight,false);camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();if(typeof postResize==='function')postResize();}

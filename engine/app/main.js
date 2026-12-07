@@ -88,6 +88,8 @@ async function start() {
           console.log('CHARACTER STUDIO SELFTEST', JSON.stringify(cs)); if (!cs.ok) r.ok = false;
           const cl = await editorWin.webContents.executeJavaScript(`(typeof edCharacterLibrarySelfTest==='function')?edCharacterLibrarySelfTest():Promise.resolve({ok:false,erro:'edCharacterLibrarySelfTest ausente'})`);      // Biblioteca de personagens: só lê, não grava no projeto
           console.log('CHARACTER LIBRARY SELFTEST', JSON.stringify(cl)); if (!cl.ok) r.ok = false;
+          const rv = await editorWin.webContents.executeJavaScript(`(typeof edRoadCheckSelfTest==='function')?edRoadCheckSelfTest():{ok:false,erro:'edRoadCheckSelfTest ausente'}`);      // Validar vias: só lê o mapa aberto, abre o painel, confere a lista, o foco da câmera e o caso sem vias
+          console.log('ROAD CHECK SELFTEST', JSON.stringify(rv)); if (!rv.ok) r.ok = false;
         }
         console.log('EDITOR SELFTEST', JSON.stringify(r));
         const si = process.argv.indexOf('--script');                   // teste extra: roda um script dentro do editor e imprime o resultado

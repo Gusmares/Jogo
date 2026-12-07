@@ -199,6 +199,7 @@ function setVehiclePaintFx(material, fx) {
 function cloneVehicleMaterial(material) {
   const copy = material.clone();
   if (material.vehFx) setVehiclePaintFx(copy, material.vehFx);
+  if (material.userData && material.userData.carWet) vehicleWetAttach(copy, material.userData.carWet);   // chuva nos veículos (abaixo): depois do ajuste de pintura
   return copy;
 }
 /* aplica aos materiais de pintura do TIPO; texture(url) é o carregador com cache de vehicle-models.js */
@@ -216,4 +217,128 @@ function applyVehiclePaintFx(man, geo, mats, texture) {
     setVehiclePaintFx(mats[i], { mode, color, map, pearl: material.paint2 ? null : pearl,
       box: [box.min.z, box.max.z - box.min.z, box.min.y, box.max.y - box.min.y] });
   });
+}
+
+/* ---------- CHUVA NOS VEÍCULOS (item 12 do G4, parte B) ----------
+   Gotas e molhado na lataria e nos vidros por UNIFORMES + onBeforeCompile nos materiais que o veículo JÁ tem (o do tipo, que todos os carros do tipo compartilham, e as cópias
+   de pintura/dano): nenhum material novo por carro. Como o material é compartilhado, o estado de molhado é UM só (carWetU.wet: sobe com a chuva na câmera, evapora em alguns minutos);
+   o que é por carro/por pixel vem da posição: a cobertura (Rain, textura de janela rainMapAt: o carro numa garagem/sob telhado não leva gota nova) e as coordenadas no espaço do carro
+   (as gotas ficam presas na peça, não no mundo). Máscara: gotas-mascara.png (a mesma do chão, solo-pbr.js gotasCarregar).
+   • vidro: gotas estáticas que CRESCEM com o molhado (limiar da máscara borrada), camada esticada que ESCORRE (gravidade, vento do carro andando no carro do jogador, vento do Env), normais
+     das gotas pelas derivadas da máscara (brilho do sol/céu), vidro um pouco menos transparente nas gotas; o vento relativo do carro rápido varre as gotas do pára-brisa do carro do jogador.
+     Não há limpador de pára-brisa nos modelos: nenhuma animação de limpador foi criada.
+   • lataria: película (rugosidade ~0,2, leve escurecimento, brilho de borda do céu) e contas pequenas; peças que não são pintura (borracha, plástico) recebem 45%.
+   • LOD: o efeito some com a distância à câmera (16 a 44 m, `length(vViewPosition)`), então carros longe/LOD baixo ficam como sempre; de dentro do carro as gotas aparecem nos vidros.
+   ?nocarwet=1 (ou ?norain2=1) desliga tudo: nenhum uniforme, shader ou chave de cache novos. */
+const CAR_WET_ON = typeof RAIN2_ON !== 'undefined' && RAIN2_ON && typeof rainParsGLSL !== 'undefined' && typeof rainUniforms === 'function' && typeof gotasCarregar === 'function' && !/[?&]nocarwet=1/.test(location.search);
+const carWetU = CAR_WET_ON ? { wet: { value: 0 }, time: { value: 0 }, speed: { value: 0 }, player: { value: new THREE.Vector3(1e6, 0, 1e6) }, wind: { value: new THREE.Vector3() } } : null;
+const carWetState = { wet: 0, t: -1, last: 0, drops: 0 };
+if (CAR_WET_ON) gotasCarregar();
+/* uma vez por quadro (sky.js, depois de atualizar o relógio e a intensidade da chuva): sobe com a chuva, evapora conforme sol/vento/umidade (Rain.evapRate) */
+function vehicleWetFrame(tempo, chuva) {
+  if (!carWetU) return;
+  const S = carWetState, U = carWetU, dt = S.t < 0 || tempo < S.t ? 0 : Math.min(0.25, tempo - S.t); S.t = tempo;
+  const target = Math.min(1, Math.max(0, (chuva - 0.04) * 1.7));
+  if (target > S.wet) S.wet += (target - S.wet) * (1 - Math.exp(-dt / 8));
+  else S.wet = Math.max(0, S.wet - dt * Math.min(1.5, Math.max(0.25, Rain.evapRate())) / 150);   // ~2,5 min com sol e vento, ~10 min de noite/ar úmido
+  U.wet.value = window.__cwForce !== undefined ? window.__cwForce : S.wet; U.time.value = tempo;
+  const car = typeof player !== 'undefined' && player.car;
+  if (car) { U.speed.value = Math.abs(car.speed || 0); U.player.value.set(car.x, car.y || 0, car.z); } else { U.speed.value = 0; U.player.value.set(1e6, 0, 1e6); }
+  if (typeof Env !== 'undefined' && typeof camera !== 'undefined') { const w = Env.wind(camera.position.x, camera.position.z, Env.t); U.wind.value.set(w.x, 0, w.z); }
+}
+const CW_PERTURB = `
+  vec3 cwPerturb(vec3 sp, vec3 sn, vec2 dH){
+    vec3 sx = dFdx(sp), sy = dFdy(sp), r1 = cross(sy, sn), r2 = cross(sn, sx);
+    float det = dot(sx, r1); det *= (float(gl_FrontFacing) * 2.0 - 1.0);
+    vec3 grad = sign(det) * (dH.x * r1 + dH.y * r2);
+    return normalize(abs(det) * sn - grad);
+  }
+`;
+function vehicleWetBody(kind) {
+  const glass = kind === 'glass', K = kind === 'paint' ? '1.0' : glass ? '1.0' : '.45';
+  const scale = glass ? '1.0' : '3.5', thrHi = glass ? '.80' : '.90', thrLo = glass ? '.46' : '.60';
+  return `
+    if (uCwWet > .004) {
+      float cwNear = 1.0 - smoothstep(16.0, 44.0, length(vViewPosition));
+      vec4 cwR = rainMapAt(vCwP, rainFar);
+      float cwW = uCwWet * mix(.4, 1.0, cwR.w) * cwNear;
+      vec3 cwN = normalize(vCwN), cwAn = abs(cwN);
+      vec2 cwUv, cwG, cwAir, cwWd; float cwSteep = 1.0;
+      if (cwAn.y > cwAn.x && cwAn.y > cwAn.z) { cwUv = vCwO.xz; cwWd = vCwF.xz; float l = length(cwN.xz); cwG = cwN.xz / (l + 1e-4); cwSteep = smoothstep(.04, .4, l); cwAir = vec2(0.0, -1.0); }
+      else if (cwAn.x > cwAn.z) { cwUv = vec2(vCwO.z, vCwO.y); cwWd = vec2(vCwF.z, vCwF.y); cwG = vec2(0.0, -1.0); cwAir = vec2(-1.0, 0.0); }
+      else { cwUv = vCwO.xy; cwWd = vCwF.xy; cwG = vec2(0.0, -1.0); cwAir = vec2(0.0, cwN.z > 0.0 ? 1.0 : 0.0); }
+      float cwVert = 1.0 - smoothstep(.3, .85, cwAn.y);
+      float cwSp = uCwSpeed * (1.0 - smoothstep(3.1, 3.9, distance(vCwP, uCwPlayer)));   // pedaço do carro do jogador: o vento relativo só vale nele
+      float cwFall = (.016 + .06 * cwW * (${glass ? '1.0' : 'cwVert'})) * cwSteep;
+      vec2 cwFlow = cwG * cwFall + cwAir * cwSp * .012 + cwWd * .004;
+      float cwDrop = 0.0, cwH = 0.0;
+      if (wetDropsReady > .5) {
+        float gr = smoothstep(.04, .95, cwW);
+        float m1 = texture2D(wetDrops, cwUv * ${scale} + vec2(.31, .77), .8).r;
+        float d1 = smoothstep(mix(${thrHi}, ${thrLo}, gr), mix(${thrHi}, ${thrLo}, gr) + ${glass ? '.32' : '.2'}, m1);
+        d1 *= smoothstep(.2, .55, texture2D(wetDrops, cwUv * .29 + vec2(.5, .2), 3.5).r + ${glass ? '.2' : '.0'} * gr);   // aglomerados: nem todo o vidro/lataria tem gota
+        ${glass ? `d1 *= 1.0 - .7 * smoothstep(14.0, 36.0, cwSp);                       // vento do carro rápido varre as gotas paradas do vidro
+        vec2 fd = cwFlow / (length(cwFlow) + 1e-5), pp = vec2(-fd.y, fd.x), cc = vec2(dot(cwUv, pp), dot(cwUv, fd));
+        vec2 uvT = vec2(cc.x * 1.0 * 1.3, (cc.y - uCwTime * length(cwFlow)) * 1.0 * .6) + vec2(13.7, 4.2);
+        float m2 = texture2D(wetDrops, uvT, 1.2).r;
+        float trail = smoothstep(.78, .98, m2) * smoothstep(.3, .85, cwW) * smoothstep(.2, .5, texture2D(wetDrops, cwUv * .23 + vec2(.1, .6), 3.5).r + .2 * gr);
+        cwDrop = clamp(max(d1, trail * .9), 0.0, 1.0); cwH = d1 * .8 + trail * .5;` :
+        `${kind === 'paint' ? 'd1 *= mix(1.0, .55, cwVert); cwDrop = d1; cwH = d1;' : 'cwDrop = 0.0; cwH = 0.0;   // borracha/plástico: só a película, sem contas'}`}
+        normal = cwPerturb(-vViewPosition, normal, vec2(dFdx(cwH), dFdy(cwH)) * ${glass ? '.008' : '.02'});
+      }
+      vec3 cwSky = rainSky;
+      #ifdef FD_LINEAR
+        cwSky = fdUnDisp(cwSky);
+      #endif
+      float cwNv = clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), cwF = .02 + .98 * pow(1.0 - cwNv, 5.0), cwFilm = clamp(cwW, 0.0, 1.0) * ${K};
+      ${glass ? `diffuseColor.a = min(1.0, diffuseColor.a + .06 * cwFilm);
+      roughnessFactor = mix(roughnessFactor, .05, cwFilm * .7);
+      diffuseColor.a = mix(diffuseColor.a, .62, cwDrop * clamp(cwW * 1.4, 0.0, 1.0));
+      diffuseColor.rgb *= 1.0 - cwDrop * .35;
+      roughnessFactor = mix(roughnessFactor, .02, cwDrop);
+      totalEmissiveRadiance += cwSky * (.3 + cwF) * cwDrop * .45;` :
+      `diffuseColor.rgb *= 1.0 - cwFilm * .12;
+      roughnessFactor = mix(roughnessFactor, min(roughnessFactor, .2), cwFilm * .85);
+      roughnessFactor = mix(roughnessFactor, .03, cwDrop * cwFilm);
+      diffuseColor.rgb *= 1.0 - cwDrop * cwFilm * .1;
+      totalEmissiveRadiance += cwSky * ((.25 + 1.1 * cwF) * cwDrop * .4 + min(cwF, .55) * .22) * cwFilm;`}
+    }
+  `;
+}
+function vehicleWetShader(shader, kind) {
+  const U = carWetU, u = shader.uniforms;
+  rainUniforms(shader);
+  u.uCwWet = U.wet; u.uCwTime = U.time; u.uCwSpeed = U.speed; u.uCwPlayer = U.player; u.uCwWind = U.wind; u.wetDrops = mascaraGotas; u.wetDropsReady = gotasImportadas;
+  shader.vertexShader = 'uniform vec3 uCwWind; varying vec3 vCwP, vCwO, vCwN, vCwF;\n' + shader.vertexShader.replace('#include <worldpos_vertex>',
+    `#include <worldpos_vertex>
+    float cwSc = length(modelMatrix[0].xyz);                                       // escala do modelo (cada carro tem a sua): as gotas ficam em metros
+    vCwP = (modelMatrix * vec4(transformed, 1.0)).xyz; vCwO = position * cwSc; vCwN = objectNormal;
+    vCwF = vec3(dot(modelMatrix[0].xyz, uCwWind), dot(modelMatrix[1].xyz, uCwWind), dot(modelMatrix[2].xyz, uCwWind)) / cwSc;`);
+  shader.fragmentShader = 'uniform float uCwWet, uCwTime, uCwSpeed, wetDropsReady; uniform vec3 uCwPlayer; uniform sampler2D wetDrops; varying vec3 vCwP, vCwO, vCwN, vCwF;\n'
+    + rainParsGLSL + CW_PERTURB + shader.fragmentShader.replace('#include <lights_physical_fragment>', vehicleWetBody(kind) + '\n#include <lights_physical_fragment>');
+}
+/* embrulha o onBeforeCompile (e a chave de cache) que o material JÁ tem: a função dele roda primeiro, intacta; a chave ganha "|cw<tipo>" para não dividir programa com materiais sem o efeito.
+   Chamar DEPOIS de qualquer setVehiclePaintFx/patchMat (que trocam o onBeforeCompile). Cópias (Material.clone) não levam o embrulho: quem clona chama de novo (userData.carWet guarda o tipo). */
+function vehicleWetAttach(mat, kind) {
+  if (!carWetU || !kind || !mat || mat._cwKind === kind || !mat.isMeshStandardMaterial) return;
+  mat._cwKind = kind; mat.userData.carWet = kind;
+  const desc = Object.getOwnPropertyDescriptor(THREE.Material.prototype, 'onBeforeCompile'), hooked = !!(desc && desc.get);     // post.js (fog por pixel) troca onBeforeCompile por um acessor
+  const prev = hooked ? (mat._fdUser || null) : mat.onBeforeCompile;
+  const ownKey = Object.prototype.hasOwnProperty.call(mat, 'customProgramCacheKey') ? mat.customProgramCacheKey : null;
+  const defKey = hooked ? (prev ? prev.toString() + '|fd' : 'fd') : (prev ? prev.toString() : '');
+  mat.onBeforeCompile = function (shader, renderer) { if (prev) prev.call(this, shader, renderer); vehicleWetShader(shader, kind); };
+  mat.customProgramCacheKey = function () { return (ownKey ? ownKey.call(this) : defKey) + '|cw' + kind; };
+  mat.needsUpdate = true;
+}
+/* tipo do efeito por material do manifesto: vidro, pintura, outros (borracha/plástico); farol, placa e recorte (grade) ficam de fora */
+function vehicleWetKind(info, mat) {
+  if (mat.userData.glass) return 'glass';
+  if (!info || info.lamp || info.plate || info.alpha || mat.alphaTest > 0) return null;
+  if (mat.transparent && mat.opacity < 0.8 && !info.paint) return 'glass';   // vidro que o manifesto não marcou (ex.: Sultan: opacidade 0,49 sem flag glass)
+  if (info.paint) return 'paint';
+  return VEH_INTERIOR_TEX.test(info.tex || info.missingTex || mat.name || '') ? null : 'other';   // interior (painel, bancos) não molha
+}
+function vehicleWetAttachAll(man, mats) {
+  if (!carWetU) return;
+  mats.forEach((mat, i) => vehicleWetAttach(mat, vehicleWetKind(man.materials[i], mat)));
 }

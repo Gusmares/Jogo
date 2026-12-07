@@ -222,5 +222,118 @@ const passo = (R, segSim, n = 1) => { for (let i = 0; i < n; i++) R.advance(segS
   ok(maxJump < .06, 'wetnessAt é contínua entre células e blocos (salto máx ' + maxJump.toFixed(3) + ' por 5 cm)');
 }
 
+/* ---------- ruas (item 11): escoamento sobre a pista pelo caimento, sarjeta, pontos baixos e bueiros (Rain + Roads, vm sem THREE/DOM) ---------- */
+const srcRoads = fs.readFileSync(path.join(__dirname, '..', 'js', 'world', 'roads.js'), 'utf8');
+function mundoRua(o = {}) {
+  const ctx = vm.createContext({ Math, Number, Object, String, JSON, Array, Float32Array, Uint8Array, Uint16Array, Map, Set, WeakMap, performance, console });
+  vm.runInContext(src, ctx, { filename: 'rain.js' }); vm.runInContext(srcRoads, ctx, { filename: 'roads.js' });
+  const R = ctx.Rain, Ro = ctx.Roads, yr = o.y || (x => 10 - 0.01 * x);
+  const net = Ro.build([{ id: 'a', tipo: o.tipo || 'rua', largura: o.largura || 14, calcada: o.tipo === 'br' ? 0 : 2, pontos: (o.xs || [-60, 0, 60, 120, 180, 260]).map(x => [x, 32, yr(x)]) }], { inletSpacing: o.inletSpacing || 50 });
+  if (o.semBueiros) net.drains = [];
+  const H = (x, z) => yr(x) - 0.12 - (Math.abs(z - 32) > 10 ? 0.4 : 0);
+  R.config.activeRadiusM = 110;
+  R.bind({ height: H, precip: () => o.mm === undefined ? 40 : o.mm, perm: (x, z) => Math.abs(z - 32) < 7 ? 0.04 : 0.75, waterLevel: -100, road: o.semHook ? null : (x0, z0, n, c, out) => Ro.streetCells(x0, z0, n, c, out, net) });
+  R.setFocus(100, 32); R.prime(100, 32, 80);
+  return { R, Ro, net, H, yr, ctx };
+}
+const varre = (R, f, x0 = 30, x1 = 170) => { const o = []; for (let x = x0; x < x1; x += 2) for (let z = 18; z < 48; z += 2) { const c = R.cellAt(x + 1, z + 1); if (c && f(c, x + 1, z + 1)) o.push([x + 1, z + 1, c]); } return o; };
+const media = a => a.length ? a.reduce((p, q) => p + q, 0) / a.length : 0;
+const fechaRua = R => { const s = R.stats(); return Math.abs(s.seedMm + s.rainMm - (s.storedMm + s.evapMm + s.lostMm + s.deepMm + s.drainMm)); };
+{
+  /* caimento + declive: a água sai do centro para a sarjeta e escorre por ela; poça só na sarjeta/pontos baixos, nunca no centro elevado */
+  const W = mundoRua({ semBueiros: true }); const R = W.R; config0(R); passo(R, 120, 15);
+  const sar = varre(R, c => c.street === 2), cen = varre(R, (c, x, z) => c.street === 1 && Math.abs(z - 32) < 2.2);
+  ok(sar.length > 20 && cen.length > 20, 'ruas: células de pista (centro ' + cen.length + ') e de sarjeta (' + sar.length + ') existem');
+  const wS = media(sar.map(a => a[2].W)), wC = media(cen.map(a => a[2].W));
+  ok(wS > wC + 0.3, 'ruas: a sarjeta acumula mais água que o centro elevado (' + wS.toFixed(2) + ' > ' + wC.toFixed(2) + ' mm)');
+  const fS = media(sar.map(a => R.runoffAt(a[0], a[1]))), fC = media(cen.map(a => R.runoffAt(a[0], a[1])));
+  ok(fS > 3 * fC && fS > 100, 'ruas: o escorrimento se concentra na sarjeta (' + fS.toFixed(0) + ' mm/h vs ' + fC.toFixed(0) + ' no centro)');
+  const pc = Math.max(...cen.map(a => R.puddleDepthMmAt(a[0], a[1])));
+  ok(pc < 0.3, 'ruas: sem poça no centro elevado (máx ' + pc.toFixed(2) + ' mm)');
+  ok(R.streetAt(60, 33) === 1 && R.streetAt(60, 25.5) === 2 && R.streetAt(60, 50) === 0, 'ruas: streetAt devolve pista(1) / sarjeta(2) / fora(0)');
+  ok(fechaRua(R) < 1e-5 * R.stats().rainMm, 'ruas: fechamento do balanço sem bueiros (' + fechaRua(R).toExponential(2) + ')');
+  const sa = varre(R, c => c.street === 2);
+  const fJus = media(sa.filter(a => a[0] > 120).map(a => R.runoffAt(a[0], a[1]))), fMon = media(sa.filter(a => a[0] < 50).map(a => R.runoffAt(a[0], a[1])));
+  ok(R.stats().lostMm > 0 && fJus >= fMon * 0.5 && fJus > 100, 'ruas: a sarjeta de jusante segue carregando o escorrimento (sem sumir) (' + fMon.toFixed(0) + ' -> ' + fJus.toFixed(0) + ' mm/h)');
+}
+{
+  /* ponto baixo: a poça se forma no mínimo do perfil (sem bueiro), e não nas outras sarjetas */
+  const W = mundoRua({ semBueiros: true, xs: [-60, 0, 50, 100, 150, 200, 260], y: x => 10 + 0.02 * Math.abs(x - 100) }); const R = W.R; config0(R); passo(R, 120, 15);
+  const sar = varre(R, c => c.street === 2, 0, 200);
+  const perto = sar.filter(a => Math.abs(a[0] - 100) < 4), longe = sar.filter(a => Math.abs(a[0] - 100) > 30);
+  const pP = Math.max(...perto.map(a => R.puddleDepthMmAt(a[0], a[1]))), pL = Math.max(...longe.map(a => R.puddleDepthMmAt(a[0], a[1])));
+  ok(pP > 4 && pP > 3 * pL, 'ruas: poça no ponto baixo da via (' + pP.toFixed(1) + ' mm) e quase nada nos trechos inclinados (' + pL.toFixed(2) + ' mm)');
+  ok(Math.max(...perto.map(a => R.puddleAt(a[0], a[1]))) >= Math.max(...longe.map(a => R.puddleAt(a[0], a[1]))), 'ruas: puddleAt(ponto baixo) >= puddleAt(trecho inclinado)');
+  ok(fechaRua(R) < 1e-5 * R.stats().rainMm, 'ruas: fechamento com ponto baixo');
+}
+{
+  /* bueiros: sumidouro de vazão limitada; conservação com sumidouros; chuva forte forma poça mesmo com bueiro; bueiro entupido empoça mais */
+  const leve = mundoRua({ mm: 8 }), forte = mundoRua({ mm: 110 });
+  for (const W of [leve, forte]) { config0(W.R); passo(W.R, 120, 15); }
+  const insL = varre(leve.R, c => c.inlet > 0, 0, 200), insF = varre(forte.R, c => c.inlet > 0, 0, 200);
+  ok(insL.length >= 4 && insL.length === insF.length, 'bueiros: células de bueiro atribuídas (' + insL.length + ')');
+  const nominal = Math.max(...insL.map(a => a[2].inlet)), entup = insL.filter(a => a[2].inlet < nominal * 0.5);
+  ok(entup.length >= 1 && entup.length < insL.length, 'bueiros: parte entupida (' + entup.length + ' de ' + insL.length + ', vazão ' + nominal.toFixed(0) + ' mm/h; entupido ' + (entup[0] ? entup[0][2].inlet.toFixed(0) : '-') + ')');
+  ok(forte.R.stats().drainMm > 0 && leve.R.stats().drainMm > 0, 'bueiros: drenam (leve ' + leve.R.stats().drainMm.toFixed(0) + ', forte ' + forte.R.stats().drainMm.toFixed(0) + ' mm·célula)');
+  ok(insF.some(a => forte.R.drainAt(a[0], a[1]) > 100), 'bueiros: drainAt > 0 na célula do bueiro com chuva forte (' + Math.max(...insF.map(a => forte.R.drainAt(a[0], a[1]))).toFixed(0) + ' mm/h)');
+  for (const W of [leve, forte]) ok(fechaRua(W.R) < 1e-5 * W.R.stats().rainMm, 'bueiros: água que entra = armazenada + escoada + drenada (|erro| ' + fechaRua(W.R).toExponential(2) + ' de ' + W.R.stats().rainMm.toFixed(0) + ')');
+  const pud = W => media(varre(W.R, c => c.inlet > 0, 0, 200).map(a => W.R.puddleDepthMmAt(a[0], a[1])));
+  ok(pud(forte) > 2 * pud(leve) && pud(forte) > 1.5, 'bueiros: com chuva forte a poça junto ao bueiro cresce mesmo assim (' + pud(leve).toFixed(2) + ' -> ' + pud(forte).toFixed(2) + ' mm)');
+  const ent = a => a.filter(q => q[2].inlet < nominal * 0.5), livres = a => a.filter(q => q[2].inlet >= nominal * 0.5);
+  const pE = media(ent(insF).map(a => forte.R.puddleDepthMmAt(a[0], a[1]))), pLv = media(livres(insF).map(a => forte.R.puddleDepthMmAt(a[0], a[1])));
+  ok(pE > pLv, 'bueiros: o entupido empoça mais que o livre (' + pE.toFixed(2) + ' > ' + pLv.toFixed(2) + ' mm)');
+  const lv = livres(insF)[0], jus = forte.R.runoffAt(lv[0] + 4, lv[1]);
+  ok(jus > 50, 'bueiros: o que passa da vazão segue pela sarjeta (fluxo a jusante ' + jus.toFixed(0) + ' mm/h)');
+  /* depois da chuva o bueiro livre esvazia a sarjeta e o entupido segura a poça por mais tempo */
+  forte.R.bind({ precip: () => 0 }); forte.R.config.evapBaseMmH = .08; forte.R.config.evapRadMmH = 1.1; passo(forte.R, 60, 3);
+  const wl = media(livres(insF).map(a => forte.R.cellAt(a[0], a[1]).W)), we = media(ent(insF).map(a => forte.R.cellAt(a[0], a[1]).W));
+  ok(we > wl, 'bueiros: 3 min depois da chuva o entupido ainda segura água (' + we.toFixed(2) + ' > ' + wl.toFixed(2) + ' mm)');
+}
+{
+  /* rodovia (sem meio-fio): a água sai pelo acostamento, sem poça de sarjeta */
+  const W = mundoRua({ tipo: 'br', largura: 16 }); const R = W.R; config0(R); passo(R, 120, 15);
+  const ac = varre(R, c => c.street === 3), pe = varre(R, c => c.street === 1);
+  ok(ac.length > 20 && pe.length > 20, 'rodovia: pista e acostamento aberto existem (' + pe.length + ' / ' + ac.length + ')');
+  ok(Math.max(...ac.map(a => R.puddleDepthMmAt(a[0], a[1]))) < 0.8, 'rodovia: sem poça no acostamento (a água sai da pista)');
+  ok(fechaRua(R) < 1e-5 * R.stats().rainMm, 'rodovia: fechamento');
+}
+{
+  /* determinismo, save/load e compatibilidade (formato v1 inalterado, save antigo sem ruas carrega com ruas e vice-versa) */
+  const roda = () => { const W = mundoRua({}); W.R.seed = 11; passo(W.R, 120, 12); W.R.bind({ precip: () => 0 }); passo(W.R, 300, 4); return W; };
+  const a = roda(), b = roda();
+  ok(JSON.stringify(a.R.save()) === JSON.stringify(b.R.save()), 'ruas: determinismo (mesmo save em duas execuções)');
+  const snap = JSON.parse(JSON.stringify(a.R.save())), snapRel = JSON.parse(JSON.stringify(a.R.save({ rel: true })));
+  ok(snap.version === 1 && Array.isArray(snap.chunks) && Object.keys(snap).sort().join() === 'chunks,q,regional,seed,t,version', 'ruas: formato do save v1 intacto (' + Object.keys(snap).sort().join() + ')');
+  const c = mundoRua({}); ok(c.R.load(snap) === true && near(c.R.stats().storedMm, a.R.stats().storedMm, 2e-3), 'ruas: load do save com ruas preserva a água (' + a.R.stats().storedMm.toFixed(3) + ' vs ' + c.R.stats().storedMm.toFixed(3) + ')');
+  const d = mundoRua({ semHook: true }); ok(d.R.load(snap) === true && near(d.R.stats().storedMm, a.R.stats().storedMm, 2e-3), 'ruas: save feito com ruas carrega no escoamento antigo (sem hook)');
+  const e = mundoRua({ semHook: true }); passo(e.R, 120, 6); const antigo = JSON.parse(JSON.stringify(e.R.save())); const f = mundoRua({}); ok(f.R.load(antigo) === true && near(f.R.stats().storedMm, e.R.stats().storedMm, 2e-3), 'ruas: save antigo (sem ruas) carrega com ruas');
+  const g = mundoRua({}); ok(g.R.load(snapRel) === true && Math.abs(g.R.puddleAt(60, 25.5) - a.R.puddleAt(60, 25.5)) < 0.05, 'ruas: save rel (fração da capacidade) volta com a poça da sarjeta');
+}
+{
+  /* rollback: sem hook = escoamento do G4; refreshStreets liga/desliga sem perder água; hook que falha não derruba */
+  const W = mundoRua({ semHook: true }); const R = W.R; passo(R, 120, 6);
+  ok(R.streetAt(60, 25.5) === 0 && R.runoffAt(60, 25.5) === 0 && R.drainAt(60, 25.5) === 0, 'rollback: sem hook não há célula de via nem bueiro');
+  const w0 = R.stats().storedMm;
+  R.bind({ road: (x0, z0, n, c, out) => W.Ro.streetCells(x0, z0, n, c, out, W.net) }); R.refreshStreets();
+  ok(R.streetAt(60, 25.5) === 2 && near(R.stats().storedMm, w0, 1e-9), 'refreshStreets: liga as vias e preserva a água (' + w0.toFixed(2) + ' -> ' + R.stats().storedMm.toFixed(2) + ')');
+  R.bind({ road: null }); R.refreshStreets(); ok(R.streetAt(60, 25.5) === 0 && near(R.stats().storedMm, w0, 1e-9), 'refreshStreets: desliga e volta ao escoamento antigo');
+  R.bind({ road: () => { throw new Error('x'); } }); R.refreshStreets(); passo(R, 120, 2); ok(R.streetAt(60, 25.5) === 0 && Number.isFinite(R.stats().storedMm), 'hook de via que lança erro é ignorado (sem NaN)');
+  R.bind({ road: () => NaN }); R.refreshStreets(); passo(R, 120, 2); ok(Number.isFinite(R.stats().storedMm), 'hook de via que devolve NaN é ignorado');
+}
+{
+  /* orçamento (mediana): ruas não passam do limite folgado de CPU e a criação de blocos continua curta */
+  const med = v => { const q = v.slice().sort((x, y) => x - y); return q[q.length >> 1]; };
+  const medir = semHook => {
+    const W = mundoRua({ semHook }); const R = W.R; R.config.timeScale = 24; const ts = [];
+    for (let i = 0; i < 40; i++) { const t0 = performance.now(); R.advance(1 / 60, false); ts.push(performance.now() - t0); }
+    const cp = []; for (let i = 0; i < 12; i++) { const R2 = mundoRua({ semHook }); R2.R.reset(); R2.R.setFocus(100, 32); const t0 = performance.now(); R2.R.prime(100, 32, 80); cp.push((performance.now() - t0) / Math.max(1, R2.R.stats().chunks)); }
+    return { adv: med(ts), cria: med(cp) };
+  };
+  medir(true); const sem = medir(true), com = medir(false);
+  console.log('   ruas: advance mediana ' + sem.adv.toFixed(3) + ' -> ' + com.adv.toFixed(3) + ' ms/quadro; criação de bloco ' + sem.cria.toFixed(2) + ' -> ' + com.cria.toFixed(2) + ' ms');
+  ok(com.adv < sem.adv + 0.6 && com.adv < 3, 'ruas: custo por quadro (mediana) dentro do limite folgado (+' + (com.adv - sem.adv).toFixed(3) + ' ms)');
+  ok(com.cria < 12, 'ruas: criação de bloco com via < 12 ms (mediana ' + com.cria.toFixed(2) + ')');
+}
+
 console.log(falhas ? '\n' + falhas + ' FALHA(S) em ' + total + ' verificações' : 'OK: ' + total + ' verificações passaram');
 process.exit(falhas ? 1 : 0);

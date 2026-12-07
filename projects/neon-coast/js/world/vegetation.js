@@ -251,10 +251,13 @@ function capimCobertura(x,z,h,inclinacao) {
 
 const capimRasteiro=(()=>{
   const lado=12,tiles=new Map(),parques=new Map();
-  const camadas=[
+  const camadasBase=[
     {amostras:26,fade:48,alcance:67,planos:1},
     {amostras:52,fade:19,alcance:32,planos:4}
   ];
+  /* a camada distante (1 plano) estica com DRAW.cur.capimMul; a de perto (X de 4 planos) não muda */
+  const camadasDe=m=>[{...camadasBase[0],fade:camadasBase[0].fade*m,alcance:camadasBase[0].alcance*m},camadasBase[1]];
+  let camadas=camadasDe(DRAW.cur.capimMul);
   const chave=(i,j)=>i+','+j;
   let material=null,variantes=[],biomas=[],palitos=[],filas=null,origemFila=null;
   const tr=new THREE.Object3D();
@@ -328,9 +331,21 @@ const capimRasteiro=(()=>{
     material=cardMat(tex,.78);
     material.alphaTest=cfg.material.corteAlfaInicial*.58;
     const compilar=material.onBeforeCompile;
+    const soilCapim=typeof SOIL2_ON!=='undefined'&&SOIL2_ON;   // G7-b: o capim achata onde o Soil pisou (macro do solo-pbr.js: janela de 48 m em toro, o mesmo estado da física)
     material.onBeforeCompile=sh=>{
       compilar(sh);
-      sh.vertexShader='attribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
+      if(soilCapim){sh.uniforms.soilTracksC={value:marcasSolo.textura};sh.uniforms.soilFocusC={value:marcasSolo.foco};sh.uniforms.soilDbgC=(window.__soilDbg||(window.__soilDbg={value:new THREE.Vector4()}));}
+      sh.vertexShader=(soilCapim?'uniform sampler2D soilTracksC;uniform vec2 soilFocusC;uniform vec4 soilDbgC;\n':'')+'attribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
+        .replace('#include <begin_vertex>',soilCapim?`#include <begin_vertex>
+          #ifdef USE_INSTANCING
+            vec2 sxz=instanceMatrix[3].xz;
+            float sf=1.0-smoothstep(14.0,19.4,distance(sxz,soilFocusC));
+            if(sf>.001&&soilDbgC.x<.5){
+              vec4 st=texture2D(soilTracksC,fract(sxz/${marcasSolo.lado.toFixed(1)}));
+              float pisado=clamp(st.r*7.0+st.b*3.5+st.g*5.0,0.0,1.0)*sf;
+              transformed.y*=1.0-.93*pisado;transformed.xz*=1.0+.35*pisado;
+            }
+          #endif`:'#include <begin_vertex>')
         .replace('#include <uv_vertex>','#include <uv_vertex>\nvUv=recorteCapim.xy+uv*recorteCapim.zw;')
         .replace('#include <project_vertex>','#include <project_vertex>\ndistanciaCapim=length(mvPosition.xyz); faixaCapim=alcanceCapim;');
       sh.fragmentShader='varying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.fragmentShader
@@ -343,7 +358,7 @@ const capimRasteiro=(()=>{
         .replace('#include <alphatest_fragment>',
           'diffuseColor.a*=1.0-smoothstep(faixaCapim.x,faixaCapim.y,distanciaCapim);\n#include <alphatest_fragment>');
     };
-    material.customProgramCacheKey=()=> 'capim-rasteiro-palitos-bioma';
+    material.customProgramCacheKey=()=> 'capim-rasteiro-palitos-bioma'+(soilCapim?'-s2':'');
     incluirParques();
   }
   function pesoNoPonto(x,z,parquesLocais) {
@@ -366,34 +381,42 @@ const capimRasteiro=(()=>{
     }
     return {y,cobertura,parque:!!parque};
   }
-  function criar(i,j,camada) {
+  /* Criação INCREMENTAL: cada ladrilho é um gerador que cede o controle a cada ~128 amostras e a cada 96 instâncias montadas (fatias de ~0,25 ms; um ladrilho de perto custa ~5 ms, o de longe ~1,3 ms);
+     atualizar() gasta no máximo DRAW.cur.streamMs por quadro (1,5 ms no padrão; ?draw=baixo = 4 ms como antes) e nunca fica sem andar (pelo menos 1 fatia por quadro).
+     Se o ladrilho mais urgente da fila já cairia dentro do alcance visível (buraco no capim), o orçamento sobe até DRAW.cur.streamMax (3,5 ms) até a fila esvaziar: acima de ~80 km/h 1,5 ms não dá conta (medido: 2,3 ms/quadro a 100 km/h). */
+  function* criar(i,j,camada) {
     const {amostras,fade,alcance,planos}=camadas[camada],passo=lado/amostras;
     const x0=i*lado,z0=j*lado,recortes=[],faixas=[],posicoes=[],parquesLocais=parques.get(chave(i,j))||[];
     const rndLocal=mulberry32((Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(camada,83492791))>>>0);
-    for(let z=0;z<amostras;z++)for(let x=0;x<amostras;x++){
-      const px=x0+(x+rndLocal())*passo,pz=z0+(z+rndLocal())*passo;
-      const densidade=rndLocal(),tipo=rndLocal(),bioma=rndLocal(),escala=rndLocal(),giro=rndLocal(),tom=rndLocal();
-      const solo=pesoNoPonto(px,pz,parquesLocais);
-      if(!solo)continue;
-      const cobertura=smooth(.2,.67,solo.cobertura);
-      const manchas=lerp(.72,1,smooth(.25,.72,fbm(px*.31+31,pz*.31+13,3)));
-      if(densidade>=cobertura*manchas)continue;
-      const umidade=gridAt(SWG,px,pz);
-      const brejo=smooth(.21,.67,umidade)*(1-smooth(WL+.3,WL+1.4,solo.y));
-      const mata=smooth(.12,.54,gridAt(HFG,px,pz))*(1-brejo);
-      const atlas=bioma<brejo?2:bioma<brejo+mata?1:0;
-      const alto=camada===0&&cobertura>.85&&tipo>.994;
-      const moita=alto||(camada===0&&tipo>.974);
-      const k=alto?2:1,v=variantes[k];
-      const altura=moita?lerp(v.alturaM[0],v.alturaM[1]*.87,escala):
-        lerp(.135,.32,escala)*lerp(.56,1,cobertura)*lerp(.91,1.13,brejo+mata*.5);
-      const largura=moita?altura*v.aspecto:lerp(.21,.4,cobertura)*lerp(.8,1.17,tipo);
-      const recorte=moita?biomas[atlas][k]:palitos[atlas][Math.floor(tipo*4)];
-      recortes.push(recorte.x,recorte.y,recorte.z,recorte.w);
-      faixas.push(fade,alcance);
-      posicoes.push({x:px,y:solo.y,z:pz,altura,largura,giro:giro*6.283,tom,brejo,mata,moita,parque:solo.parque});
+    let nAm=0;
+    for(let z=0;z<amostras;z++){
+      for(let x=0;x<amostras;x++){
+        if((++nAm&127)===0)yield;   // fatia de ~128 amostras (~0,25 ms)
+        const px=x0+(x+rndLocal())*passo,pz=z0+(z+rndLocal())*passo;
+        const densidade=rndLocal(),tipo=rndLocal(),bioma=rndLocal(),escala=rndLocal(),giro=rndLocal(),tom=rndLocal();
+        const solo=pesoNoPonto(px,pz,parquesLocais);
+        if(!solo)continue;
+        const cobertura=smooth(.2,.67,solo.cobertura);
+        const manchas=lerp(.72,1,smooth(.25,.72,fbm(px*.31+31,pz*.31+13,3)));
+        if(densidade>=cobertura*manchas)continue;
+        const umidade=gridAt(SWG,px,pz);
+        const brejo=smooth(.21,.67,umidade)*(1-smooth(WL+.3,WL+1.4,solo.y));
+        const mata=smooth(.12,.54,gridAt(HFG,px,pz))*(1-brejo);
+        const atlas=bioma<brejo?2:bioma<brejo+mata?1:0;
+        const alto=camada===0&&cobertura>.85&&tipo>.994;
+        const moita=alto||(camada===0&&tipo>.974);
+        const k=alto?2:1,v=variantes[k];
+        const altura=moita?lerp(v.alturaM[0],v.alturaM[1]*.87,escala):
+          lerp(.135,.32,escala)*lerp(.56,1,cobertura)*lerp(.91,1.13,brejo+mata*.5);
+        const largura=moita?altura*v.aspecto:lerp(.21,.4,cobertura)*lerp(.8,1.17,tipo);
+        const recorte=moita?biomas[atlas][k]:palitos[atlas][Math.floor(tipo*4)];
+        recortes.push(recorte.x,recorte.y,recorte.z,recorte.w);
+        faixas.push(fade,alcance);
+        posicoes.push({x:px,y:solo.y,z:pz,altura,largura,giro:giro*6.283,tom,brejo,mata,moita,parque:solo.parque});
+      }
     }
     if(!posicoes.length)return null;
+    yield;
     const g=cardsGeo(1,1,planos,0);
     if(planos===4){
       // O X usa os planos a 0° e 90°. As diagonais completam o asterisco no primeiro plano.
@@ -406,7 +429,9 @@ const capimRasteiro=(()=>{
     const mesh=new THREE.InstancedMesh(g,material,posicoes.length);
     mesh.name='capim rasteiro';mesh.frustumCulled=false;
     const dados=TERRAIN.geo.attributes.color.array;
-    posicoes.forEach((p,k)=>{
+    for(let k=0;k<posicoes.length;k++){
+      if(k%96===95)yield;
+      const p=posicoes[k];
       tr.position.set(p.x,p.y-.012,p.z);
       tr.rotation.y=p.giro;
       tr.scale.set(p.largura,p.altura,p.largura);
@@ -420,7 +445,8 @@ const capimRasteiro=(()=>{
       const b=lerp(Math.min(terraB,terraG*.82),campo*.2+p.mata*.16+p.brejo*.24,.3);
       const compensacao=p.moita?1.35:1;
       mesh.setColorAt(k,cor.setRGB(r*variacao*compensacao,g*variacao*compensacao,b*variacao*compensacao));
-    });
+    }
+    mesh.visible=false;   // o primeiro atualizar() decide (evita um quadro com o ladrilho recém-criado fora do corte)
     scene.add(mesh);
     return mesh;
   }
@@ -430,32 +456,48 @@ const capimRasteiro=(()=>{
     }
     tiles.delete(id);
   }
+  /* velocidade da câmera (m/s, suavizada) para antecipar: ladrilhos à frente entram na fila antes e por último saem */
+  let vx=0,vz=0,tAnt=0,xAnt=0,zAnt=0,job=null;
+  const est={criados:0,fatias:0,msMax:0,msTotal:0,fatiaMax:0,porCamada:[{n:0,ms:0},{n:0,ms:0}],get faltam(){return(filas?filas[0].length+filas[1].length:0)+(job?1:0);}};
   function atualizar(cp) {
     if(!material||!TERRAIN.geo)return;
-    if(!origemFila||Math.hypot(cp.x-origemFila.x,cp.z-origemFila.z)>lado*.5){
-      origemFila={x:cp.x,z:cp.z};
+    const agora=performance.now(),D=DRAW.cur;
+    if(tAnt){const dt=(agora-tAnt)/1000;if(dt>0.001&&dt<0.5){const ax=(cp.x-xAnt)/dt,az=(cp.z-zAnt)/dt,k=Math.min(1,dt*3);vx+=(ax-vx)*k;vz+=(az-vz)*k;}else{vx=vz=0;}}
+    tAnt=agora;xAnt=cp.x;zAnt=cp.z;
+    const vel=Math.hypot(vx,vz),adiante=D.aheadS>0?Math.min(90,vel*D.aheadS):0,ux=vel>1?vx/vel:0,uz=vel>1?vz/vel:0;
+    const frente=(x,z)=>adiante>0&&((x-cp.x)*ux+(z-cp.z)*uz)>0?adiante:0;   // margem extra só no lado para onde a câmera anda
+    if(!origemFila||Math.hypot(cp.x-origemFila.x,cp.z-origemFila.z)>lado*.5||(adiante>0&&Math.abs(adiante-origemFila.adiante)>lado)){
+      origemFila={x:cp.x,z:cp.z,adiante};
       const ic=Math.floor(cp.x/lado),jc=Math.floor(cp.z/lado);
       filas=camadas.map(({alcance},camada)=>{
-        const raio=Math.ceil((alcance+lado)/lado),fila=[];
+        const raio=Math.ceil((alcance+lado+adiante)/lado),fila=[];
         for(let j=jc-raio;j<=jc+raio;j++)for(let i=ic-raio;i<=ic+raio;i++){
-          const d=Math.hypot((i+.5)*lado-cp.x,(j+.5)*lado-cp.z),id=camada+'|'+chave(i,j);
-          if(d<alcance+lado&&!tiles.has(id))fila.push({i,j,d,id});
+          const cx=(i+.5)*lado,cz=(j+.5)*lado,d=Math.hypot(cx-cp.x,cz-cp.z),id=camada+'|'+chave(i,j);
+          if(d<alcance+lado+frente(cx,cz)&&!tiles.has(id)&&!(job&&job.id===id)){
+            // prioridade: distância ao ponto onde a câmera estará em aheadS s (mais perto = antes); a fila é consumida do fim
+            const dp=adiante>0?Math.hypot(cx-(cp.x+ux*adiante),cz-(cp.z+uz*adiante)):d;
+            fila.push({i,j,d:Math.min(d,dp),dc:d,id});
+          }
         }
         return fila.sort((a,b)=>b.d-a.d);
       });
     }
-    const inicio=performance.now();
-    for(const camada of [1,0]){
-      const fila=filas[camada];
-      const {alcance,planos}=camadas[camada];
-      for(let k=0;k<(camada===0?2:1)&&fila.length&&performance.now()-inicio<4;k++){
-        const {i,j,id}=fila.pop();
-        tiles.set(id,{i,j,alcance,planos,mesh:criar(i,j,camada)});
+    let budget=D.streamMs>0?D.streamMs:4;
+    {const fl=filas[1].length?filas[1]:filas[0],h=fl[fl.length-1];if(h&&D.streamMax>budget&&h.dc<camadas[filas[1].length?1:0].alcance+lado*.2)budget=D.streamMax;}   // urgente: o próximo ladrilho já seria visível
+    for(;;){
+      if(!job){
+        const fl=filas[1].length?filas[1]:filas[0],camada=filas[1].length?1:0;
+        if(!fl.length)break;
+        const {i,j,id}=fl.pop();job={i,j,id,camada,alcance:camadas[camada].alcance,planos:camadas[camada].planos,gen:criar(i,j,camada),t0:0};
       }
+      const t0=performance.now(),r=job.gen.next(),dt=performance.now()-t0;
+      job.t0+=dt;est.fatias++;est.msTotal+=dt;if(dt>est.fatiaMax)est.fatiaMax=dt;
+      if(r.done){tiles.set(job.id,{i:job.i,j:job.j,alcance:job.alcance,planos:job.planos,mesh:r.value||null});est.criados++;est.porCamada[job.camada].n++;est.porCamada[job.camada].ms+=job.t0;if(job.t0>est.msMax)est.msMax=job.t0;job=null;}
+      if(performance.now()-agora>=budget)break;
     }
     for(const [id,t] of tiles){
       const x=(t.i+.5)*lado,z=(t.j+.5)*lado,d=Math.hypot(x-cp.x,z-cp.z);
-      if(d>t.alcance+lado*2){descartar(t,id);continue;}
+      if(d>t.alcance+lado*2+frente(x,z)+(adiante>0?lado:0)){descartar(t,id);continue;}
       if(t.mesh){
         _vs.center.set(x,Hq(x,z),z);
         _vs.radius=lado*1.5;
@@ -466,8 +508,10 @@ const capimRasteiro=(()=>{
   }
   function invalidar(x0,z0,x1,z1) {
     origemFila=null;
+    if(job&&(job.i+1)*lado>=x0-1&&job.i*lado<=x1+1&&(job.j+1)*lado>=z0-1&&job.j*lado<=z1+1)job=null;
     for(const [id,t] of tiles)if((t.i+1)*lado>=x0-1&&t.i*lado<=x1+1&&(t.j+1)*lado>=z0-1&&t.j*lado<=z1+1)descartar(t,id);
   }
   if(SceneRuntime.city)iniciar().catch(e=>console.warn('Capim rasteiro:',e.message));
-  return {atualizar,invalidar};
+  DRAW.onChange.push(c=>{camadas=camadasDe(c.capimMul);invalidar(-1e9,-1e9,1e9,1e9);});   // trocar o preset refaz os ladrilhos (alcance/fade vão nos atributos de instância)
+  return {atualizar,invalidar,est};
 })();

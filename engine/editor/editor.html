@@ -115,6 +115,7 @@
         <summary>Construir</summary>
         <div class="ed-command-popover">
           <button id="edRoads" title="Desenhar e editar ruas e rodovias por pontos"><svg viewBox="0 0 24 24"><path d="M4 21Q4 11 14 11t6-8M11 21q0-4 6-4t4-4"/></svg><span>Vias modulares</span></button>
+          <button id="edRoadCheckBtn" title="Verificar curvas, rampas, cruzamentos e pontas soltas das vias do mapa"><svg viewBox="0 0 24 24"><path d="M4 21Q4 11 14 11t6-8M9 17l2.5 2.5L16 14"/></svg><span>Validar vias</span></button>
           <button id="edTerrain" class="toggle" title="Esculpir o terreno (B)"><svg viewBox="0 0 24 24"><path d="M2 20l6-9 4 5 3-4 7 8z"/></svg><span>Terreno</span></button>
           <button id="edVeg" class="toggle" title="Pincel de vegetação (V)"><svg viewBox="0 0 24 24"><path d="M12 22V11M12 11c-4 0-7-3-7-8 4 0 7 3 7 8zM12 14c3 0 6-2 6-6-3 0-6 2-6 6z"/></svg><span>Vegetação</span></button>
           <button id="edPlan" title="Organizar quadras e marcos da cidade"><svg viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v5h-8zM13 10h8v11h-8zM3 13h8v8H3z"/></svg><span>Planta</span></button>
@@ -150,6 +151,12 @@
       <label>Altura do ponto (m) <input id="edRoadHeight" type="number" min="-100" max="3000" step=".25" placeholder="Automática"></label>
       <div><button id="edRoadLower">−1 m</button> <button id="edRoadRaise">+1 m</button> <button id="edRoadAutoHeight">Altura automática</button></div>
       <div><button id="edRoadRemove">Apagar ponto</button> <button id="edRoadApply">Aplicar via</button> <button id="edRoadCancel">Cancelar</button></div>
+    </div>
+    <div id="edRoadCheck" hidden>
+      <div class="rc-head"><b>Validar vias</b><button id="edRoadCheckClose" type="button" aria-label="Fechar">×</button></div>
+      <p id="edRoadCheckSummary" class="ed-hint" aria-live="polite"></p>
+      <div id="edRoadCheckList" role="group" aria-label="Problemas encontrados nas vias"></div>
+      <div class="rc-actions"><button id="edRoadCheckRun" type="button">Validar de novo</button></div>
     </div>
     <section id="edSceneLayers" class="ed-sec" aria-label="Camadas da cena">
       <h3><span class="ed-sec-icon"><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5 9-5zM3 12l9 5 9-5M3 16l9 5 9-5"/></svg></span><span id="edLayersTitle" class="ed-sec-title">Camadas da cena</span><span id="edCount"></span></h3>

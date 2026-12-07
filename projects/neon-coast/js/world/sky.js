@@ -56,7 +56,12 @@ if(RAIN2_ON){
         }
       }
     },
-    precip:(x,z)=>Env.sample(x,z,Env.t).precipitationMmH
+    precip:(x,z)=>Env.sample(x,z,Env.t).precipitationMmH,
+    /* item 11: ruas. Raster puro do Roads (tipo de célula, altura da malha da pista, normal lateral, bueiros); sem rede/flag = escoamento do G4 */
+    road:(x0,z0,n,cell,out)=>{
+      let net=null;try{net=typeof ROAD_RAIN_ON!=='undefined'&&ROAD_RAIN_ON&&typeof ROADS_NET!=='undefined'?ROADS_NET:null;}catch(e){net=null;}
+      return net&&typeof Roads!=='undefined'&&Roads.streetCells?Roads.streetCells(x0,z0,n,cell,out,net):0;
+    }
   });
   Rain.seed=Env.seed;
   /* assinatura dos telhados ao redor do foco: quando objetos são colocados/movidos/apagados, refaz a exposição dos blocos (a cada ~2 s de jogo) */
@@ -357,6 +362,7 @@ const climaMapa=(()=>{
         renderer.setRenderTarget(anterior);
         comp.material.uniforms.tClouds.value=rts[1-idx].texture;
         comp.position.copy(pos);
+        comp.scale.setScalar((camera.far>2900?camera.far*.985:2750)/2750);   /* o composto das nuvens tem teste de profundidade: precisa ficar além do terreno visível (DRAW.far), senão cobre as serras distantes */
         U.uPrevRotT.value.copy(rot).transpose();U.uPrevTan.value.copy(U.uTan.value);   // guarda o quadro para a próxima reprojeção
         pPos.copy(pos);pFwd.copy(fwd);pSol.copy(sunDir);pTempo=tempoEnv;pChuva=chuva;pTanY=1/P[5];temHist=true;
         return r;
@@ -683,6 +689,7 @@ const climaMapa=(()=>{
       rainMapU.org.value.set(ox,oz,1/(n*Rain.CELL));rainMapU.any.value=info.any;rainMapU.far.value=info.mean;rainMapU.on.value=1;
     }
     rainMapU.time.value=tempo;rainMapU.rainy.value=chuva;
+    if(typeof vehicleWetFrame==='function')vehicleWetFrame(tempo,chuva);   // item 12 (parte B): molhado dos veículos (vehicle-look.js)
     rainMapU.sky.value.copy(scene.fog.color).lerp(R.zen,.32*dayF*(1-chuva)).addScalar(raio*.25);
     /* respingos: só ao redor da câmera, só em célula exposta, no chão (ou no nível d'água), maiores em poça */
     const vis=chuva>.04;R.anel.visible=R.coroa.visible=vis;R.U.tempo.value=tempo;
@@ -784,8 +791,8 @@ const climaMapa=(()=>{
     const encoberto=Math.max(chuva,sombraFrente);
     scene.fog.near*=1-.51*chuva;scene.fog.far*=1-.57*chuva;
     const visibilidade=HorizonteVale.relevo?(1-smooth(.06,.58,chuva))*smooth(.25,.78,dayF):0;
-    scene.fog.near+=190*visibilidade;
-    scene.fog.far+=1000*visibilidade;
+    scene.fog.near+=DRAW.cur.fogNear*visibilidade;   /* DRAW (util.js): baixo = 190/1000 (antes); padrão/alto = serras e árvores a 3–6 km em bom tempo, a névoa do G2 faz a fusão */
+    scene.fog.far+=DRAW.cur.fogFar*visibilidade;
     if(typeof FOGDIR!=='undefined'&&FOGDIR.uniforms)FOGDIR.uniforms.uFdHorizonte.value=visibilidade;
     scene.background.lerp(cinza,encoberto*.86).addScalar(raio*.12);
     scene.fog.color.lerp(cinza,encoberto*.86).addScalar(raio*.12);

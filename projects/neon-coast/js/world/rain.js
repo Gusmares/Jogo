@@ -11,7 +11,11 @@
    - Memória: continua molhado depois de a chuva parar e seca por evaporação (sol, vento, umidade do ar, temperatura), infiltração e percolação.
    - Determinismo: nenhuma aleatoriedade além de hash(seed, coordenada da célula); mesma seed + mesmas entradas = mesmo estado.
    - Orçamento: advance() processa no máximo cfg.budgetCells células por chamada (um bloco por vez, rodízio); blocos dormentes (secos e sem chuva) custam ~0.
-   Fechamento do balanço (testado): seed + rain = armazenado + evap + lost + deep (mm·célula). `lost` = água que sai da região modelada (mar, bordas, calhas).
+   Fechamento do balanço (testado): seed + rain = armazenado + evap + lost + deep + drain (mm·célula). `lost` = água que sai da região modelada (mar, bordas, calhas); `drain` = bueiros.
+   Ruas (item 11, G8): se o jogo liga `bind({road})` (consulta pura do Roads: tipo de célula, altura da superfície da pista, normal lateral, vazão de bueiro), as células de via deixam
+   de seguir o terreno: o escoamento é D8 sobre a ALTURA DA PISTA (centro alto -> caimento transversal até a sarjeta -> declive longitudinal da sarjeta), com tipos 1 pista (sem retenção:
+   só película), 2/3 borda (sarjeta com meio-fio / acostamento aberto), 4 meio-fio (barreira). Mínimos locais (pontos baixos) e bueiros retêm (poça); bueiro = sumidouro de vazão
+   limitada (parte entupida), o que passa da vazão segue pela sarjeta. Sem `bind({road})` nada disto existe (escoamento do G4).
    Convenção de eixos igual à de Env: x = leste, z = sul. */
 'use strict';
 var Rain=(()=>{
@@ -41,11 +45,15 @@ var Rain=(()=>{
     dripSearch:3,            // alcance (células) da busca do beiral para a água que cai no telhado
     catchUpS:120,            // um bloco ausente por mais que isto (s simulados): o excedente só seca (a chuva de agora não vale para o passado)
     budgetCells:1024,maxCreatePerAdvance:3,maxChunks:480,activeRadiusM:160,
-    flashMinGapS:4.5,flashMaxPerMin:6,soundMps:343
+    flashMinGapS:4.5,flashMaxPerMin:6,soundMps:343,
+    /* ruas (item 11): vazões em fração da lâmina por hora (a água vai ao vizinho D8 mais baixo da PISTA), retenções em mm */
+    sheetRunoffPerH:700,gutterRunoffPerH:4000,roadMicroMm:.12,gutterHoldMm:.5,sagHoldMm:9,flatRoadHoldMm:2.5,
+    inletCaptureFrac:.30,inletEff:.85,inletClogFrac:.25,inletClogK:.02,inletPondMm:4,inletClogPondMm:8,   // bueiro: só ~30% da vazão nominal chega a entrar (grelha, desnível); 1 em 4 está parcialmente entupido
+    flowRefMmH:30,flowTauH:.004   // fluxo de referência (mm/h) que satura o canal de escorrimento da textura e constante de tempo (h) do fluxo suavizado
   };
   const S={seed:1337,t:0,chunks:new Map(),fx:0,fz:0,rr:0,reg:0,ep:0,lastCells:0,
-    st:{rain:0,evap:0,lost:0,deep:0,seed:0}};
-  const hk={height:()=>0,waterLevel:-1e9,cover:null,perm:null,precip:()=>0};
+    st:{rain:0,evap:0,lost:0,deep:0,seed:0,drain:0}};
+  const hk={height:()=>0,waterLevel:-1e9,cover:null,perm:null,precip:()=>0,road:null};
   const env={sun01:.5,windMps:2,humidity:.6,tempC:24};
   const keyOf=(cx,cz)=>cx*131072+cz;
 
@@ -78,7 +86,7 @@ var Rain=(()=>{
     for(let j=0;j<M;j++)for(let i=0;i<M;i++)hs[j*M+i]=fin(hk.height(x0+(i-R+.5)*CELL,z0+(j-R+.5)*CELL),0);
     const ch={cx,cz,x0,z0,W:new Float64Array(NC),S:new Float64Array(NC),ex:new Uint8Array(NC).fill(255),top:new Float32Array(NC).fill(-1e9),
       cap:new Float32Array(NC),rate:new Float32Array(NC),dir:new Uint8Array(NC),drip:new Uint8Array(NC),kind:new Uint8Array(NC),perm:new Uint8Array(NC),
-      tLast:S.t,mass:0,nb:null,covSig:0};
+      tLast:S.t,mass:0,nb:null,covSig:0,stt:null,inl:null,sl:null,fl:null,dr:null,fo:null,fd:null};
     const F=config.filmMaxMm,seedW=noSeed?0:S.reg;
     for(let j=0;j<CN;j++)for(let i=0;i<CN;i++){
       const k=j*CN+i,hi=(j+R)*M+i+R,hc=hs[hi];
@@ -95,6 +103,7 @@ var Rain=(()=>{
       ch.kind[k]=hc<hk.waterLevel?1:0;
       ch.perm[k]=hk.perm?Math.round(clamp(fin(hk.perm(x0+(i+.5)*CELL,z0+(j+.5)*CELL),.6),0,1)*255):153;
     }
+    applyStreets(ch,hs,R,M);
     computeCover(ch);
     if(seedW>0){
       let add=0;
@@ -106,6 +115,53 @@ var Rain=(()=>{
       S.st.seed+=add;
     }
     return ch;
+  }
+  /* ---- ruas (item 11): dados de via por célula a partir do hook `road` (Roads.streetCells no jogo). Sobrescreve dir/rate/cap/kind das células de via ---- */
+  const rdBuf={n:0,type:null,y:null,nx:null,nz:null,inlet:null};
+  function streetBuf(P){
+    if(rdBuf.n!==P){rdBuf.n=P;rdBuf.type=new Uint8Array(P*P);rdBuf.y=new Float32Array(P*P);rdBuf.nx=new Float32Array(P*P);rdBuf.nz=new Float32Array(P*P);rdBuf.inlet=new Float32Array(P*P);}
+    return rdBuf;
+  }
+  function applyStreets(ch,hs,R,M){
+    ch.stt=ch.inl=ch.sl=ch.fl=ch.dr=ch.fo=ch.fd=null;
+    if(typeof hk.road!=='function')return;
+    const PD=2,P=CN+2*PD,rd=streetBuf(P),cfg=config,F=cfg.filmMaxMm;
+    let cnt=0;
+    try{cnt=hk.road(ch.x0-PD*CELL,ch.z0-PD*CELL,P,CELL,rd)|0;}catch(e){cnt=0;}
+    if(cnt<=0)return;
+    const stt=new Uint8Array(NC),list=[],inletK=cfg.inletCaptureFrac*3600/(CELL*CELL);
+    let inl=null;
+    for(let j=0;j<CN;j++)for(let i=0;i<CN;i++){
+      const pk=(j+PD)*P+i+PD,t=rd.type[pk];if(t<1||t>3)continue;
+      const k=j*CN+i,y=rd.y[pk],nxk=rd.nx[pk],nzk=rd.nz[pk];
+      let best=8,bs=2e-4;   // declive mínimo (0,02%) para haver escoamento; senão é ponto baixo (poça)
+      for(let d=0;d<8;d++){
+        const ni=i+DX[d],nj=j+DZ[d],npk=(nj+PD)*P+ni+PD,nt=rd.type[npk],dist=CELL*((d&1)?1.4142:1);
+        let hn;
+        if(nt>=1&&nt<=3)hn=rd.y[npk];
+        else if(nt===4)continue;                                                   // meio-fio/calçada: barreira
+        else{                                                                      // fora de via: terreno
+          if(t===2){const dn=(DX[d]*nxk+DZ[d]*nzk)/Math.hypot(DX[d],DZ[d]);if(Math.abs(dn)>.5)continue;}   // borda com meio-fio só vaza na direção da via (ponta/cruzamento), nunca pelo meio-fio
+          hn=hs[(nj+R)*M+ni+R];
+          if(t===3&&hn>y-.05)hn=y-.05;                                             // acostamento sem meio-fio: vala/talude, a água sai para fora
+        }
+        const sl=(y-hn)/dist;if(sl>bs){bs=sl;best=d;}
+      }
+      stt[k]=t;list.push(k);
+      let capk=F+(t===1?cfg.roadMicroMm*hash2(ch.cx*CN+i,ch.cz*CN+j,S.seed):cfg.gutterHoldMm);
+      if(best===8)capk+=t===1?cfg.flatRoadHoldMm:cfg.sagHoldMm;
+      ch.dir[k]=best;ch.rate[k]=t===1?cfg.sheetRunoffPerH:cfg.gutterRunoffPerH;
+      if(y>hk.waterLevel)ch.kind[k]=0;                                             // ponte sobre a água: a pista é chão
+      const ir=rd.inlet[pk];
+      if(ir>0){
+        if(!inl)inl=new Float32Array(NC);
+        const clog=hash2(ch.cx*CN+i,ch.cz*CN+j,S.seed+4099)<cfg.inletClogFrac;
+        inl[k]=ir*inletK*(clog?cfg.inletClogK:1);capk+=clog?cfg.inletClogPondMm:cfg.inletPondMm;
+      }
+      ch.cap[k]=capk;
+    }
+    if(!list.length)return;
+    ch.stt=stt;ch.sl=Int32Array.from(list);ch.inl=inl;ch.fl=new Float32Array(NC);ch.dr=new Float32Array(NC);ch.fo=new Float32Array(NC);ch.fd=new Float32Array(NC);
   }
   /* exposição (0 = coberto), topo da cobertura e beiral de cada célula, a partir do hook de cobertura; refeito por refreshCover quando objetos colocados mudam */
   function computeCover(ch){
@@ -152,10 +208,10 @@ var Rain=(()=>{
 
   /* ---------------- passo de simulação ---------------- */
   function doStep(ch,h,P,Ep){
-    const W=ch.W,Sx=ch.S,ex=ch.ex,kind=ch.kind,perm=ch.perm,cap=ch.cap,rate=ch.rate,dir=ch.dir,drip=ch.drip,nb=ch.nb;
+    const W=ch.W,Sx=ch.S,ex=ch.ex,kind=ch.kind,perm=ch.perm,cap=ch.cap,rate=ch.rate,dir=ch.dir,drip=ch.drip,nb=ch.nb,inl=ch.inl,fo=ch.fo,fd=ch.fd,inletEff=config.inletEff;
     const SM=config.soilMaxMm,Rd=config.dripSearch,Rd2=2*Rd+1,infK=config.infilMmH*h/SM,deepK=config.deepMmH*h/SM,soilEv=config.evapSoilFrac,epH=Ep*h;
     const catchMm=P*h;                                   // mm que cai sobre cada célula neste passo (única conversão h -> lâmina)
-    let mass=0,sRain=0,sEvap=0,sLost=0,sDeep=0;
+    let mass=0,sRain=0,sEvap=0,sLost=0,sDeep=0,sDrain=0;
     for(let k=0;k<NC;k++){
       let w=W[k],s=Sx[k];
       if(kind[k]===1){if(catchMm>0){sRain+=catchMm;sLost+=catchMm;}W[k]=0;Sx[k]=0;continue;}   // mar/rio: a chuva some na água
@@ -185,10 +241,12 @@ var Rain=(()=>{
         sEvap+=ew+es;
       }
       if(s>0){let dp=deepK*s;if(dp>s)dp=s;s-=dp;sDeep+=dp;}
+      if(inl!==null&&w>0){const ir=inl[k];if(ir>0){let rem=w*inletEff;const mx=ir*h;if(rem>mx)rem=mx;w-=rem;sDrain+=rem;fd[k]+=rem;}}   // bueiro: sumidouro de vazão limitada
       const ck=cap[k];
       if(w>ck){
         const exs=w-ck,fr=rate[k]*(1+exs*Math.sqrt(exs))*h,out=fr<.1?exs*fr*(1-.5*fr):exs*(1-Math.exp(-fr));
         w-=out;
+        if(fo!==null)fo[k]+=out;
         const d=dir[k];
         if(d===8)sLost+=out;
         else{
@@ -206,7 +264,11 @@ var Rain=(()=>{
       W[k]=w;Sx[k]=s;mass+=w+s;
     }
     ch.mass=mass;
-    const st=S.st;st.rain+=sRain;st.evap+=sEvap;st.lost+=sLost;st.deep+=sDeep;
+    if(ch.sl!==null){   // fluxo suavizado (mm/h) que sai de cada célula de via e captura dos bueiros: o que o visual e a física consultam
+      const dec=Math.exp(-h/config.flowTauH),a=(1-dec)/h,sl=ch.sl,fl=ch.fl,dr=ch.dr;
+      for(let q=0;q<sl.length;q++){const k=sl[q];fl[k]=fl[k]*dec+fo[k]*a;fo[k]=0;dr[k]=dr[k]*dec+fd[k]*a;fd[k]=0;}
+    }
+    const st=S.st;st.rain+=sRain;st.evap+=sEvap;st.lost+=sLost;st.deep+=sDeep;st.drain+=sDrain;
   }
   function stepChunk(ch){
     let el=S.t-ch.tLast;ch.tLast=S.t;
@@ -281,10 +343,30 @@ var Rain=(()=>{
   const puddleAt=(x,z)=>bilinear(x,z,o=>o.puddle01);
   const saturationAt=(x,z)=>bilinear(x,z,o=>o.sat01);
   const puddleDepthMmAt=(x,z)=>bilinear(x,z,o=>o.puddleMm);
+  /* item 12 (grip por roda): molhado, saturação, lâmina acima da película (mm) e poça num só passe bilinear (4 células, sem closures); out opcional e reutilizável.
+     Fora dos blocos criados vale o molhado regional (mesmo critério de wetnessAt) */
+  function wetStateAt(x,z,out){
+    const gx=fin(x,0)/CELL-.5,gz=fin(z,0)/CELL-.5,i=Math.floor(gx),j=Math.floor(gz),fx=gx-i,fz=gz-j,o=tmpD,r=out||{wet01:0,sat01:0,puddleMm:0,puddle01:0};
+    const w0=(1-fx)*(1-fz),w1=fx*(1-fz),w2=(1-fx)*fz,w3=fx*fz;
+    let wet=0,sat=0,mm=0,pd=0;
+    cellDerived(i,j,o);wet+=w0*o.wet01;sat+=w0*o.sat01;mm+=w0*o.puddleMm;pd+=w0*o.puddle01;
+    cellDerived(i+1,j,o);wet+=w1*o.wet01;sat+=w1*o.sat01;mm+=w1*o.puddleMm;pd+=w1*o.puddle01;
+    cellDerived(i,j+1,o);wet+=w2*o.wet01;sat+=w2*o.sat01;mm+=w2*o.puddleMm;pd+=w2*o.puddle01;
+    cellDerived(i+1,j+1,o);wet+=w3*o.wet01;sat+=w3*o.sat01;mm+=w3*o.puddleMm;pd+=w3*o.puddle01;
+    r.wet01=wet;r.sat01=sat;r.puddleMm=mm;r.puddle01=pd;return r;
+  }
   function exposedAt(x,z){   // 1 = a céu aberto, 0 = coberto (telhado/estrutura); bloco ausente = aberto
     const gi=Math.floor(fin(x,0)/CELL),gj=Math.floor(fin(z,0)/CELL),ch=chunkAtCell(gi,gj);
     return ch?ch.ex[idxIn(gi,gj)]*(1/255):1;
   }
+  /* ruas: tipo de célula de via (0 fora, 1 pista, 2 borda com meio-fio, 3 borda aberta), fluxo que escorre (mm/h, suavizado) e captura do bueiro (mm/h) na célula de (x,z) */
+  function streetCell(x,z){
+    const gi=Math.floor(fin(x,0)/CELL),gj=Math.floor(fin(z,0)/CELL),ch=chunkAtCell(gi,gj);
+    if(!ch||!ch.stt)return null;const k=idxIn(gi,gj);return ch.stt[k]?{ch,k}:null;
+  }
+  const streetAt=(x,z)=>{const c=streetCell(x,z);return c?c.ch.stt[c.k]:0;};
+  const runoffAt=(x,z)=>{const c=streetCell(x,z);return c?c.ch.fl[c.k]:0;};
+  const drainAt=(x,z)=>{const c=streetCell(x,z);return c?c.ch.dr[c.k]:0;};
   function coverTopAt(x,z){   // altura absoluta (m) do topo da cobertura na célula; -1e9 se aberta
     const gi=Math.floor(fin(x,0)/CELL),gj=Math.floor(fin(z,0)/CELL),ch=chunkAtCell(gi,gj);
     return ch&&ch.ex[idxIn(gi,gj)]<255?ch.top[idxIn(gi,gj)]:-1e9;
@@ -309,6 +391,8 @@ var Rain=(()=>{
             const v=clamp(Math.round((ch.top[k]+200)/1024*65535),0,65535);
             cov[p]=v>>8;cov[p+1]=v&255;cov[p+2]=255-ch.ex[k];
           }else{cov[p]=0;cov[p+1]=0;cov[p+2]=0;}
+          cov[p+3]=ch.fl!==null&&ch.stt[k]?255-Math.round(Math.min(1,ch.fl[k]/config.flowRefMmH)*254):255;   // A = 255 - escorrimento (só células de via)
+          continue;
         }else{
           const r=S.reg;
           wet[p]=Math.round(r*255);wet[p+1]=0;wet[p+2]=Math.round(r*.7*255);wet[p+3]=255;
@@ -328,6 +412,16 @@ var Rain=(()=>{
     if(h.cover!==undefined)hk.cover=typeof h.cover==='function'?h.cover:null;
     if(h.perm!==undefined)hk.perm=typeof h.perm==='function'?h.perm:null;
     if(typeof h.precip==='function')hk.precip=h.precip;
+    if(h.road!==undefined)hk.road=typeof h.road==='function'?h.road:null;
+  }
+  /* o conjunto de vias mudou (editor, rede reconstruída): refaz os dados de via de todos os blocos existentes sem perder a água */
+  function refreshStreets(){
+    for(const [key,ch] of [...S.chunks]){
+      const n=makeChunk(ch.cx,ch.cz,true);
+      n.W.set(ch.W);n.S.set(ch.S);n.mass=ch.mass;n.tLast=ch.tLast;
+      S.chunks.set(key,n);
+    }
+    lastKey=null;lastCh=null;
   }
   function setEnv(e){
     if(!e)return;
@@ -351,16 +445,16 @@ var Rain=(()=>{
   }
   function reset(){
     S.chunks.clear();S.t=0;S.rr=0;S.reg=0;lastKey=null;lastCh=null;
-    S.st.rain=S.st.evap=S.st.lost=S.st.deep=S.st.seed=0;th.queue.length=0;th.times.length=0;th.n=0;th.lastT=-1e9;
+    S.st.rain=S.st.evap=S.st.lost=S.st.deep=S.st.seed=S.st.drain=0;th.queue.length=0;th.times.length=0;th.n=0;th.lastT=-1e9;
   }
   function stats(){
     let stored=0;for(const ch of S.chunks.values())for(let k=0;k<NC;k++)stored+=ch.W[k]+ch.S[k];
-    return {rainMm:S.st.rain,evapMm:S.st.evap,lostMm:S.st.lost,deepMm:S.st.deep,seedMm:S.st.seed,storedMm:stored,chunks:S.chunks.size,cellsLast:S.lastCells,t:S.t};
+    return {rainMm:S.st.rain,evapMm:S.st.evap,lostMm:S.st.lost,deepMm:S.st.deep,drainMm:S.st.drain,seedMm:S.st.seed,storedMm:stored,chunks:S.chunks.size,cellsLast:S.lastCells,t:S.t};
   }
   /* soma por célula (mm) e acesso direto a uma célula, para testes */
   function cellAt(x,z){
     const gi=Math.floor(fin(x,0)/CELL),gj=Math.floor(fin(z,0)/CELL),ch=chunkAtCell(gi,gj);if(!ch)return null;
-    const k=idxIn(gi,gj);return {W:ch.W[k],S:ch.S[k],ex:ch.ex[k]/255,cap:ch.cap[k],kind:ch.kind[k],dir:ch.dir[k],rate:ch.rate[k],lag:S.t-ch.tLast,cx:ch.cx,cz:ch.cz,k};
+    const k=idxIn(gi,gj);return {W:ch.W[k],S:ch.S[k],ex:ch.ex[k]/255,cap:ch.cap[k],kind:ch.kind[k],dir:ch.dir[k],rate:ch.rate[k],lag:S.t-ch.tLast,cx:ch.cx,cz:ch.cz,k,street:ch.stt?ch.stt[k]:0,flow:ch.fl?ch.fl[k]:0,drain:ch.dr?ch.dr[k]:0,inlet:ch.inl?ch.inl[k]:0};
   }
   function setCell(x,z,W,Sx){   // só testes/ferramentas
     const gi=Math.floor(fin(x,0)/CELL),gj=Math.floor(fin(z,0)/CELL),ch=chunkAtCell(gi,gj);if(!ch)return false;
@@ -450,7 +544,7 @@ var Rain=(()=>{
     }
     S.chunks.clear();lastKey=null;lastCh=null;th.queue.length=0;
     S.seed=seed;S.t=Math.max(0,fin(o.t,0));S.reg=clamp(fin(o.regional,0),0,1);S.rr=0;
-    S.st.rain=S.st.evap=S.st.lost=S.st.deep=S.st.seed=0;
+    S.st.rain=S.st.evap=S.st.lost=S.st.deep=S.st.seed=S.st.drain=0;
     for(const [cx,cz,w,s] of parsed){
       const ch=makeChunk(cx,cz,true);let m=0;
       for(let k=0;k<NC;k++){
@@ -468,7 +562,7 @@ var Rain=(()=>{
     get t(){return S.t;},get regionalWet(){return S.reg;},
     bind,setEnv,setFocus,advance,prime,reset,regional,stats,
     evapRate,derive,
-    wetnessAt,puddleAt,saturationAt,puddleDepthMmAt,exposedAt,coverTopAt,cellAt,setCell,wetCell,pack,
+    wetnessAt,puddleAt,saturationAt,puddleDepthMmAt,wetStateAt,exposedAt,coverTopAt,cellAt,setCell,wetCell,pack,streetAt,runoffAt,drainAt,refreshStreets,
     lightning,popThunder,
     save,load,refreshCover
   };

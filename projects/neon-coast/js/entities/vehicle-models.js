@@ -575,6 +575,7 @@ function loadVehicleType(id) {
     if (man.bodyParts) man = applyVehicleBodyParts(man, geo, mats);
     applyVehicleLook(man, mats);
     applyVehiclePaintFx(man, geo, mats, vehTexture);
+    vehicleWetAttachAll(man, mats);                             // chuva nos veículos (vehicle-look.js): por último, depois de qualquer ajuste de shader da pintura
     const split = man.steering && vehicleSteeringSplit(geo.body, man.steering);      // volante que gira (vehicle-interact.js)
     if (split) Object.assign(geo, { bodyCab: split.body, steeringWheel: split.wheel });
     const type = { id, man, sourceMan, geo, rawGeo, family, cargoLiveries, mats };

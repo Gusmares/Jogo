@@ -724,7 +724,7 @@
     /* 1) suspensão: carga em cada roda */
     let fy = -m * G, torqueP = 0, torqueR = 0, fx = 0, fz = 0, ty = 0, contacts = 0, totalLoad = 0, maxImpact = 0, slipMax = 0, spinMax = 0;
     for (const w of p.wheels) {
-      const mount = point(c, { x: w.x, y: w.y + k.travel, z: w.z }), ground = sample(mount.x, mount.z);
+      const mount = point(c, { x: w.x, y: w.y + k.travel, z: w.z }), ground = sample(mount.x, mount.z, speed);
       w.g = ground; w.mx = mount.x; w.mz = mount.z;
       const wr = w.lost ? 0.14 : w.r, length = mount.y - ground.height - wr, compression = k.travel + k.sag - length;
       const rate2 = w.lastLength === undefined ? 0 : (length - w.lastLength) / dt; w.lastLength = length;
@@ -936,7 +936,7 @@
     const sh = Math.sin(c.h), ch = Math.cos(c.h);
     let forward = p.vx * sh + p.vz * ch, lat = p.vx * ch - p.vz * sh; const v = Math.abs(forward);
     const fW = p.wheels.find(w => w.front) || p.wheels[0], rW = p.wheels.find(w => !w.front) || p.wheels[1];
-    const gF = sample(c.x + sh * (fW.z - p.centerZ), c.z + ch * (fW.z - p.centerZ)), gR = sample(c.x + sh * (rW.z - p.centerZ), c.z + ch * (rW.z - p.centerZ)), gC = sample(c.x, c.z);
+    const gF = sample(c.x + sh * (fW.z - p.centerZ), c.z + ch * (fW.z - p.centerZ)), gR = sample(c.x + sh * (rW.z - p.centerZ), c.z + ch * (rW.z - p.centerZ)), gC = sample(c.x, c.z, Math.abs(c.speed));
     const mu = k.grip * (gC.grip === undefined ? 1 : k.offroad ? 1 - (1 - gC.grip) * 0.4 : gC.grip), contact = p.y - k.cg <= gC.height + 0.12;
     const delta = (input.steer || 0) * k.steer0 / (1 + Math.pow(v / k.steerV, 1.5));
     const leanMax = Math.min(k.lean, Math.atan(mu * 1.1));
@@ -1014,7 +1014,7 @@
   function stepBikeDown(c, dt, sample) {
     const p = c.physics, k = p.cfg, L = p.wheelbase, K = bikeLimits(k), sh = Math.sin(c.h), ch = Math.cos(c.h);
     const fW = p.wheels.find(w => w.front) || p.wheels[0], rW = p.wheels.find(w => !w.front) || p.wheels[1];
-    const gF = sample(c.x + sh * (fW.z - p.centerZ), c.z + ch * (fW.z - p.centerZ)), gR = sample(c.x + sh * (rW.z - p.centerZ), c.z + ch * (rW.z - p.centerZ)), gC = sample(c.x, c.z);
+    const gF = sample(c.x + sh * (fW.z - p.centerZ), c.z + ch * (fW.z - p.centerZ)), gR = sample(c.x + sh * (rW.z - p.centerZ), c.z + ch * (rW.z - p.centerZ)), gC = sample(c.x, c.z, Math.abs(c.speed));
     p.fallT += dt; if (p.fallCd > 0) p.fallCd -= dt;
     let sp = Math.hypot(p.vx, p.vz);
     if (p.raiseT > 0) {                                                       // sendo levantada: roll volta a 0 suavemente
@@ -1112,6 +1112,22 @@
     impulse(a, tx * jt, tz * jt, ax, az); if (pb) impulse(b, -tx * jt, -tz * jt, bx, bz);
     return -approach;
   }
-  const api = { create, step, TRIP, rotMat, eulerOf, point, rotate, collide, impulse, kick, crashKick, bikeFall, bikeHit, bikeRaise, bikeInjury, BIKE_FALL, ROLLOVER: ROLL, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, configFor, factorySpec, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
+  /* ASFALTO MOLHADO (item 12 do G4): estado local do chão sob a roda -> fatores do adaptador de chão (sampleCarGround). Só devolve um multiplicador de aderência e um
+     acréscimo de rolamento; o solver de pneus continua o mesmo (nenhuma força nova). Seco (wet01 < 0,15 e sem lâmina): grip 1 e rolling 0, idêntico a antes.
+       película: smooth(0,15..0,85) de wet01 -> mu 1,0 -> 0,74 (asfalto molhado de verdade); lâmina parada (>0,8 mm acima da película) tira até 20% a mais;
+       aquaplanagem: a lâmina d (mm) dá gravidade sev = smooth(1,5..7) e uma velocidade de início v0 = 95 -> 65 km/h (lâmina funda começa antes); acima de v0 o grip cai de
+       forma gradual até 1 - 0,85*sev em v0 + 45 km/h e volta sozinho ao sair da poça. Resistência de rolamento: película 0,06 + lâmina 0,12/mm (máx 1,2) com a velocidade
+       (o solver usa rolling*0,04*carga). depthMm = lâmina acima da película (Rain.wetStateAt().puddleMm). */
+  const WET_ASPHALT = { filmMu: 0.43, standing: 0.20, sev0: 1.5, sev1: 7, v0Dry: 95 / 3.6, v0Deep: 65 / 3.6, ramp: 45 / 3.6, loss: 0.85, rollFilm: 0.06, rollMm: 0.12, rollMax: 1.2 };
+  function wetAsphalt(wet01, depthMm, speedMps, out) {
+    const W = WET_ASPHALT, o = out || {}, wet = Number.isFinite(wet01) ? clamp(wet01, 0, 1) : 0, d = Number.isFinite(depthMm) ? Math.max(0, depthMm) : 0, v = Number.isFinite(speedMps) ? Math.abs(speedMps) : 0;
+    const film = smooth(0.15, 0.85, wet), sev = smooth(W.sev0, W.sev1, d), v0 = lerp(W.v0Dry, W.v0Deep, smooth(W.sev0, 8, d));
+    const aqua = sev * smooth(v0, v0 + W.ramp, v);
+    o.film = film; o.aquaplane = aqua;
+    o.grip = (1 - W.filmMu * film) * (1 - W.standing * smooth(0.8, 5, d)) * (1 - W.loss * aqua);
+    o.rolling = W.rollFilm * film + Math.min(W.rollMax, W.rollMm * d) * (0.5 + 0.5 * smooth(5, 25, v));
+    return o;
+  }
+  const api = { create, step, TRIP, rotMat, eulerOf, point, rotate, collide, impulse, kick, crashKick, bikeFall, bikeHit, bikeRaise, bikeInjury, BIKE_FALL, ROLLOVER: ROLL, syncSpeed, PRESETS, CATEGORY, TYPES, MODEL, wetAsphalt, WET_ASPHALT, configFor, factorySpec, deriveCar, PARAMS, describe, wheelSteer, drivenWheel, setGTA4, setMode, reconfig, retune, ivClass, get mode() { return MODE; }, get gta4() { return IV; }, STEP: 1 / 120 };
   if (typeof module === 'object' && module.exports) module.exports = api; else scope.CarPhysics = api;
 })(typeof globalThis !== 'undefined' ? globalThis : this);

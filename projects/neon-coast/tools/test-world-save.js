@@ -239,6 +239,28 @@ const snapA = A.WS.snapshot(CTX), jA = JSON.stringify(snapA);
   ok(N.Rain.load(JSON.parse(c)) && JSON.stringify(N.Rain.save()) === c, 'Rain.load nativo ainda faz round-trip idêntico');
 }
 
+/* ---------- G7-b: materiais novos (grama 7, terra solta 8) passam pelo dv1; o save antigo (só areia, ids 1..6) segue carregando ---------- */
+{
+  const M = mundo(), G = 9.81, dt = 1 / 120, v = 6;
+  for (const [k, mat, x] of [[0, 'grama', 195], [1, 'terraSolta', 199], [2, 'areiaSeca', 203]]) {
+    const n = Math.round(14 / (v * dt));
+    for (let i = 0; i < n; i++) {
+      const t = i * v * dt;
+      [[-.8, 1.3], [.8, 1.3], [-.8, -1.3], [.8, -1.3]].forEach(([wx, wz], c) => M.Soil.applyContact({ entityId: k, contactId: c, type: 'wheel', position: { x: x + wx, y: 0, z: 190 + t + wz }, normal: { x: 0, y: 1, z: 0 }, normalForceN: 1500 * G / 4, contactAreaM2: .028,
+        relativeVelocityMps: v, slipRatio: .2, slipAngleRad: .03, patchShape: { widthM: .22, lengthM: .13, wheelRadiusM: .33 }, dtSeconds: dt, headingRad: 0, env: { material: mat, moisture: .1, saturation: 0 } }));
+      if (i % 2 === 1) M.Soil.update(dt * 2, {});
+    }
+  }
+  M.Soil.setFocus(200, 200); M.Soil.settle(30);
+  const s1 = JSON.stringify(M.WS.snapshot(CTX)), N = mundo(), r = N.WS.restore(JSON.parse(s1), { map: CTX.map });
+  ok(r.ok && r.applied.soil, 'save do mundo com grama/terra solta restaura o solo: ' + r.reason);
+  ok(JSON.stringify(N.WS.snapshot(CTX)) === s1, 'grama/terra solta: save -> load -> save idêntico no dv1');
+  const cel = (S, x, z) => S.peek(Math.floor(x / .125), Math.floor(z / .125));
+  const [a, b, c] = [cel(N.Soil, 195.8, 200), cel(N.Soil, 199.8, 200), cel(N.Soil, 203.8, 200)];
+  ok(a && b && c && a.mat === 7 && b.mat === 8 && c.mat === 1, 'ids 7, 8 e 1 voltam do save do mundo (' + [a, b, c].map(q => q && q.mat).join(',') + ')');
+  const rs = N.Soil.volumeStats().residualM3; ok(Number.isFinite(rs) && rs < 2e-3, 'o balanço do solo restaurado só difere pela quantização de 0,2 mm do dv1 (' + rs.toExponential(1) + ' m³)');
+}
+
 /* ---------- Roads: derivado do mapa; o próprio save/load dele é idêntico (mas não entra no save do jogo) ---------- */
 {
   const { Roads } = mundo(), via = (id, pts) => ({ id, tipo: 'rua', pontos: pts });

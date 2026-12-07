@@ -61,6 +61,7 @@ function patchMat(m, glass, burn) {
   const cm = m.clone(); cm.userData = { dmgGlass: glass, burn }; cm.customProgramCacheKey = () => 'dmg' + (glass ? 'G' : '') + (cm.isMeshLambertMaterial ? 'L' : '') + (m.vehFx ? vehicleFxKey(m.vehFx) : '');
   const fx = m.vehFx; cm.onBeforeCompile = fx ? shader => { dmgPatch.call(cm, shader); vehiclePaintPatch(shader, fx); } : dmgPatch;   // perolizado e adesivo continuam
   if (fx) cm.vehFx = fx;
+  if (m.userData && m.userData.carWet) vehicleWetAttach(cm, m.userData.carWet);   // chuva nos veículos (vehicle-look.js): depois do dano/pintura
   if (typeof vehLampMats !== 'undefined' && vehLampMats.includes(m)) { vehLampMats.push(cm); cm.addEventListener('dispose', () => { const i = vehLampMats.indexOf(cm); if (i >= 0) vehLampMats.splice(i, 1); }); }
   return cm;
 }

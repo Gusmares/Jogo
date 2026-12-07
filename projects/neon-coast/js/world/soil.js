@@ -40,8 +40,9 @@ var Soil=(()=>{
   const clamp=(v,a,b)=>v<a?a:v>b?b:v;
   const lerp=(a,b,t)=>a+(b-a)*t;
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t);};
-  const ID={asfalto:0,areiaSeca:1,areiaUmida:2,lama:3,neve:4,cascalho:5,terra:6};
-  const NAMES=['asfalto','areiaSeca','areiaUmida','lama','neve','cascalho','terra'];
+  /* ids 0..6 são os do G7 (saves antigos); 7 e 8 foram acrescentados depois (grama e terra solta fora de estrada) */
+  const ID={asfalto:0,areiaSeca:1,areiaUmida:2,lama:3,neve:4,cascalho:5,terra:6,grama:7,terraSolta:8};
+  const NAMES=['asfalto','areiaSeca','areiaUmida','lama','neve','cascalho','terra','grama','terraSolta'];
   const FRIC={rigido:0,granular:1,viscoso:2,neve:3,coesivo:4};
   /* parâmetros por material (SI). k Pa/m^n · n · cmMax m (compactação máxima) · tau s (tempo de compactação) · hard (endurecimento por compactação) · bd (fração do
      afundamento plástico que é DESLOCADA, o resto compacta) · ksl m por m de slip (escavação) · eps (fração do escavado que vira partícula com slip alto) · layer m (camada
@@ -54,8 +55,15 @@ var Soil=(()=>{
     {name:'lama',fric:2,rho:1750,tanPhi:.21,coh:3000,k:1.5e5,n:.6,cmMax:.03,tau:.03,hard:.35,bd:.6,ksl:.02,eps:.18,layer:.35,rr:.058,mu:.38,visc:.55,sub:1,dry:1/650,treadK:.55},
     {name:'neve',fric:3,rho:300,tanPhi:.84,coh:800,k:3.5e5,n:1.5,cmMax:.12,tau:.02,hard:2,bd:.08,ksl:.006,eps:.12,layer:.30,rr:.05,mu:.30,visc:0,sub:.2,dry:1/300,treadK:1},
     {name:'cascalho',fric:1,rho:1800,tanPhi:.78,coh:0,k:6e6,n:1,cmMax:.012,tau:.02,hard:.8,bd:.25,ksl:.004,eps:.05,layer:.12,rr:.035,mu:.60,visc:0,sub:.1,dry:1/200,treadK:.45},
-    {name:'terra',fric:4,rho:1500,tanPhi:.70,coh:5000,k:1.5e7,n:1,cmMax:.008,tau:.03,hard:.8,bd:.3,ksl:.002,eps:.03,layer:.15,rr:.018,mu:.70,visc:0,sub:.5,dry:1/500,treadK:.5}
+    {name:'terra',fric:4,rho:1500,tanPhi:.70,coh:5000,k:1.5e7,n:1,cmMax:.008,tau:.03,hard:.8,bd:.3,ksl:.002,eps:.03,layer:.15,rr:.018,mu:.70,visc:0,sub:.5,dry:1/500,treadK:.5},
+    /* grama: tapete de raízes (k alto, coesão alta): seca afunda ~1,5 cm no 1º pneu e satura; o que se vê é o capim achatado (compactação), não o sulco; a compactação do capim
+       se recupera sozinha (GRASS_RECOVER) e o escorregamento (ksl) descobre a terra por baixo. Molhada amolece; encharcada vira lama (params). */
+    {name:'grama',fric:4,rho:1300,tanPhi:.55,coh:6000,k:5e6,n:1,cmMax:.02,tau:.03,hard:1.4,bd:.12,ksl:.0015,eps:.02,layer:.10,rr:.02,mu:.66,visc:0,sub:.35,dry:1/500,treadK:.55},
+    /* terra solta fora de estrada (campo, clareira): mais mole que a estrada de terra (afunda ~2,5 cm), levanta poeira seca e vira lama com chuva/saturação */
+    {name:'terraSolta',fric:4,rho:1450,tanPhi:.62,coh:2500,k:2.5e6,n:1,cmMax:.035,tau:.025,hard:1,bd:.35,ksl:.006,eps:.10,layer:.25,rr:.03,mu:.60,visc:0,sub:.55,dry:1/400,treadK:.8}
   ];
+  const NMAT=MAT.length;
+  const GRASS_RECOVER=1/420;   // 1/s: o capim achatado (compactação da grama) se levanta com tempo de ~7 min; a escavação não volta
   const KEYS=['rho','tanPhi','coh','k','n','cmMax','tau','hard','bd','ksl','eps','layer','rr','mu','visc','sub','dry','treadK'];
   const PR={};for(const k of KEYS)PR[k]=0;PR.name='';PR.fric=1;PR.rigid=false;PR.id=1;
   function blendInto(a,b,t,o){for(const k of KEYS)o[k]=lerp(a[k],b[k],t);o.fric=t<.5?a.fric:b.fric;o.rigid=false;}
@@ -71,23 +79,29 @@ var Soil=(()=>{
       const mud=smooth(.4,.85,Math.max(s,m*.82));blendInto(MAT[6],MAT[3],mud,PR);id=mud>.5?3:6;
     }else if(base===ID.lama){
       const t=smooth(.15,.8,Math.max(m,s));blendInto(MAT[6],MAT[3],t,PR);id=3;
-    }else if(base>0&&base<MAT.length){const M=MAT[base];for(const k of KEYS)PR[k]=M[k];PR.fric=M.fric;PR.rigid=false;id=base;}
+    }else if(base===ID.grama){
+      const wet=smooth(.15,.7,m),M=MAT[7];
+      for(const k of KEYS)PR[k]=M[k];PR.fric=M.fric;PR.rigid=false;
+      PR.k*=1-.45*wet;PR.mu*=1-.2*wet;PR.hard*=1-.3*wet;PR.rr*=1+.5*wet;   // capim molhado: tapete mais mole, mais escorregadio, rola pior
+      const mud=smooth(.55,.95,Math.max(s,m*.7))*.9;if(mud>0){blendInto(PR,MAT[3],mud,PR);if(mud>.5)id=3;}
+    }else if(base===ID.terraSolta){
+      const mud=smooth(.35,.8,Math.max(s,m*.85));blendInto(MAT[8],MAT[3],mud,PR);id=mud>.5?3:8;
+    }else if(base>0&&base<NMAT){const M=MAT[base];for(const k of KEYS)PR[k]=M[k];PR.fric=M.fric;PR.rigid=false;id=base;}
     else{const M=MAT[0];for(const k of KEYS)PR[k]=M[k];PR.fric=0;PR.rigid=true;id=0;}
     PR.id=id;PR.name=NAMES[id];if(id===0)PR.rigid=true;
     return PR;
   }
   /* tabela de repouso/viscosidade por (material da célula, nível de umidade guardada 0..15) para o relaxamento */
-  const TP=new Float32Array(8*16),VS=new Float32Array(8*16),LAY=new Float32Array(8);
-  for(let id=0;id<7;id++){
+  const TP=new Float32Array(16*16),VS=new Float32Array(16*16),LAY=new Float32Array(16);
+  for(let id=0;id<NMAT;id++){
     LAY[id]=MAT[id].layer;
     for(let l=0;l<16;l++){
       const m=l/15,p=params(id,m,id===3?m:0);
       TP[id*16+l]=p.tanPhi;VS[id*16+l]=p.visc*(id===3?(.2+.8*m):1);
     }
   }
-  LAY[7]=.15;
   /* ---- grade ---- */
-  const cfgDefault={maxHotTiles:420,maxTiles:6000,coldDistM:110,settleCellBudget:2600,settlePasses:2,envTilesPerFrame:1,treadCap:14000,activeIdleS:30,
+  const cfgDefault={maxHotTiles:420,maxTiles:6000,coldDistM:110,settleCellBudget:2600,settlePasses:2,envTilesPerFrame:1,treadCap:14000,activeIdleS:30,dirtyRadiusM:1e9,
     boundsX0:-1e9,boundsZ0:-1e9,boundsX1:1e9,boundsZ1:1e9};
   function create(opts){
     const o=opts||{};
@@ -110,6 +124,7 @@ var Soil=(()=>{
       t.ex=new Float64Array(N2);t.dp=new Float64Array(N2);t.cm=new Float32Array(N2);t.mo=new Float32Array(N2);t.mat=c.mat;
       for(let i=0;i<N2;i++){t.ex[i]=c.ex[i]*1e-4;t.dp[i]=c.dp[i]*1e-4;t.cm[i]=c.cm[i]*1e-4;t.mo[i]=c.mo[i]/127;}
       t.cold=null;
+      if(t.frozenAt!==undefined){const f=Math.exp(-GRASS_RECOVER*Math.min(1e5,Math.max(0,clock-t.frozenAt)));if(f<.99)for(let i=0;i<N2;i++)if(t.mat[i]===7)t.cm[i]*=f;t.frozenAt=undefined;}   // o capim de um tile frio também se levantou
     }
     function getTile(tx,tz,create){
       if(tileCache&&tileCache.tx===tx&&tileCache.tz===tz){if(tileCache.cold)thaw(tileCache);return tileCache;}
@@ -124,6 +139,10 @@ var Soil=(()=>{
     const peekTile=(tx,tz)=>{const t=tiles.get(keyOf(tx,tz));return t&&!t.cold?t:t?getTile(tx,tz,false):null;};
     /* retângulos sujos (índices de célula, inclusivos): funde com um vizinho a até 6 células; passando de 12, funde os dois últimos */
     function markDirty(ix0,iz0,ix1,iz1){
+      if(cfg.dirtyRadiusM<1e8){   // contato longe do foco (carros em LOD): o visual recompõe a janela do Soil quando ela chegar lá; não funde retângulos distantes com os do foco
+        const cx=(ix0+ix1+1)*.5*CELL-focus.x,cz=(iz0+iz1+1)*.5*CELL-focus.z;
+        if(Math.abs(cx)>cfg.dirtyRadiusM||Math.abs(cz)>cfg.dirtyRadiusM)return;
+      }
       for(let i=dirtyList.length-1;i>=0;i--){
         const r=dirtyList[i];
         if(ix0<=r.ix1+6&&ix1>=r.ix0-6&&iz0<=r.iz1+6&&iz1>=r.iz0-6){
@@ -428,16 +447,17 @@ var Soil=(()=>{
       // swash em retícula 3x3 (4 m)
       let sw=null;
       if(swashFn){sw=[];let mx=0;for(let j=0;j<3;j++)for(let i=0;i<3;i++){const v=clamp(fin(swashFn(t.tx*TILE_M+i*TILE_M*.5,t.tz*TILE_M+j*TILE_M*.5),0),0,1);sw.push(v);if(v>mx)mx=v;}if(mx<=0.01)sw=null;}
-      let lamMax=0;
+      let lamMax=0,grass=false;
       sLam.fill(0);
-      const wk=Math.max(0,wind-5),dw=4e-7*Math.pow(wk,1.5);
+      const wk=Math.max(0,wind-5),dw=4e-7*Math.pow(wk,1.5),gDec=Math.exp(-GRASS_RECOVER*dt);   // gDec: o mesmo fator para todas as células de capim do tile (antes um Math.exp por célula)
       for(let j=0;j<TILE;j++){
         const fj=j/(TILE-1)*2,j0=Math.min(1,Math.floor(fj)),tj=fj-j0;
         for(let i=0;i<TILE;i++){
           const k=j*TILE+i;
           if(t.ex[k]===0&&t.dp[k]===0&&t.cm[k]===0)continue;
-          const mat=t.mat[k]===255?6:t.mat[k],M=MAT[mat],mo=t.mo[k];
+          const mat=t.mat[k]===255||t.mat[k]>=NMAT?6:t.mat[k],M=MAT[mat],mo=t.mo[k];
           let D=0;
+          if(mat===7&&t.cm[k]>0){t.cm[k]*=gDec;grass=true;}   // o capim achatado se levanta (a escavação e o depósito ficam)
           if(mat===1||mat===2){D+=dw*(1-smooth(.1,.5,mo))*(mat===1?1:.2);D+=1.2e-5*rain*(1-clamp(M.coh/2500,0,.8));}
           else if(mat===3){D+=1e-4*rain+4e-6*mo;}
           else if(mat===4){D+=3e-6*rain+dw*.3;}
@@ -456,6 +476,7 @@ var Soil=(()=>{
           any=true;
         }
       }
+      if(grass){t.recT=(t.recT||0)+dt;if(t.recT>=6){t.recT=0;markDirty(t.tx*TILE-1,t.tz*TILE-1,t.tx*TILE+TILE,t.tz*TILE+TILE);}}   // o visual só recompõe o tile a cada ~6 s
       if(!any)return 0;
       if(lamMax>0)return settleLam(t,Math.min(3,Math.max(1,Math.ceil(lamMax/.12))),dt);
       return 0;
@@ -528,7 +549,7 @@ var Soil=(()=>{
         if(t.cold||t.inActive)continue;
         const cx=(t.tx+.5)*TILE_M-focus.x,cz=(t.tz+.5)*TILE_M-focus.z;
         if(Math.hypot(cx,cz)<cfg.coldDistM&&hot<=cfg.maxHotTiles)continue;
-        const r=pack(t);led.quant+=r.dq;t.cold=r.c;t.ex=t.dp=t.cm=t.mo=null;
+        const r=pack(t);led.quant+=r.dq;t.cold=r.c;t.frozenAt=clock;t.ex=t.dp=t.cm=t.mo=null;
         if(tileCache===t)tileCache=null;
         hot--;
       }
@@ -752,7 +773,7 @@ var Soil=(()=>{
         tiles.clear();active.clear();contactState.clear();tileCache=null;listDirty=true;treadLast.clear();
         for(const e of nt){
           const t=newTile(e.tx,e.tz);
-          for(let i=0;i<N2;i++){t.ex[i]=e.ex[i]*1e-4;t.dp[i]=e.dp[i]*1e-4;t.cm[i]=e.cm[i]*1e-4;t.mo[i]=e.mo[i]/127;t.mat[i]=e.mt[i]&255;}
+          for(let i=0;i<N2;i++){t.ex[i]=e.ex[i]*1e-4;t.dp[i]=e.dp[i]*1e-4;t.cm[i]=e.cm[i]*1e-4;t.mo[i]=e.mo[i]/127;const mv=e.mt[i]&255;t.mat[i]=mv<NMAT||mv===255?mv:6;}   // id desconhecido (save de uma versão futura) vira terra
           tiles.set(keyOf(e.tx,e.tz),t);
           markDirty(e.tx*TILE,e.tz*TILE,e.tx*TILE+TILE,e.tz*TILE+TILE);
         }
@@ -778,7 +799,7 @@ var Soil=(()=>{
     }
     /* contagem de tiles com dados (para o teste "esparso") */
     const tileCount=()=>tiles.size;
-    return{VERSION,CELL,TILE,TILE_M,ID,NAMES,MATERIALS:MAT,FRIC,params,equilibrium,
+    return{VERSION,CELL,TILE,TILE_M,ID,NAMES,MATERIALS:MAT,FRIC,GRASS_RECOVER,params,equilibrium,
       applyContact,update,settle,sample,sampleWith,heightDelta,copyRegion,takeDirty,hasDataIn,volumeStats,slopeExcess,save,load,reset,setFocus,tileCount,
       treadsInRect,get treadCount(){return treadN;},get lastError(){return lastError;},
       configure(p){if(p&&p.providers)providers=Object.assign(providers,p.providers);if(p&&p.config)Object.assign(cfg,p.config);},

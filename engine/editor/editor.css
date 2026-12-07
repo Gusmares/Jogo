@@ -1008,3 +1008,27 @@ input[type=range], .ed-check input { accent-color: #8095a8; }
 .cl-card.off:hover .vr-open { opacity: .8; }
 .cl-card.st-needs-fix .vr-open { border-left-width: 1px; }
 .cl-list .cl-seal { display: none; }
+
+/* Validar vias (road-validate.js): painel no topo da coluna da direita, ao lado das camadas */
+#edRoadCheck { flex: 0 0 auto; max-height: 46%; display: flex; flex-direction: column; min-height: 0; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+#edRoadCheck[hidden] { display: none; }
+.rc-head { display: flex; align-items: center; justify-content: space-between; }
+.rc-head b { color: var(--text); font-size: 12px; }
+.rc-head button { width: 26px; height: 26px; padding: 0; font-size: 18px; line-height: 1; }
+#edRoadCheckList { flex: 1; min-height: 0; overflow: auto; margin-top: 7px; border: 1px solid var(--line); border-radius: 8px; background: var(--field); overscroll-behavior: contain; }
+#edRoadCheckList .ed-empty { margin: 10px; }
+.rc-item { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 8px; width: 100%; padding: 7px 9px; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; background: transparent; color: var(--text); text-align: left; }
+.rc-item:hover { background: rgba(134, 159, 180, .15); }
+.rc-sev { grid-row: 1 / 3; align-self: start; padding: 2px 6px; border-radius: 99px; font: 700 9px var(--mono); text-transform: uppercase; letter-spacing: .04em; border: 1px solid currentColor; }
+.rc-item[data-sev="error"] .rc-sev { color: var(--bad); }
+.rc-item[data-sev="warning"] .rc-sev { color: var(--acc2); }
+.rc-item[data-sev="info"] .rc-sev { color: var(--dim); }
+.rc-road { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+.rc-where { color: var(--faint); font: 10px var(--mono); }
+.rc-msg { grid-column: 2; color: var(--dim); font-size: 11px; line-height: 1.4; }
+.rc-actions { margin-top: 7px; }
+.rc-actions button { min-height: 27px; font-size: 11px; }
+.rc-item { white-space: normal; }
+.rc-item > * { min-width: 0; }
+.rc-msg { overflow-wrap: anywhere; }
+#edRoadCheckList { overflow-x: hidden; }
