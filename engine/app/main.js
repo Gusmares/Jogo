@@ -44,6 +44,7 @@ function useProject(root) {
     pick: async b => { const r = await dialog.showOpenDialog(editorWin, { title: b.title || 'Escolher arquivo', properties: [b.dir ? 'openDirectory' : 'openFile'].concat(b.multi ? ['multiSelections'] : []), filters: b.filters || [] }); return r.canceled ? [] : r.filePaths; },
     play: async b => openGame(b),
     reveal: p => shell.showItemInFolder(p),
+    abrirSite: url => shell.openExternal(url),   // só os sites fixos de material-api.js
     openProject: async b => { const root = b.root && P.isProject(b.root) ? b.root : await pickProjectFolder(); if (!root) return false; setTimeout(() => { useProject(root); loadEditor(); }, 50); return true; }
   });
   handler = (req, res) => { if (!api(req, res)) statics(req, res); };

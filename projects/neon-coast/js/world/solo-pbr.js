@@ -251,7 +251,7 @@ const soloPBR=(()=>{
       for(const mapa of [base,normal]){mapa.minFilter=THREE.LinearFilter;mapa.generateMipmaps=false;mapa.needsUpdate=true;}
       base.encoding=THREE.sRGBEncoding;
       amostras.packColor.value=base;amostras.packNormal.value=normal;amostras.packReady.value=1;
-      return true;
+      return TerrenoMateriais.ligar(amostras,base,normal).then(()=>true);   // materiais da biblioteca pintados no chão entram no mesmo atlas
     }).catch(()=>false);
     material.normalScale.set(.72,.72);
     material.extensions={shaderTextureLOD:true};
@@ -269,18 +269,19 @@ const soloPBR=(()=>{
       return Boolean(gr&&te&&ro);
     });
     material.onBeforeCompile=sh=>{
-      Object.assign(sh.uniforms,amostras,superficieMar);
+      Object.assign(sh.uniforms,amostras,superficieMar,TerrenoMateriais.uniformes);
       /* G6: com a costa (water.js SHORE_ON) e a chuva G4 ligadas, a faixa molhada da areia vem do estado ÚNICO do Rain (alimentado pela lâmina da SWE) dentro do tile */
       const costaMolhada=typeof SHORE_ON!=='undefined'&&SHORE_ON&&rainR2();
       if(costaMolhada){sh.uniforms.shoreRect=shoreU.shoreRect;sh.uniforms.shoreInfo=shoreU.shoreInfo;}
-      sh.vertexShader=`varying float pbrInclinacao; varying vec3 sandWorld;
+      sh.vertexShader=`varying float pbrInclinacao; varying vec3 sandWorld; varying vec3 pbrNormalMundo;
         attribute vec4 aPaint; varying vec4 vPaint;   // World Builder: pesos pintados (terra, rocha, grama, reserva)
+        attribute vec3 aLib0,aLib1; attribute vec2 aLib2; varying vec3 vLib0,vLib1; varying vec2 vLib2;
         uniform sampler2D sandTracks;
         uniform vec2 sandOrigin,sandFocus;
       `+sh.vertexShader.replace('#include <beginnormal_vertex>',
-        '#include <beginnormal_vertex>\npbrInclinacao = 1.0 - normal.y;').replace('#include <begin_vertex>',`
+        '#include <beginnormal_vertex>\npbrInclinacao = 1.0 - normal.y; pbrNormalMundo = normal;').replace('#include <begin_vertex>',`
         #include <begin_vertex>
-        sandWorld=position; vPaint=aPaint;
+        sandWorld=position; vPaint=aPaint; vLib0=aLib0; vLib1=aLib1; vLib2=aLib2;
         #ifdef NEON_SAND_PATCH
 ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(1)});
           vec4 marca=texture2D(sandTracks,uvMarca);
@@ -293,7 +294,10 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
       `);
       sh.fragmentShader=`varying float pbrInclinacao;
         varying vec4 vPaint;
-        varying vec3 sandWorld;
+        varying vec3 vLib0,vLib1; varying vec2 vLib2;
+        float libSombra=1.0,libOclusao=1.0;   // sombra e fresta da profundidade 3D
+        uniform vec2 packV; uniform float libOn; uniform float libEsc[8],gramaLib; uniform vec3 libMedia[8]; uniform vec4 libA[8],libB[8]; uniform float libBri[8];
+        varying vec3 sandWorld; varying vec3 pbrNormalMundo;
         uniform sampler2D pbrTerra,pbrRocha,pbrNTerra,pbrNRocha,packColor,packNormal;
         uniform sampler2D sandColor,sandNormal,sandHeight,sandTracks;
         uniform vec2 sandOrigin,sandFocus;
@@ -330,13 +334,117 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
         }
         vec2 uvPacote(float tile,vec2 uv){
           vec2 celula=vec2(mod(tile,4.0),3.0-floor(tile/4.0));
-          return (celula+(fract(uv)*506.0+3.0)/512.0)*.25;
+          vec2 a=(celula+(fract(uv)*506.0+3.0)/512.0)*.25;
+          return vec2(a.x,packV.x+a.y*packV.y);   // com materiais da biblioteca o pacote ocupa os 2/3 de cima do atlas
+        }
+        // materiais da biblioteca (blocos 512 do atlas): anti-repetição, altura no alfa da cor, rugosidade no alfa do relevo (PbrTecnicas)
+        ${PbrTecnicas.GLSL}
+        // atlas: 2 colunas x 4 fileiras de 1024 px (borda de 8). dx/dy = derivadas da uv contínua, para filtrar sem emenda no fract
+        vec4 libLer(sampler2D mapa,vec2 uv,float vaga,vec2 dx,vec2 dy){
+          vec2 f=(fract(uv)*1008.0+8.0)/1024.0;
+          vec2 a=vec2((mod(vaga,2.0)+f.x)*.5,(3.0-floor(vaga/2.0)+f.y)/6.0);
+          #if __VERSION__ >= 300
+            return textureGrad(mapa,a,dx*vec2(.5,1.0/6.0),dy*vec2(.5,1.0/6.0));
+          #else
+            return texture2D(mapa,a);
+          #endif
+        }
+        float libH(vec4 c){return clamp((c.a-.502)*2.008,0.0,1.0);}
+        // altura com a mesma mistura de pedaços da cor (senão o relevo escorrega do desenho)
+        float libAltura(vec2 uv,float vaga,vec4 A,vec2 dx,vec2 dy){
+          if(A.x<.5)return libH(libLer(packColor,uv,vaga,dx,dy));
+          vec2 ia,ib,ic;vec3 bar;ptCelulas(uv,ia,ib,ic,bar);
+          mat2 r1,r2,r3;
+          vec2 u1=ptVariante(uv,ia,A.y,r1),u2=ptVariante(uv,ib,A.y,r2),u3=ptVariante(uv,ic,A.y,r3);
+          vec3 h=vec3(libH(libLer(packColor,u1,vaga,r1*dx,r1*dy)),libH(libLer(packColor,u2,vaga,r2*dx,r2*dy)),libH(libLer(packColor,u3,vaga,r3*dx,r3*dy)));
+          return dot(h,ptPesos(bar,h));
+        }
+        // PROFUNDIDADE 3D: anda no mapa de altura ao longo do olhar. olho/sol = quanto a uv desliza até o fundo
+        vec2 libFundo(vec2 uv,float vaga,vec4 A,vec2 dx,vec2 dy,vec2 olho,vec2 sol,float n,out float fundo,out float sombra){
+          float dt=1.0/n,t=0.0,d=1.0-libAltura(uv,vaga,A,dx,dy),tAnt=0.0,dAnt=d;
+          for(int i=0;i<22;i++){
+            if(t>=d)break;
+            tAnt=t;dAnt=d;t+=dt;
+            d=1.0-libAltura(uv+olho*t,vaga,A,dx,dy);
+          }
+          float a=t-d,b=dAnt-tAnt;
+          t=mix(t,tAnt,clamp(a/max(a+b,1e-4),0.0,1.0));
+          vec2 achou=uv+olho*t;
+          float tampa=0.0;
+          if(t>.02)for(int i=1;i<=6;i++){
+            float f=float(i)/6.0;
+            tampa=max(tampa,(t*(1.0-f)-(1.0-libAltura(achou+sol*(t*f),vaga,A,dx,dy)))*(1.0-f*.6));
+          }
+          fundo=t;sombra=clamp(tampa*4.0,0.0,1.0);
+          return achou;
+        }
+        // uma projeção plana: c = cor + altura; n = relevo no plano (xy de -1 a 1), z e rugosidade
+        void libPlano(vec2 uv,float vaga,vec4 A,vec2 dx,vec2 dy,out vec4 c,out vec4 n){
+          if(A.x>.5){
+            vec2 ia,ib,ic;vec3 bar;ptCelulas(uv,ia,ib,ic,bar);
+            mat2 r1,r2,r3;
+            vec2 u1=ptVariante(uv,ia,A.y,r1),u2=ptVariante(uv,ib,A.y,r2),u3=ptVariante(uv,ic,A.y,r3);
+            vec4 c1=libLer(packColor,u1,vaga,r1*dx,r1*dy),c2=libLer(packColor,u2,vaga,r2*dx,r2*dy),c3=libLer(packColor,u3,vaga,r3*dx,r3*dy);
+            vec3 w=ptPesos(bar,vec3(libH(c1),libH(c2),libH(c3)));
+            c=c1*w.x+c2*w.y+c3*w.z;
+            vec4 n1=libLer(packNormal,u1,vaga,r1*dx,r1*dy),n2=libLer(packNormal,u2,vaga,r2*dx,r2*dy),n3=libLer(packNormal,u3,vaga,r3*dx,r3*dy);
+            n=n1*w.x+n2*w.y+n3*w.z;
+            n.xy=ptDesgirar(n1.xy*2.0-1.0,r1)*w.x+ptDesgirar(n2.xy*2.0-1.0,r2)*w.y+ptDesgirar(n3.xy*2.0-1.0,r3)*w.z;
+          }else{
+            c=libLer(packColor,uv,vaga,dx,dy);
+            n=libLer(packNormal,uv,vaga,dx,dy);
+            n.xy=n.xy*2.0-1.0;
+          }
+        }
+        // uma face da projeção (p = posição no plano em metros; olho/sol = [lado no plano, quanto aponta para fora])
+        void libFace(vec2 p,vec2 pdx,vec2 pdy,vec3 olho,vec3 sol,float esc,float vaga,vec4 A,float prof,out vec4 c,out vec4 n,out float fundo,out float sombra){
+          vec2 uv=p*esc,dx=pdx*esc,dy=pdy*esc;
+          // limita a derivada a 8 texels: os mipmaps do atlas só valem até aí
+          float g=max(length(dx),length(dy))*128.0;
+          if(g>1.0){dx/=g;dy/=g;}
+          fundo=0.0;sombra=0.0;
+          if(prof>.001){
+            vec2 vo=-olho.xy/max(olho.z,.3)*prof*esc,vs=sol.xy/max(sol.z,.25)*prof*esc;
+            uv=libFundo(uv,vaga,A,dx,dy,vo,vs,floor(mix(22.0,9.0,clamp(olho.z,0.0,1.0))),fundo,sombra);
+            if(sol.z<=.05)sombra=0.0;
+          }
+          libPlano(uv,vaga,A,dx,dy,c,n);
+        }
+        void camadaLib(float peso,float vaga,float esc,vec3 media,float brilho,vec4 A,vec4 B,float longe,float perto,vec3 W,vec3 S,vec3 Px,vec3 Py,inout vec3 cor,inout vec4 nor,inout float soma,inout float somaPeso,inout float altura,inout float mistura,inout float sombraT,inout float fundoT){
+          vec3 N=normalize(pbrNormalMundo);
+          vec3 tri=pow(abs(N),vec3(6.0));tri/=tri.x+tri.y+tri.z;
+          if(longe>=.999){A.x=0.0;B.x=0.0;}               // longe vira a cor média: uma amostra só
+          if(B.x<.5||tri.y>.97)tri=vec3(0.0,1.0,0.0);
+          float prof=B.w*perto*step(.12,peso);
+          vec3 lado=sign(N);
+          vec4 c=vec4(0.0),n=vec4(0.0),ci,ni;
+          vec3 desvio=vec3(0.0);                          // relevo em eixos do mundo
+          float total=0.0,fi,si,fundo=0.0,sombra=0.0;
+          if(tri.y>.03){libFace(sandWorld.xz,Px.xz,Py.xz,vec3(W.x,W.z,W.y),vec3(S.x,S.z,S.y),esc,vaga,A,prof,ci,ni,fi,si);c+=ci*tri.y;n+=ni*tri.y;desvio+=vec3(ni.x,0.0,ni.y)*tri.y;total+=tri.y;fundo+=fi*tri.y;sombra+=si*tri.y;}
+          if(tri.x>.03){libFace(sandWorld.zy,Px.zy,Py.zy,vec3(W.z,W.y,W.x*lado.x),vec3(S.z,S.y,S.x*lado.x),esc,vaga,A,prof,ci,ni,fi,si);c+=ci*tri.x;n+=ni*tri.x;desvio+=vec3(0.0,ni.y,ni.x)*tri.x;total+=tri.x;fundo+=fi*tri.x;sombra+=si*tri.x;}
+          if(tri.z>.03){libFace(sandWorld.xy,Px.xy,Py.xy,vec3(W.x,W.y,W.z*lado.z),vec3(S.x,S.y,S.z*lado.z),esc,vaga,A,prof,ci,ni,fi,si);c+=ci*tri.z;n+=ni*tri.z;desvio+=vec3(ni.x,ni.y,0.0)*tri.z;total+=tri.z;fundo+=fi*tri.z;sombra+=si*tri.z;}
+          c/=total;n/=total;desvio*=B.y*1.35/total;fundo/=total;sombra/=total;
+          vec3 tg=normalize(vec3(1.0,0.0,0.0)-N*N.x),bt=normalize(vec3(0.0,0.0,1.0)-N*N.z);   // mesmos eixos do relevo do chão (uv = xz)
+          vec4 relevo=vec4(vec2(dot(desvio,tg),dot(desvio,bt))*.5+.5,n.z,clamp(n.a*B.z,.04,1.0));
+          float h=libH(c);
+          float forte=A.z*(1.0-longe);
+          float w=peso*exp((h-.5)*6.0*forte);             // entre camadas pintadas, a parte mais alta ganha
+          cor+=mix(mapTexelToLinear(vec4(c.rgb,1.0)).rgb,media,longe)*ptVariacao(sandWorld.xz,A.w)*brilho*w;
+          nor+=mix(relevo,vec4(.5,.5,1.0,relevo.a),longe)*w;
+          soma+=w;somaPeso+=peso;altura+=h*peso;mistura+=forte*peso;
+          sombraT+=sombra*perto*w;fundoT+=fundo*perto*w;
         }
         void misturarPacote(float tile,vec2 uv,float peso,inout vec3 cor,inout vec4 normalMix){
           if(peso<=.002)return;
           vec2 amostra=uvPacote(tile,uv);
-          cor+=mapTexelToLinear(texture2D(packColor,amostra)).rgb*peso;
-          normalMix+=texture2D(packNormal,amostra)*peso;
+          #if __VERSION__ >= 300
+            // nível 0 fixo: com os materiais da biblioteca o atlas ganha mipmaps, que borrariam um bloco do pacote no outro
+            cor+=mapTexelToLinear(textureLod(packColor,amostra,0.0)).rgb*peso;
+            normalMix+=textureLod(packNormal,amostra,0.0)*peso;
+          #else
+            cor+=mapTexelToLinear(texture2D(packColor,amostra)).rgb*peso;
+            normalMix+=texture2D(packNormal,amostra)*peso;
+          #endif
         }
         void celulasSolo(vec2 p,out vec2 a,out vec2 b,out vec2 c,out vec3 peso){
           vec2 q=vec2(p.x-p.y*.57735,p.y*1.15470)*.8;
@@ -429,14 +537,14 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           float terraExposta=smoothstep(.17,.76,solo+grao*.33);
           float pesoPedra=cascalho*.57;
           float pesoTerra=terraExposta*.53*(1.0-cascalho);
-          float pesoGrama=.44*(1.0-terraExposta)*(1.0-cascalho);
+          float pesoGrama=mix(.44,.8,gramaLib)*(1.0-terraExposta)*(1.0-cascalho);   // com as gramas baixadas, a foto aparece mais
           float gramaVariada=smoothstep(.36,.68,variacao+grao*.18);
           float terraVariada=smoothstep(.27,.59,variacao+grao*.19);
           float pedraVariada=smoothstep(.32,.66,variacao+grao*.19);
           vec2 uvLocalPack=sandWorld.xz*${TEXSCALE.glsl('pacote',.48)};
           vec3 basePack=vec3(0.0);
           vec4 normalPack=vec4(0.0);
-          float serapilheira=smoothstep(.44,.77,coberturaSolo(sandWorld.xz*.029+vec2(32.4,19.1)))*.58;
+          float serapilheira=smoothstep(.44,.77,coberturaSolo(sandWorld.xz*.029+vec2(32.4,19.1)))*mix(.58,.85,gramaLib);
           misturarPacote(0.0,uvLocalPack,pesoGrama*(1.0-gramaVariada)*(1.0-serapilheira),basePack,normalPack);
           misturarPacote(9.0,uvLocalPack,pesoGrama*(1.0-gramaVariada)*serapilheira,basePack,normalPack);
           misturarPacote(1.0,uvLocalPack,pesoGrama*gramaVariada,basePack,normalPack);
@@ -456,6 +564,32 @@ ${SOIL2_ON?`          vec2 uvMarca=fract(position.xz/${marcasAreia.lado.toFixed(
           pbrNormal=pbrNormal*(1.0-soma*pertoPacote)+normalPack*pertoPacote;
         }
         float perDet=0.0;${DET_SOLO_GLSL}
+        // terra pintada no editor: terra vermelha clara, como a estrada de chão (a mancha natural continua escura)
+        diffuseColor.rgb*=mix(vec3(1.0),vec3(2.4,1.65,1.2),vPaint.x);
+        // materiais da biblioteca pintados: cobrem o que estava embaixo conforme o peso
+        if(libOn>.5&&dot(vLib0+vLib1,vec3(1.0))+vLib2.x+vLib2.y>.004){
+          float somaL=0.0,somaP=0.0,altL=0.0,mistL=0.0;vec3 corL=vec3(0.0);vec4 norL=vec4(0.0);
+          float longeL=smoothstep(22.0,80.0,length(vViewPosition));
+          float pertoL=1.0-smoothstep(14.0,26.0,length(vViewPosition));
+          vec3 olharL=(vec4(normalize(vViewPosition),0.0)*viewMatrix).xyz,solL=vec3(0.0,1.0,0.0);
+          #if NUM_DIR_LIGHTS > 0
+            solL=(vec4(directionalLights[0].direction,0.0)*viewMatrix).xyz;
+          #endif
+          vec3 posDx=(vec4(dFdx(-vViewPosition),0.0)*viewMatrix).xyz,posDy=(vec4(dFdy(-vViewPosition),0.0)*viewMatrix).xyz;
+          float sombraL=0.0,fundoL=0.0;
+          float pesosL[8];
+          pesosL[0]=vLib0.x;pesosL[1]=vLib0.y;pesosL[2]=vLib0.z;pesosL[3]=vLib1.x;pesosL[4]=vLib1.y;pesosL[5]=vLib1.z;pesosL[6]=vLib2.x;pesosL[7]=vLib2.y;
+          for(int i=0;i<8;i++){
+            if(pesosL[i]>.004)camadaLib(pesosL[i],float(i),libEsc[i],libMedia[i],libBri[i],libA[i],libB[i],longeL,pertoL,olharL,solL,posDx,posDy,corL,norL,somaL,somaP,altL,mistL,sombraL,fundoL);
+          }
+          if(somaL>0.0){
+            float fL=ptCobertura(min(1.0,somaP),altL/somaP,mistL/somaP);
+            diffuseColor.rgb=mix(diffuseColor.rgb,corL/somaL*mix(.94,1.06,macro),fL);
+            pbrNormal=mix(pbrNormal,norL/somaL,fL);
+            solo=max(solo,fL);pedra*=1.0-fL;faixa*=1.0-fL;
+            libSombra=1.0-sombraL/somaL*fL*.75;libOclusao=1.0-fundoL/somaL*fL*.4;
+          }
+        }
         vec2 marcaNormal=vec2(0.0);
 ${SOIL2_ON?`        float alcS=1.0-smoothstep(14.0,19.4,distance(sandWorld.xz,sandFocus));   // G7: o relevo do Soil vale para areia E para grama/terra fora da faixa de areia
         vec4 mtS=vec4(0.0);vec2 soilSlS=vec2(0.0);vec3 soilDdS=vec3(0.0);
@@ -576,9 +710,11 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           mapN.xy+=marcaNormal;
           mapN.xy*=normalScale*(1.0-distancia*.83);
           normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);
-        `);
+        `).replace('#include <aomap_fragment>',`#include <aomap_fragment>
+          reflectedLight.directDiffuse*=libSombra*mix(1.0,libOclusao,.5); reflectedLight.directSpecular*=libSombra*libOclusao;
+          reflectedLight.indirectDiffuse*=libOclusao; reflectedLight.indirectSpecular*=libOclusao;`);
     };
-    material.customProgramCacheKey=()=> 'neon-solo-pbr-costa-v13'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(SOIL2_ON?'-s2b':'');
+    material.customProgramCacheKey=()=> 'neon-solo-pbr-costa-v19'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(SOIL2_ON?'-s2b':'');
     return materialMolhado(material,.55,true);
   }
   function pedra(material){
@@ -587,26 +723,70 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
     digitalizado('rocha').then(foto=>{if(foto){material.map=foto.albedo;material.normalMap=foto.normalR;material.needsUpdate=true;}});
     return material;
   }
+  /* ESTRADA DE CHÃO com textura da biblioteca. MAPDATA.estradaTextura: id 'lib_...', 'vermelha' (a terra antiga, tingida) ou nada = terra clara padrão.
+     Se a textura não estiver na pasta, fica a vermelha. */
+  const ESTRADA_PADRAO='lib_ground079s';
+  const estradas=[],libEstrada=new Map();
+  const estradaEscolhida=()=>(typeof MAPDATA!=='undefined'&&MAPDATA.estradaTextura)||ESTRADA_PADRAO;
+  function texturaDaBiblioteca(id){
+    if(!/^lib_[a-z0-9_]+$/.test(id))return Promise.resolve(null);
+    if(libEstrada.has(id))return libEstrada.get(id);
+    const pasta='assets/materiais/'+id+'/',loader=new THREE.TextureLoader();
+    const carga=fetch(pasta+'material.json',{cache:'no-store'}).then(r=>r.json()).then(async info=>{
+      const [albedo,normais,rugoso,relevo]=await Promise.all(['cor','normal','rugosidade','altura'].map(c=>info.mapas[c]?loader.loadAsync(pasta+info.mapas[c]):null));
+      const w=1024,cv=document.createElement('canvas');cv.width=cv.height=w;
+      const g=cv.getContext('2d',{willReadFrequently:true});
+      g.fillStyle='#8080ff';g.fillRect(0,0,w,w);if(normais)g.drawImage(normais.image,0,0,w,w);
+      const mapa=g.getImageData(0,0,w,w);
+      if(rugoso)g.drawImage(rugoso.image,0,0,w,w);
+      const rough=rugoso?g.getImageData(0,0,w,w).data:null;
+      for(let i=0;i<mapa.data.length;i+=4)mapa.data[i+3]=rough?Math.max(150,rough[i+1]):230;
+      g.putImageData(mapa,0,0);
+      const normalR=new THREE.CanvasTexture(cv);
+      albedo.encoding=THREE.sRGBEncoding;
+      for(const t of [albedo,normalR,relevo])if(t){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;t.needsUpdate=true;}
+      return {albedo,normalR,relevo,metros:info.metros||2};
+    }).catch(()=>null);
+    libEstrada.set(id,carga);return carga;
+  }
+  async function vestirEstrada(e,id){
+    const pedido=++e.pedido,lib=id==='vermelha'?null:await texturaDaBiblioteca(id);
+    const base=lib||await e.antiga;
+    if(pedido!==e.pedido||!base)return false;
+    e.material.map=base.albedo;e.material.normalMap=base.normalR;e.material.needsUpdate=true;
+    if(base.relevo)e.mapaAltura.value=base.relevo;
+    e.variantes.estradaPropria.value=lib?1:0;
+    const pedra=lib&&ESTRADA_PEDRAS.test(id)?1:0;
+    e.variantes.estradaPedra.value=pedra;e.material.normalScale.setScalar(pedra?1.35:.55);   // textura de pedra: pedras bem marcadas; terra: suave
+    e.variantes.escalaEstrada.value=lib?1/(lib.metros*TEXSCALE.sobre('estrada',.19)):1;
+    if(TEXSCALE.ativo){const me=mediaLinear(base.albedo.image);if(me){e.variantes.detMediaE.value.set(...me);e.variantes.detForcaE.value=1;}}   // detalhe só com a média real
+    e.aoVestir?.();
+    return true;
+  }
+  /* o editor trocou a textura: vale na hora para a pista, o remendo e o barranco */
+  function estradaTextura(){estradaAjustes();return Promise.all(estradas.map(e=>vestirEstrada(e,estradaEscolhida())));}
+  function estradaAjustes(){
+    const forca=typeof MAPDATA!=='undefined'&&MAPDATA.estradaBuracos!==undefined?+MAPDATA.estradaBuracos:1;
+    for(const e of estradas){e.variantes.estradaBuracos.value=forca;}
+  }
   function estrada(material, asfaltoEmenda){
     // As emendas usam dois samplers de asfalto. Reserve unidades para chuva e sombras.
     const deformarSolo=SOIL2_ON&&!asfaltoEmenda;
     const t=gerar('terra');
     const mapaAltura={value:t.altura};
     material.color.setHex(0xffffff);material.map=t.albedo;material.normalMap=t.normalR;material.roughness=1;
-    material.normalScale.set(.78,.78);
+    material.normalScale.set(.55,.55);
     const variantes={
       estradaBarro:{value:t.albedo},estradaNBarro:{value:t.normalR},
       estradaLama:{value:t.albedo},estradaNLama:{value:t.normalR},
       alturaLama:{value:t.altura},varianteEstrada:{value:0},umidadeEstrada:umidadeVisual.valor,
+      estradaPropria:{value:0},escalaEstrada:{value:1},estradaPedra:{value:0},estradaBuracos:{value:1},
       ...(TEXSCALE.ativo?{detForcaE:{value:0},detMediaE:{value:new THREE.Vector3(.5,.5,.5)}}:{})
     };
-    const baseReady=digitalizado('ground079s').then(async cascalho=>{
-      const foto=cascalho||await digitalizado('terra');
-      if(foto){material.map=foto.albedo;material.normalMap=foto.normalR;material.needsUpdate=true;}
-      if(cascalho?.relevo)mapaAltura.value=cascalho.relevo;
-      if(TEXSCALE.ativo&&foto){const me=mediaLinear(foto.albedo.image);if(me){variantes.detMediaE.value.set(...me);variantes.detForcaE.value=1;}}   // detalhe só com a média real do cascalho
-      return !!foto;
-    });
+    const registro={material,mapaAltura,variantes,pedido:0,antiga:digitalizado('ground079s').then(async c=>c||await digitalizado('terra')),aoVestir:null};
+    estradas.push(registro);estradaAjustes();
+    material.userData.estradaRegistro=registro;
+    const baseReady=vestirEstrada(registro,estradaEscolhida());
     const lamaReady=Promise.all(['ground105','ground050'].map(digitalizado)).then(([barro,lama])=>{
       if(!barro||!lama)return false;
       variantes.estradaBarro.value=barro.albedo;variantes.estradaNBarro.value=barro.normalR;
@@ -626,6 +806,7 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         sh.uniforms.atlasSRGBEmenda=asfaltoEmenda.atlasSRGB;
       }
       Object.assign(sh.uniforms,variantes);
+      if(!asfaltoEmenda)Object.assign(sh.uniforms,terraTrilhas.uniformes);
       if(deformarSolo)Object.assign(sh.uniforms,{sandTracks:{value:marcasAreia.textura},soilDet:{value:marcasAreia.texturaD},sandFocus:{value:marcasAreia.foco}});
       if(rainR2())rainUniforms(sh);
       sh.vertexShader='attribute float estradaBorda,estradaUso;\nvarying float coberturaEstrada,usoEstrada;\nvarying vec3 estradaMundo;\n'+sh.vertexShader.replace('#include <begin_vertex>',
@@ -642,15 +823,16 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         float ruidoAsf(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(hashAsf(i),hashAsf(i+vec2(1.,0.)),f.x),mix(hashAsf(i+vec2(0.,1.)),hashAsf(i+vec2(1.,1.)),f.x),f.y);}`:''}
         varying vec3 estradaMundo;
         varying float coberturaEstrada,usoEstrada;${asfaltoEmenda?'':`
-        varying vec4 pistaE;`}
+        varying vec4 pistaE;
+        uniform sampler2D trilhaMapa;uniform vec2 trilhaFoco;`}
         uniform sampler2D alturaEstrada,alturaLama,estradaBarro,estradaNBarro,estradaLama,estradaNLama;
-        uniform float varianteEstrada,umidadeEstrada;${TEXSCALE.ativo?`
+        uniform float varianteEstrada,umidadeEstrada,estradaPropria,escalaEstrada,estradaPedra,estradaBuracos;${TEXSCALE.ativo?`
         uniform float detForcaE;uniform vec3 detMediaE;`:''}${deformarSolo?`
         uniform sampler2D sandTracks,soilDet;uniform vec2 sandFocus;
         ${SOIL_GLSL_FN}`:''}
         ${lamaEstradaGLSL}
       `+sh.fragmentShader.replace('#include <map_fragment>',`
-        vec2 uvSolo=estradaMundo.xz*${TEXSCALE.glsl('estrada',.19)};
+        vec2 uvSolo=estradaMundo.xz*${TEXSCALE.glsl('estrada',.19)}*escalaEstrada;
         vec3 nSolo=normalize(vNormal);
         vec3 p0=dFdx(-vViewPosition),p1=dFdy(-vViewPosition);
         vec2 s0=dFdx(uvSolo),s1=dFdy(uvSolo);
@@ -673,9 +855,9 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           }
         }`:''}
         ${asfaltoEmenda?'':`if(perto>.01){
-          vec2 passo=clamp(direcao/max(.27,abs(dot(nSolo,olhar))),vec2(-1.4),vec2(1.4))*${(.003/TEXSCALE.mult('estrada')).toFixed(5)}*perto;
+          vec2 passo=clamp(direcao/max(.27,abs(dot(nSolo,olhar))),vec2(-1.4),vec2(1.4))*${(.003/TEXSCALE.mult('estrada')).toFixed(5)}*perto*mix(mix(1.0,2.2,estradaPropria),5.0,estradaPedra);   // textura de pedra: bem mais funda
           float camada=0.;
-          for(int i=0;i<6;i++){
+          for(int i=0;i<6;i++){   // passo de 1/6 da profundidade
             float alt=texture2D(alturaEstrada,uvSolo).r;
             if(varianteEstrada>.5&&lama>.25)alt=mix(alt,texture2D(alturaLama,uvSolo).r,lama);
             if(camada<1.-alt){uvSolo-=passo;camada+=1./6.;}
@@ -687,8 +869,12 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
         float compactacao=usoEstrada*mix(.18,.40,smoothstep(.22,.79,manchas));
         vec4 corEstrada=mapTexelToLinear(texture2D(map,uvSolo));
         vec4 relevoEstrada=texture2D(normalMap,uvSolo);
+        if(estradaPedra>.5){   // pedra clara em cima, fresta escura: cada pedra se destaca
+          float h=texture2D(alturaEstrada,uvSolo).r;
+          corEstrada.rgb*=mix(1.0,mix(.45,1.35,smoothstep(.18,.72,h)),perto*.85+.15);
+        }
         if(varianteEstrada>.5){
-          float barro=max(compactacao,smoothstep(.13,.55,lama)*.82);
+          float barro=max(compactacao*(1.0-estradaPropria),smoothstep(.13,.55,lama)*.82);   // textura escolhida: o leito seco mantém a cor dela
           float poca=smoothstep(.43,.94,lama+compactacao*.12);
           corEstrada=mix(corEstrada,mapTexelToLinear(texture2D(estradaBarro,uvSolo*.82)),barro);
           relevoEstrada=mix(relevoEstrada,texture2D(estradaNBarro,uvSolo*.82),barro);
@@ -696,25 +882,57 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           relevoEstrada=mix(relevoEstrada,texture2D(estradaNLama,uvSolo*.82),poca*.92);
           relevoEstrada.a=mix(relevoEstrada.a,min(.34,relevoEstrada.a),poca*.92);
         }
-        float pistaTrilha=0.0,pistaDTrilha=0.0;
-        ${asfaltoEmenda?'':`if(pistaE.w>.5){   // estrada de terra ao nivel do chao: duas trilhas de roda (mais escuras, lisas), faixa central mais clara com mato/poeira e bordas misturadas ao solo
-          float pAd=abs(pistaE.x),pSg=pistaE.x<0.0?-1.0:1.0;
+        // terra vermelha/alaranjada (referências de estrada de chão), com manchas mais claras onde o leito está seco e batido
+        if(estradaPropria>.5)corEstrada.rgb*=1.18;   // textura da biblioteca: cor dela (um pouco mais clara, o jogo escurece)
+        else{
+          float tLum=mix(dot(corEstrada.rgb,vec3(.30,.59,.11)),.19,.55);   // menos contraste de pedra: leito batido
+          float tClaro=smoothstep(.38,.72,lamaRuidoV(xz*.19+3.7)*.7+lamaRuidoV(xz*1.1-9.1)*.3);
+          vec3 tCor=mix(vec3(1.62,.90,.54),vec3(1.85,1.24,.82),tClaro)*tLum*1.42;
+          corEstrada.rgb=mix(corEstrada.rgb,tCor,.94);
+        }
+        float trilha=0.0;vec2 trilhaG=vec2(0.0);
+        ${asfaltoEmenda?'':`{   // marcas feitas pelos pneus dos carros (estrada-terra.js)
+          float tAlc=1.0-smoothstep(70.0,94.0,distance(xz,trilhaFoco));
+          if(tAlc>.001){
+            const float te=.25/256.0;
+            vec2 tu=xz/256.0;
+            trilha=texture2D(trilhaMapa,tu).r*tAlc;
+            trilhaG=vec2(texture2D(trilhaMapa,tu+vec2(te,0.0)).r-texture2D(trilhaMapa,tu-vec2(te,0.0)).r,texture2D(trilhaMapa,tu+vec2(0.0,te)).r-texture2D(trilhaMapa,tu-vec2(0.0,te)).r)*tAlc;
+            float tGrao=lamaRuidoV(xz*7.0);
+            float tSulco=smoothstep(.04,.55,trilha);
+            corEstrada.rgb*=1.0-tSulco*mix(.20,.34,tGrao);
+            relevoEstrada.a=mix(relevoEstrada.a,.62,trilha*.6);
+          }
+        }
+        if(pistaE.w>.5){   // faixa central com mato só em estrada estreita; cascalho solto e capim junto às bordas (pistaE.w = meia largura)
+          float pAd=abs(pistaE.x),pBeira=pistaE.w-pAd;
           float pRuido=lamaRuidoV(xz*.9+11.3)*.55+lamaRuidoV(xz*3.7-4.1)*.3+lamaRuidoV(xz*13.0+2.2)*.15;
-          float pRaio=(pAd-.82)/.24;
-          pistaTrilha=exp(-pRaio*pRaio)*mix(.6,1.0,pRuido);
-          pistaDTrilha=pistaTrilha*(-2.0*pRaio/.24)*pSg;
-          float pCentro=1.0-smoothstep(.14,.52,pAd);
+          float pCentro=(1.0-smoothstep(.14,.52,pAd))*(1.0-smoothstep(2.8,4.0,pistaE.w))*(1.0-trilha);
           float pMato=smoothstep(.42,.78,lamaRuidoV(xz*1.4+5.7)*.6+lamaRuidoV(xz*5.1-1.3)*.4);
           float pSeca=1.0-smoothstep(.25,.72,lama);
           vec3 pLum=vec3(dot(corEstrada.rgb,vec3(.30,.59,.11)));
           vec3 pMatoCor=mix(vec3(.30,.33,.13),vec3(.20,.27,.10),pRuido)*(.55+pLum*1.3);
-          vec3 pPoeira=corEstrada.rgb*1.16+vec3(.012,.010,.006);
-          corEstrada.rgb=mix(corEstrada.rgb,mix(pPoeira,pMatoCor,pMato*pSeca*.78),pCentro*.85);
-          corEstrada.rgb*=1.0-.20*pistaTrilha;
-          corEstrada.rgb=mix(corEstrada.rgb,corEstrada.rgb*vec3(.9,.84,.78),pistaTrilha*.35);
+          corEstrada.rgb=mix(corEstrada.rgb,mix(corEstrada.rgb*1.14,pMatoCor,pMato*pSeca*.78),pCentro*.85);
+          float pSolto=(1.0-smoothstep(1.4,2.6,pBeira))*smoothstep(.5,1.1,pBeira)*(1.0-trilha);
+          corEstrada.rgb*=1.0+pSolto*(step(.72,lamaRuidoV(xz*11.0))*.45-.04);
           float pBorda=smoothstep(.55,1.0,coberturaEstrada)*(1.0-smoothstep(.0,.14,usoEstrada));
           corEstrada.rgb=mix(corEstrada.rgb,pMatoCor*.9,pBorda*.28*pMato);
         }`}
+        // buracos: rasos e secos no tempo bom; com chuva enchem de água barrenta e vão sumindo enquanto o chão seca
+        float buracoN=lamaRuidoV(xz*.27+31.7)*.66+lamaRuidoV(xz*.93-8.3)*.34;
+        float buraco=smoothstep(.69,.77,buracoN)*smoothstep(.45,.9,coberturaEstrada);
+        float agua=smoothstep(.22,.7,${rainR2()?'rmR.x':'umidadeEstrada'});
+        float lamina=agua*max(smoothstep(0.0,.025,buracoN-mix(.84,.705,agua))*smoothstep(.45,.9,coberturaEstrada),smoothstep(.34,.62,trilha)*smoothstep(.42,.62,lamaRuidoV(xz*.5+14.9)));
+        // buraco visível: a borda de um lado clareia e a do outro escurece, no mesmo lugar que a suspensão sente
+        {
+          const vec2 bL=vec2(.24,.18);   // metade do buraco no sol, metade na sombra: parece fundo, não mancha
+          float bG=(lamaRuidoV(xz*4.3+2.9)-.5)*.045;   // beirada quebrada
+          float bA=smoothstep(.68,.78,bG+lamaRuidoV((xz+bL)*.27+31.7)*.66+lamaRuidoV((xz+bL)*.93-8.3)*.34);
+          float bB=smoothstep(.68,.78,bG+lamaRuidoV((xz-bL)*.27+31.7)*.66+lamaRuidoV((xz-bL)*.93-8.3)*.34);
+          float bBorda=smoothstep(.645,.685,buracoN+bG)*(1.0-smoothstep(.685,.72,buracoN+bG));   // terra solta na beirada
+          float bK=min(estradaBuracos,1.4)*smoothstep(.45,.9,coberturaEstrada);
+          corEstrada.rgb*=1.0+bK*((bA-bB)*.38+bBorda*.12-buraco*.15);
+        }
         ${DET_ESTRADA_GLSL}
         float variacao=mix(.92,1.06,manchas)-compactacao*.08;
         float areiaNaBorda=sin(estradaMundo.x*6.1+sin(estradaMundo.z*2.7))*sin(estradaMundo.z*5.6);
@@ -762,7 +980,19 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           vec3 mapN=relevoEstrada.xyz*2.0-1.0;
           mapN.xy*=normalScale;
           normal=perturbNormal2Arb(-vViewPosition,normal,mapN,faceDirection);${asfaltoEmenda?'':`
-          if(pistaE.w>.5)normal=normalize(normal+(viewMatrix*vec4(pistaE.y*pistaDTrilha,0.0,pistaE.z*pistaDTrilha,0.0)).xyz*.05);   // trilhas de roda: ombros suaves (so shader)`}${deformarSolo?`
+          normal=normalize(normal+(viewMatrix*vec4(trilhaG.x,0.0,trilhaG.y,0.0)).xyz*1.8);   // sulco das marcas de pneu`}
+          if(estradaBuracos>.01){   // inclinação do buraco e da ondulação (mesmo campo de terraIrregular)
+            const float be=.18;vec2 bp=estradaMundo.xz;
+            vec3 h3;
+            for(int i=0;i<3;i++){
+              vec2 q=bp+(i==1?vec2(be,0.0):i==2?vec2(0.0,be):vec2(0.0));
+              float bn=lamaRuidoV(q*.27+31.7)*.66+lamaRuidoV(q*.93-8.3)*.34;
+              float v=(lamaRuidoV(q*.55+vec2(5.2,-3.4))-.5)*.075-smoothstep(.64,.80,bn)*.095;
+              if(i==0)h3.x=v;else if(i==1)h3.y=v;else h3.z=v;
+            }
+            vec2 grad=(h3.yz-h3.xx)/be*estradaBuracos;
+            normal=normalize(normal+(viewMatrix*vec4(-grad.x,0.0,-grad.y,0.0)).xyz*1.6);
+          }${deformarSolo?`
           normal=normalize(normal+(viewMatrix*vec4(-soilS.x,0.0,-soilS.y,0.0)).xyz*(1.0+mudK*1.6));`:''}
           if(mudK>.01){   // grumos arredondados (altura de ruído suave, gradiente por diferenças finitas), menos na poça lisa
             vec2 gp=estradaMundo.xz;const float ge=.045;
@@ -787,9 +1017,22 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
           float mudNv=clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
           totalEmissiveRadiance+=mudSky*(.02+.98*pow(1.0-mudNv,5.0))*mudPoca*.55;
         }
+        ${asfaltoEmenda?'lamina*=1.0-asfM;':''}
+        if(lamina>.001){   // água barrenta parada: lisa, nivelada e espelhando o céu
+          vec3 pocaCor=mix(vec3(.24,.11,.04),vec3(.34,.20,.09),lamaRuidoV(xz*.8+1.7));
+          diffuseColor.rgb=mix(diffuseColor.rgb,pocaCor,lamina);
+          roughnessFactor=mix(roughnessFactor,.04,lamina);
+          normal=normalize(mix(normal,normalize((viewMatrix*vec4(0.0,1.0,0.0,0.0)).xyz),lamina));
+          vec3 pocaCeu=${rainR2()?'rainSky':'vec3(.35,.42,.52)'};
+          #ifdef FD_LINEAR
+            pocaCeu=fdUnDisp(pocaCeu);
+          #endif
+          float pocaNv=clamp(dot(normal,normalize(vViewPosition)),0.0,1.0);
+          totalEmissiveRadiance+=pocaCeu*(.04+.96*pow(1.0-pocaNv,4.0))*lamina*.8;
+        }
         #include <lights_physical_fragment>`);
     };
-    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v10'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
+    material.customProgramCacheKey=()=> 'neon-estrada-terreno-v13'+(TEXSCALE.ativo?'-ts'+TEXSCALE.n:'')+(asfaltoEmenda?'-emenda':'')+(rainR2()?'-r2':'')+(deformarSolo?'-s2':'');
     material.needsUpdate=true;
     return material;
   }
@@ -862,7 +1105,7 @@ ${SOIL2_ON?`        // G7 (grama / terra solta): o capim pisado escurece e achat
     };
     return material;
   }
-  return {terreno,pedra,estrada,mediaLinear,detalheObjeto,detalheAsfalto};
+  return {terreno,pedra,estrada,estradaTextura,mediaLinear,detalheObjeto,detalheAsfalto};
 })();
 
 const umidadeVisual={valor:{value:0},chuva:{value:0},tempo:{value:0}};
@@ -884,6 +1127,19 @@ function lamaRuidoV(x,z){
   const ix=Math.floor(x),iz=Math.floor(z),fx=x-ix,fz=z-iz,ux=fx*fx*(3-2*fx),uz=fz*fz*(3-2*fz);
   const a=lamaHash(ix,iz),b=lamaHash(ix+1,iz),c=lamaHash(ix,iz+1),d=lamaHash(ix+1,iz+1);
   return (a+(b-a)*ux)*(1-uz)+(c+(d-c)*ux)*uz;
+}
+/* ESTRADA DE CHÃO ESBURACADA (só a suspensão sente: car-physics.js soma isto no ponto de cada roda). Os buracos são os MESMOS que o shader da pista desenha.
+   MAPDATA.estradaBuracos: 0 = lisa, 1 = normal, 2 = muito ruim. Textura pedregosa dá mais trepidação. */
+const ESTRADA_PEDRAS=/gravel|rock|stone|pebble|cobble|brita|pedra|ground0(78|81|85)/i;
+const estradaPedregosa=()=>ESTRADA_PEDRAS.test((typeof MAPDATA!=='undefined'&&MAPDATA.estradaTextura)||'');
+function terraIrregular(x,z){
+  const forca=typeof MAPDATA!=='undefined'&&MAPDATA.estradaBuracos!==undefined?+MAPDATA.estradaBuracos:1;
+  if(!(forca>0))return 0;
+  const n=lamaRuidoV(x*.27+31.7,z*.27+31.7)*.66+lamaRuidoV(x*.93-8.3,z*.93-8.3)*.34;
+  const t=Math.max(0,Math.min(1,(n-.64)/.16)),buraco=t*t*(3-2*t)*.095;              // até ~9 cm
+  const onda=(lamaRuidoV(x*.55+5.2,z*.55-3.4)-.5)*.075;                             // ondulação de ~2 m: o carro balança
+  const pedra=(lamaRuidoV(x*1.7-1.3,z*1.7+7.9)-.5)*(estradaPedregosa()?.05:.024);   // trepidação miúda
+  return forca*1.25*(onda+pedra-buraco);
 }
 function lamaCampo(x,z){
   const E=LAMA_RUIDO;
@@ -1061,6 +1317,23 @@ function gotasCarregar(){
   }
   return gotasReady;
 }
+/* a malha deformável cobre o terreno perto do jogador: leva junto a pintura do chão (só quando há pintura na janela) */
+function pinturaNaJanela(g){
+  const P=g.attributes.position,n=P.count;let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+  for(const i of [0,n-1]){x0=Math.min(x0,P.getX(i));x1=Math.max(x1,P.getX(i));z0=Math.min(z0,P.getZ(i));z1=Math.max(z1,P.getZ(i));}
+  let tem=false;
+  for(let z=z0;!tem&&z<=z1+1;z+=CS/2)for(let x=x0;!tem&&x<=x1+1;x+=CS/2)for(let k=0;k<TerrenoDetalhe.CANAIS;k++)if(TerrenoDetalhe.pintura(x,z,k)>0){tem=true;break;}
+  if(!tem&&!g.userData.pintada)return;
+  if(!g.attributes.aPaint){g.setAttribute('aPaint',new THREE.BufferAttribute(new Uint8Array(n*4),4,true));[3,3,2].forEach((t,i)=>g.setAttribute('aLib'+i,new THREE.BufferAttribute(new Uint8Array(n*t),t,true)));}
+  const alvos=[g.attributes.aPaint,g.attributes.aLib0,g.attributes.aLib1,g.attributes.aLib2],passo=.5;
+  const cache=new Map(),ler=(x,z)=>{const chave=Math.round(x/passo)*100000+Math.round(z/passo);let v=cache.get(chave);if(!v){v=[];for(let k=0;k<TerrenoDetalhe.CANAIS;k++)v.push(tem?TerrenoDetalhe.pintura(x,z,k):0);cache.set(chave,v);}return v;};
+  for(let i=0;i<n;i++){
+    const v=ler(P.getX(i),P.getZ(i));
+    for(let k=0;k<TerrenoDetalhe.CANAIS;k++){const a=k<4?0:1+((k-4)/3|0),c=k<4?k:(k-4)%3;alvos[a].array[i*alvos[a].itemSize+c]=v[k];}
+  }
+  for(const a of alvos)a.needsUpdate=true;
+  g.userData.pintada=tem;
+}
 function materialMolhado(material, retencao=1, poca=false, asfalto=false){
   if(!material?.isMeshStandardMaterial||material.transparent||materiaisMolhados.has(material))return material;
   gotasCarregar();
@@ -1185,7 +1458,7 @@ const marcasAreiaG6=(()=>{
         const superior=tx+tz<=1;
         const i0=superior?a:a+W1+1, i1=a+1,i2=a+W1;
         const u=superior?tx:1-tz,v=superior?tz:1-tx,w=1-u-v;
-        const h=HG[i0]*w+HG[i1]*u+HG[i2]*v;
+        const h=HG[i0]*w+HG[i1]*u+HG[i2]*v+TerrenoDetalhe.altura(x,z);
         position.setXYZ(i,x,h,z);
         uv.setXY(i,x*.10,z*.10);
         for(let k=0;k<3;k++){
@@ -1195,6 +1468,7 @@ const marcasAreiaG6=(()=>{
         }
       }
       for(const atributo of [position,normal,color,uv])atributo.needsUpdate=true;
+      pinturaNaJanela(malha.geometry);
       malha.geometry.computeBoundingSphere();
       malha.geometry.boundingSphere.radius+=.12;
       remontar=false;
@@ -1402,7 +1676,7 @@ const marcasSolo=SOIL2_ON?(()=>{
           const tx=malhaTx[i],a=linha+malhaIx[i],superior=tx+tz<=1;
           const i0=superior?a:a+W1+1,i1=a+1,i2=a+W1,u=superior?tx:1-tz,v=superior?tz:1-tx,w=1-u-v;
           const x=ox+malhaCoord[i];
-          const h=HG[i0]*w+HG[i1]*u+HG[i2]*v;if(h<ymin)ymin=h;if(h>ymax)ymax=h;
+          const h=HG[i0]*w+HG[i1]*u+HG[i2]*v+TerrenoDetalhe.altura(x,z);if(h<ymin)ymin=h;if(h>ymax)ymax=h;
           pa[o3]=x;pa[o3+1]=h;pa[o3+2]=z;
           ua[o2]=x*.10;ua[o2+1]=z*.10;
           const n0=i0*3,n1=i1*3,n2=i2*3;
@@ -1411,6 +1685,7 @@ const marcasSolo=SOIL2_ON?(()=>{
         }
       }
       for(const atributo of [position,normal,color,uv])atributo.needsUpdate=true;
+      pinturaNaJanela(malha.geometry);
       const bs=malha.geometry.boundingSphere||(malha.geometry.boundingSphere=new THREE.Sphere());   // esfera envolvente calculada junto com o laço (sem varrer 83 mil vértices de novo)
       bs.center.set(ox+lado/2,(ymin+ymax)/2,oz+lado/2);bs.radius=Math.hypot(lado/2,lado/2,(ymax-ymin)/2)+.2;
       remontar=false;

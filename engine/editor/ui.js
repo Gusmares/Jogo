@@ -48,7 +48,7 @@ async function thumbPump() {
 }
 
 /* ---------------- biblioteca ---------------- */
-let libTab = 'prefab';
+let libTab = 'model';
 const VEHICLE_CATALOG_GROUPS = {
   standard: 'Carros de rua', sport: 'Esportivos', service: 'Veículos de serviço',
   truck: 'Caminhões', bus: 'Ônibus', motorcycle: 'Motos', other: 'Outros veículos'
@@ -56,8 +56,6 @@ const VEHICLE_CATALOG_GROUPS = {
 const KIND_NAME = { car: 'Carros', bike: 'Motos', bus: 'Ônibus e caminhões', object3d: 'Modelos 3D importados (FBX, GLB, OBJ…)', object: 'Objetos do GTA SA (DFF)', prop: 'Armas e acessórios' };
 function libItems() {
   const q = $e('edLibSearch').value.trim().toLowerCase(), m = s => !q || s.toLowerCase().includes(q);
-  if (libTab === 'prefab') return Object.entries(MAP_PREFABS).filter(([k, v]) => m(v.name + ' ' + v.cat)).map(([k, v]) => ({ key: 'p:' + k, cat: v.cat, name: v.name, tpl: { type: 'prefab', ref: k },
-    thumb: () => mapBuildObject({ type: 'prefab', ref: k }) }));
   const kinds = libTab === 'model' ? ['object3d', 'object', 'prop'] : ['car', 'bike', 'bus'];
   const group = model => {
     if (libTab !== 'vehicle') return model.cat || KIND_NAME[model.kind] || model.kind;
@@ -195,10 +193,12 @@ let inspId = null;
 function renderInspector() {
   { const a = document.activeElement;                       // digitando num campo: não recria o painel (perderia o cursor)
     if (inspId && inspId === ED.sel && !ED.placing && a && $e('edInspector').contains(a) && (a.type === 'number' || a.type === 'text')) return refreshInspectorNumbers(); }
-  const box = $e('edInspector'), id = ED.sel, def = id && edDef(id); inspId = id; box.textContent = '';
+  const box = $e('edInspector'), id = ED.sel, def = id && edDef(id); inspId = id;
+  const rolagem = TT.on ? [box.scrollTop, (box.querySelector('.ed-tintas-lista') || {}).scrollTop || 0] : null;   // escolher uma textura não volta a lista ao começo
+  box.textContent = '';
   if (AE.on) return renderAnimPanel(box);
   if (SK.on) return renderSocketPanel(box);
-  if (TT.on) return renderTerrainPanel(box);
+  if (TT.on) { renderTerrainPanel(box); const l = box.querySelector('.ed-tintas-lista'); box.scrollTop = rolagem[0]; if (l) l.scrollTop = rolagem[1]; return; }
   if (VB.on) return renderVegPanel(box);
   if (ED.placing) { box.append(el('p', { class: 'ed-empty' }, 'Colocando: ', el('b', {}, edLabel(ED.placing.def)), '. Clique no mapa. R gira 15°, Shift+clique coloca vários, Esc ou botão direito cancela.')); return; }
   if (ED.selection.size > 1) {
@@ -227,15 +227,19 @@ function renderInspector() {
       const names = { w: 'Largura (m)', h: 'Altura (m)', d: 'Profundidade (m)', r: 'Raio (m)', lados: 'Lados', andares: 'Andares', mat: 'Material', color: 'Cor', telhado: 'Telhado', copa: 'Copa' };
       for (const [k, spec] of Object.entries(F.params)) {
         if (Array.isArray(spec)) box.append(el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, names[k] || k), numField('↔', p[k], v => upd(() => setP(k, v)), { min: spec[1], max: spec[2], step: spec[3] })));
-        else if (k === 'mat') box.append(field(names[k], selectInput(Object.entries(MAP_SURFACES).map(([v, s]) => [v, s.name]), p[k], v => setP(k, v))));
+        else if (k === 'mat') box.append(field(names[k], selectInput(Object.entries(MAP_SURFACES).map(([v, s]) => [v, s.name]), p[k], v => setP(k, v))), el('div', { class: 'ed-actions' }, el('button', { onclick: openMaterials }, 'Mais materiais…')), mlAjustesUI(p[k], false) || '');
         else box.append(field(names[k] || k, colorInput(p[k], v => upd(() => setP(k, v)))));
       }
     }
+    if (def.ref === 'via-spline' && def.p && def.p.tipo === 'terra') box.append(el('h4', {}, 'Chão'), chaoEstradaUI(), chaoBuracosUI());
     if (def.ref === 'via-spline') renderSinaisSection(box, def);
     const f = mapFlags(def);
     box.append(el('h4', {}, 'No jogo'), el('div', { class: 'ed-checks' },
-      check('Colide', f.solid, v => { def.solid = v; }, 'Carros e pessoas batem nele (caixa alinhada aos eixos)'),
+      check('Colide', f.solid, v => { def.solid = v; }, def.type === 'gltf' && !def.veg ? 'Colisão automática pela forma do modelo' : 'Carros e pessoas batem nele (caixa alinhada aos eixos)'),
       f.surf ? check('Pisável', f.walk, v => { def.walk = v; }, 'Carros e pessoas andam por cima (rampas e pisos)') : null));
+    const raizSel = def.type === 'gltf' && !def.veg && !def.batch ? ED.roots.get(def.id) : null;
+    if (raizSel) box.append(el('div', { class: 'ed-checks' }, check('Ajustar o terreno ao modelo', mapTerrenoLigado(raizSel, def), v => { def.terreno = v; }, 'O chão sobe/desce até encostar no modelo. Desligado, ele fica onde está e o terreno é livre.')));
+    if (def.type === 'gltf' && !def.veg) box.append(el('div', { class: 'ed-actions' }, el('button', { onclick: () => edVerColisao(def.id) }, 'Ver colisão')));
   }
   if (kind === 'vehicle') {
     const opts = ED.models.filter(m => ['car', 'bike', 'bus'].includes(m.kind)).map(m => [m.id, m.name]);
@@ -283,22 +287,86 @@ function renderWorldInspector(box, id) {
     Object.keys(cur).length ? el('button', { onclick: () => edWorldRestore(wid) }, 'Restaurar original') : null,
     el('button', { class: 'danger', onclick: edDelete, title: 'Del' }, 'Apagar')));
 }
+/* bloco que abre e fecha (lembra se estava aberto quando o painel é recriado) */
+const ED_ABERTOS = new Set();
+function dobra(titulo, ...filhos) {
+  const d = el('details', { class: 'ed-dobra' }, el('summary', {}, titulo), ...filhos.filter(Boolean));
+  d.open = ED_ABERTOS.has(titulo); d.addEventListener('toggle', () => { if (d.open) ED_ABERTOS.add(titulo); else ED_ABERTOS.delete(titulo); });
+  return d;
+}
 function renderTerrainPanel(box) {
-  box.append(el('div', { class: 'ed-insp-head' }, el('b', {}, 'Esculpir terreno'), el('small', {}, 'B liga/desliga · Esc sai')));
-  const brushes = el('div', { class: 'ed-brushes' }, Object.entries(TT_BRUSHES).map(([k, n]) => el('button', { class: TT.brush === k ? 'on' : '', onclick: () => { TT.brush = k; renderInspector(); } }, n)));
+  const pintar = TT.brush === 'paint';
+  if (!pintar) TT.ultimoRelevo = TT.brush;
+  const usar = k => { TT.brush = k; renderInspector(); };
   const slider = (label, key, min, max, step, unit) => { const v = el('span', { class: 'ed-sv' }, TT[key] + ' ' + unit), r = el('input', { type: 'range', min, max, step, value: TT[key] });
     r.addEventListener('input', () => { TT[key] = +r.value; v.textContent = TT[key] + ' ' + unit; ttRing(); }); return el('div', { class: 'ed-field' }, el('span', { class: 'ed-lab' }, label), el('div', { class: 'ed-slider' }, r, v)); };
-  const mtn = TT.brush !== 'mountain' ? null : el('div', {}, el('h4', {}, 'Montanha procedural'),
-    el('div', { class: 'ed-brushes' }, Object.entries({ pico: 'Pico', cordilheira: 'Cordilheira', colina: 'Colina', planalto: 'Planalto' }).map(([k, n]) => el('button', { class: TT.mKind === k ? 'on' : '', onclick: () => { TT.mKind = k; renderInspector(); } }, n))),
-    slider('Altura', 'mHeight', 5, 400, 5, 'm'), slider('Rugosidade', 'mRough', 0, 1, 0.05, ''), slider('Semente', 'mSeed', 1, 999, 1, ''), TT.mKind === 'cordilheira' ? slider('Direção', 'mAngle', 0, 180, 5, '°') : null,
-    el('p', { class: 'ed-hint' }, 'Um clique carimba uma montanha no tamanho do pincel (tamanho = largura da base). Mude a semente para outra forma; Shift cava. Desfazer (Ctrl+Z) remove o carimbo; as vias refazem o encaixe no relevo.'));
-  const pnt = TT.brush !== 'paint' ? null : el('div', {}, el('h4', {}, 'Material (PBR)'),
-    el('div', { class: 'ed-brushes' }, Object.entries(TT_PAINT_MATS).map(([k, n]) => el('button', { class: TT.pMat === k ? 'on' : '', onclick: () => { TT.pMat = k; renderInspector(); } }, n))),
-    el('p', { class: 'ed-hint' }, 'Passe o pincel para forçar o material do chão (terra, rocha ou grama) por cima do automático; Shift ou Apagar devolve ao automático. Força controla a velocidade. Desfazer funciona; vale no jogo ao salvar.'));
-  box.append(...[brushes, mtn, pnt, slider('Tamanho', 'radius', 4, 240, 1, 'm'), TT.brush === 'mountain' ? null : slider('Força', 'strength', 0.5, 40, 0.5, 'm/s')].filter(Boolean),
-    el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe sobre o terreno. Shift inverte (subir ↔ descer). [ e ] mudam o tamanho. Nivelar usa a altura de onde você começou. Baixar o chão abaixo do mar vira água; subir no mar cria terra.'),
-    el('p', { class: 'ed-hint' }, 'Árvores e grama se acomodam ao relevo novo quando o mundo recarrega (salvar e abrir de novo, ou testar no jogo). Prédios e ruas não sobem junto: deixe a cidade plana.'),
-    el('div', { class: 'ed-actions' }, el('button', { onclick: ttResetAll }, 'Relevo original'), el('button', { class: 'primary', onclick: () => ttSetOn(false) }, 'Concluir')));
+  box.append(el('div', { class: 'ed-insp-head' }, el('b', {}, 'Terreno'), el('small', {}, 'B liga/desliga · Esc sai · [ ] tamanho')),
+    el('div', { class: 'ed-abas' },
+      el('button', { class: pintar ? '' : 'on', onclick: () => usar(TT.ultimoRelevo || 'raise') }, 'Esculpir'),
+      el('button', { class: pintar ? 'on' : '', onclick: () => usar('paint') }, 'Pintar')));
+  const tamanho = slider('Tamanho', 'radius', 0.5, 240, 0.5, 'm');
+  if (pintar) renderPintura(box, tamanho, slider('Força', 'strength', 0.5, 40, 0.5, ''));
+  else {
+    const mtn = TT.brush !== 'mountain' ? null : el('div', {}, el('h4', {}, 'Montanha procedural'),
+      el('div', { class: 'ed-brushes' }, Object.entries({ pico: 'Pico', cordilheira: 'Cordilheira', colina: 'Colina', planalto: 'Planalto' }).map(([k, n]) => el('button', { class: TT.mKind === k ? 'on' : '', onclick: () => { TT.mKind = k; renderInspector(); } }, n))),
+      slider('Altura', 'mHeight', 5, 400, 5, 'm'), slider('Rugosidade', 'mRough', 0, 1, 0.05, ''), slider('Semente', 'mSeed', 1, 999, 1, ''), TT.mKind === 'cordilheira' ? slider('Direção', 'mAngle', 0, 180, 5, '°') : null,
+      el('p', { class: 'ed-hint' }, 'Um clique carimba uma montanha no tamanho do pincel. Mude a semente para outra forma; Shift cava.'));
+    box.append(...[el('div', { class: 'ed-brushes' }, Object.entries(TT_BRUSHES).filter(([k]) => k !== 'paint').map(([k, n]) => el('button', { class: TT.brush === k ? 'on' : '', onclick: () => usar(k) }, n))),
+      mtn, tamanho, mtn ? null : slider('Força', 'strength', 0.5, 40, 0.5, 'm/s'),
+      dobra('Como esculpir',
+        el('p', { class: 'ed-hint' }, 'Segure o botão esquerdo e passe sobre o terreno. Shift inverte (subir ↔ descer). Nivelar usa a altura de onde você começou.'),
+        el('p', { class: 'ed-hint' }, 'Pincel de até 16 m trabalha em detalhe fino (meio metro); maior que isso mexe no relevo geral, que as vias acompanham. Abaixo do mar vira água.'),
+        el('p', { class: 'ed-hint' }, 'Árvores e grama se acomodam quando o mundo recarrega. Prédios não sobem junto: deixe a cidade plana.')),
+      el('div', { class: 'ed-actions' }, el('button', { onclick: ttResetAll }, 'Relevo original'))].filter(Boolean));
+  }
+  box.append(el('div', { class: 'ed-actions' }, el('button', { class: 'primary', onclick: () => ttSetOn(false) }, 'Concluir')));
+}
+/* chão que vale para o mapa todo: textura da estrada de chão e grama natural (campos estradaTextura / gramaNatural do mapa) */
+function edAplicarChao() {
+  const m = ED.map; if (!m) return;
+  if (MAPDATA.estradaTextura !== m.estradaTextura || MAPDATA.estradaBuracos !== m.estradaBuracos) { MAPDATA.estradaTextura = m.estradaTextura; MAPDATA.estradaBuracos = m.estradaBuracos; soloPBR.estradaTextura(); }
+  if (MAPDATA.gramaNatural !== m.gramaNatural) { MAPDATA.gramaNatural = m.gramaNatural; TerrenoMateriais.refazer(); }
+}
+function chaoEstradaUI() {
+  const opcoes = [['', 'Clara (padrão)'], ...ML.instalados.filter(m => ['Terra', 'Rochas'].includes(mlCategoria(m.nome))).map(m => [m.id, m.nome]), ['vermelha', 'Vermelha (antiga)']];
+  const s = el('select', { 'data-chao': 'estrada' }, opcoes.map(([v, t]) => el('option', { value: v, selected: v === (ED.map.estradaTextura || '') }, t)));
+  s.addEventListener('change', () => { edChange(() => { if (s.value) ED.map.estradaTextura = s.value; else delete ED.map.estradaTextura; }); edAplicarChao(); });
+  return el('div', { class: 'ed-field', title: 'Vale para todas as estradas de chão do mapa' }, el('span', { class: 'ed-lab' }, 'Estrada de chão'), s);
+}
+function chaoBuracosUI() {
+  const valor = () => ED.map.estradaBuracos !== undefined ? ED.map.estradaBuracos : 1, texto = n => n ? Math.round(n * 100) + '%' : 'lisa';
+  const v = el('span', { class: 'ed-sv' }, texto(valor())), r = el('input', { type: 'range', min: 0, max: 2, step: 0.1, value: valor(), 'data-chao': 'buracos' });
+  r.addEventListener('input', () => { v.textContent = texto(+r.value); });
+  r.addEventListener('change', () => { edChange(() => { if (+r.value === 1) delete ED.map.estradaBuracos; else ED.map.estradaBuracos = +r.value; }); edAplicarChao(); });
+  return el('div', { class: 'ed-field', title: 'Buracos e ondulações das estradas de chão: o que a suspensão do carro sente no jogo' }, el('span', { class: 'ed-lab' }, 'Buracos'), el('div', { class: 'ed-slider' }, r, v));
+}
+function chaoGramaUI() {
+  const c = el('input', { type: 'checkbox', 'data-chao': 'grama' }); c.checked = ED.map.gramaNatural !== false;
+  c.addEventListener('change', () => { edChange(() => { if (c.checked) delete ED.map.gramaNatural; else ED.map.gramaNatural = false; }); edAplicarChao(); });
+  return el('label', { class: 'ed-mat-marca', title: 'Espalha Grass 005, Ground 037 e Grass 004 em manchas pelo gramado do mapa' }, c, 'Grama com as texturas baixadas');
+}
+/* aba Pintar: o que pintar (cartões com nome), o pincel e os ajustes da textura escolhida */
+function renderPintura(box, tamanho, forca) {
+  const escolher = k => { TT.pMat = k; renderInspector(); };
+  const cartao = (k, nome, amostra) => el('button', { class: TT.pMat === k ? 'on' : '', title: nome, 'data-mat': k, onclick: () => escolher(k) }, amostra, el('span', {}, nome));
+  const cor = k => el('i', { class: k === 'semCapim' || k === 'limpar' ? 'ed-am-vazio ed-am-' + k : 'ed-am-' + k });
+  const lista = el('div', { class: 'ed-tintas ed-tintas-lista' }, ML.instalados.map(m => {
+    const c = cartao(m.id, m.nome, el('img', { src: 'assets/materiais/' + m.id + '/' + m.mapas.cor, alt: '', loading: 'lazy' })); c.dataset.nome = m.nome; return c;
+  }));
+  box.append(...[
+    el('h4', {}, 'Pincel'), tamanho, forca,
+    el('h4', {}, 'Chão do jogo'),
+    el('div', { class: 'ed-tintas ed-tintas-basicas' }, ['terra', 'rocha', 'grama', 'semCapim', 'limpar'].map(k => cartao(k, k === 'semCapim' ? 'Capim' : k === 'limpar' ? 'Apagar' : TT_PAINT_MATS[k], cor(k)))),
+    el('h4', {}, 'Texturas 3D (' + ML.instalados.length + ')'),
+    ML.instalados.length ? mlFiltro(lista) : el('p', { class: 'ed-hint' }, 'Nenhuma textura ainda.'),
+    ML.instalados.length ? lista : null,
+    el('div', { class: 'ed-actions' }, el('button', { onclick: openMaterials }, '+ Baixar ou importar')),
+    mlAjustesUI(TT.pMat, true),
+    el('h4', {}, 'Mapa todo'), chaoEstradaUI(), chaoBuracosUI(), chaoGramaUI(),
+    dobra('Como pintar',
+      el('p', { class: 'ed-hint' }, 'Escolha um cartão e passe o pincel no chão com o botão esquerdo. Shift apaga. Ctrl+Z desfaz. Vale no jogo ao salvar.'),
+      el('p', { class: 'ed-hint' }, 'Terra e rocha também tiram o capim alto. Cada mapa aceita até 8 texturas da biblioteca no chão. A profundidade 3D aparece de perto (até uns 25 m).'))
+  ].filter(Boolean));
 }
 /* o gizmo mexeu: só atualiza os números (sem recriar o painel) */
 function refreshInspectorNumbers() {
@@ -343,7 +411,7 @@ function openPlan() {
   };
   const reset = () => { if (!confirm('Voltar a planta e os marcos para os do jogo original?')) return; edChange(() => { delete ED.map.layouts; delete ED.map.landmarks; }); closeModal(); edSave().then(ok => ok && location.reload()); };
   wrap.append(tabs, el('div', { class: 'ed-plan-body' }, gridBox, pal),
-    el('p', { class: 'ed-hint' }, 'Cada quadrado é um quarteirão (56 m) entre as ruas. Pinte com o tipo escolhido (dá para arrastar). Os prédios de cada tipo são gerados pelo jogo; para detalhes use a biblioteca de objetos. Norte para cima, como no mapa do jogo. Mudar a planta sorteia de novo os prédios da cidade.'),
+    el('p', { class: 'ed-hint' }, 'Cada quadrado é um quarteirão (56 m) entre as ruas. Pinte com o tipo escolhido (dá para arrastar). Os prédios de cada tipo são gerados pelo jogo; para detalhes use a biblioteca de Modelos. Norte para cima, como no mapa do jogo. Mudar a planta sorteia de novo os prédios da cidade.'),
     el('div', { class: 'ed-actions' }, el('button', { onclick: reset }, 'Planta original'), el('span', { class: 'ed-spacer' }), el('button', { onclick: closeModal }, 'Cancelar'), el('button', { class: 'primary', onclick: apply }, 'Aplicar (salva e recarrega o mundo)')));
   modal('Planta da cidade', wrap, true); draw();
 }
@@ -496,7 +564,7 @@ function edUiStart() {
     edViaRedesenhar();
   });
   $e('edPlayInterior').addEventListener('click', () => edPlay(undefined, 'interior'));
-  $e('edPlan').addEventListener('click', openPlan); $e('edExport').addEventListener('click', openExport); $e('edTerrain').addEventListener('click', () => ttSetOn(!TT.on)); $e('edVeg').addEventListener('click', () => vbSetOn(!VB.on)); edOn('terrain', renderInspector); $e('edImport').addEventListener('click', openImport3D);
+  $e('edPlan').addEventListener('click', openPlan); $e('edExport').addEventListener('click', openExport); $e('edTerrain').addEventListener('click', () => ttSetOn(!TT.on)); $e('edVeg').addEventListener('click', () => vbSetOn(!VB.on)); edOn('terrain', renderInspector); $e('edImport').addEventListener('click', openImport3D); $e('edMaterials').addEventListener('click', openMaterials); mlCarregar().then(renderInspector); edOn('history', edAplicarChao);
   $e('edModalClose').addEventListener('click', closeModal); $e('edModal').addEventListener('pointerdown', e => { if (e.target === $e('edModal')) closeModal(); });
   $e('edModal').addEventListener('keydown', e => { if (e.code === 'Escape') closeModal(); });
   const weather=$e('edWeather'), hr=$e('edHour');

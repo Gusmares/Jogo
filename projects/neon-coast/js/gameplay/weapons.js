@@ -136,7 +136,7 @@ function shootRay(ox, oy, oz, dx, dy, dz, maxT) {
     let g; if (inCity(x, z, 0)) g = 0.3; else g = Hq(x, z);
     if (y < g) { consider(t, y < waterLevelAt(x, z) + 0.05 && Hq(x, z) < waterLevelAt(x, z) ? 'water' : 'ground'); break; }
     if (hz < 1e-4) continue;
-    for (const b of nearby(x, z)) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && y < (b.h || 10) + g) { consider(t, 'wall'); t = res.t; break; }
+    for (const b of nearby(x, z)) if (x > b.x0 && x < b.x1 && z > b.z0 && z < b.z1 && (b.malha ? y > b.y0 && y < b.h : y < (b.h || 10) + g)) { consider(t, 'wall'); t = res.t; break; }
   }
   res.x = ox + dx * res.t; res.y = oy + dy * res.t; res.z = oz + dz * res.t; return res;
 }

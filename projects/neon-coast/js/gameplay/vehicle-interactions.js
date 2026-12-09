@@ -267,7 +267,7 @@
     return {
       ground: (x, z) => carGroundHeight(x, z),
       blocked(x, z, r) {
-        if (typeof nearby === 'function') for (const b of nearby(x, z)) { const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1); if ((x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r) return true; }
+        if (typeof nearby === 'function') for (const b of nearby(x, z)) { if (b.malha && !MeshCollider.barra(b, carGroundHeight(x, z))) continue; const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1); if ((x - cx) * (x - cx) + (z - cz) * (z - cz) < r * r) return true; }
         for (const o of cars) { if (o === c) continue; const dx = x - o.x, dz = z - o.z, reach = o.len * 0.5 + 2; if (dx * dx + dz * dz > reach * reach) continue; for (const [cx, cz] of carCircles(o)) if (hyp(x - cx, z - cz) < r + (o.cr || 0.9)) return true; }
         return false;
       },

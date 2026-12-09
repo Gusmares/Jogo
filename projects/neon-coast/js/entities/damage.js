@@ -471,6 +471,7 @@ function updateDamageEffects(dt) {
   updateVehicleSmoke(dt, dryness);
   updateDestruction(dt);
   updateSkidEffects(dt, dryness);
+  if (typeof terraTrilhas !== 'undefined') terraTrilhas.atualizar(cars, camera);   // marcas dos pneus na estrada de chão
   for (const c of cars) { if (c.dmgCd > 0) c.dmgCd -= dt; if (c.scrapeCd > 0) c.scrapeCd -= dt; }
   for (let i = deformedCars.length - 1; i >= 0; i--) if (!cars.includes(deformedCars[i])) deformedCars.splice(i, 1);
   for (let i = wheelDebris.length - 1; i >= 0; i--) {

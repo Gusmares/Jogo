@@ -204,13 +204,22 @@ function paginaFit(FX) {
           if (m.roadLivre) { J.portasEstrutura++; continue; }   // porta em ponte/cabeceira (passo 5)
           const mista = e.portas.some(q => q.pf.tipo === 'terra') && e.portas.some(q => q.pf.tipo !== 'terra');
           const tx = m.roadNormal[1], tz = -m.roadNormal[0], f = a.dir;     // sentido do eixo para FORA do cruzamento
-          for (const t of [.2, .5, .8]) {
+          for (const t of e.pistas ? [] : [.2, .5, .8]) {   // via preferencial: o remendo fica escondido sob as pistas; a junta visivel e o fim da via secundaria (abaixo)
             const px = bordas[0][0] + (bordas[1][0] - bordas[0][0]) * t, pz = bordas[0][1] + (bordas[1][1] - bordas[0][1]) * t;
             const yv = altura(meshesVia, px + tx * f * .05, pz + tz * f * .05), yp = altura(remMeshes, px - tx * f * .05, pz - tz * f * .05);
             if (yv === null || yp === null) { J.semAcerto++; continue; }
             (mista ? J.degrauMisto : terra ? J.degrauTerra : J.degrauAsfalto).push(Math.abs(yp - yv)); J.piores.push({ junta: jid, via: pf.id !== undefined ? pf.id : a.roadId, tipo: pf.tipo, t, yv: fmt(yv), yp: fmt(yp), passo: fmt(Math.abs(yp - yv)) });
           }
           ys.push(m.y + .065 + m.roadElevacaoEmenda);
+        }
+        for (const q of e.paradas || []) {
+          const fim = q.s - q.dir * .9, m = roadsAmostraNoCorte(q.pf, fim), tx = m.roadNormal[1] * q.dir, tz = -m.roadNormal[0] * q.dir;
+          for (const l of [-.3, 0, .3]) {
+            const px = m.x + m.roadNormal[0] * l * q.pf.largura, pz = m.z + m.roadNormal[1] * l * q.pf.largura;
+            const yv = altura(meshesVia, px + tx * .05, pz + tz * .05), yp = altura(remMeshes, px - tx * .05, pz - tz * .05);
+            if (yv === null || yp === null) { J.semAcerto++; continue; }
+            J.degrauAsfalto.push(Math.abs(yp - yv)); J.piores.push({ junta: jid, via: 'fim da secundaria', tipo: q.pf.tipo, t: l, yv: fmt(yv), yp: fmt(yp), passo: fmt(Math.abs(yp - yv)) });
+          }
         }
         if (ys.length > 1) J.desnivelBracos.push(Math.max(...ys) - Math.min(...ys));
       }

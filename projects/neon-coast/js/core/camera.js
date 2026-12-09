@@ -51,8 +51,12 @@ function updateCamera(dt){
     const shoulder=aimK*0.62;camTarget.set(player.x-Math.cos(cam.a)*shoulder,player.y+ty,player.z+Math.sin(cam.a)*shoulder);   // ombro direito: a câmera e o ponto de mira ficam deslocados para o lado
   }
   const cp=Math.cos(cam.p),sp=Math.sin(cam.p),q={x:camTarget.x-Math.sin(cam.a)*dist*cp,z:camTarget.z-Math.cos(cam.a)*dist*cp};
-  pushOut(q,0.9,nearby(q.x,q.z));
+  pushOut(q,0.9,nearby(q.x,q.z).filter(b=>!b.malha));
   camera.position.set(q.x,Math.max(Hq(q.x,q.z)+0.7,camTarget.y+dist*sp),q.z);
+  if(MESH_COL&&MESH_COL.size){   // dentro/perto de modelo 3D: a câmera se aproxima em vez de atravessar parede ou teto
+    const e=camera.position,t=MESH_COL.clear(camTarget.x,camTarget.y,camTarget.z,e.x,e.y,e.z);
+    if(t<1){e.lerpVectors(camTarget,e,Math.max(0.1,t-0.04));setCameraNear(0.15);}
+  }
   if(shake>0.01){camera.position.x+=(Math.random()-0.5)*shake*0.5;camera.position.y+=(Math.random()-0.5)*shake*0.5;shake*=Math.exp(-dt*5);}
   camera.lookAt(camTarget);
   if(window.__camHook)window.__camHook(camera);      // gancho de depuração (câmera livre nos testes)

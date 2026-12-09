@@ -17,6 +17,7 @@ module.exports = function engineApi(opts) {
   const characters = require(path.join(__dirname, 'character-api.js'))({ root, send, body });      // Character Dynamics: /__engine/character* (comandos character.*, rig.*, ik.*, interaction.*, scenario.*)
   const neon = require(path.join(__dirname, 'neon-api.js'))({ root, send, body });      // painel Tecnologia: /__engine/neon-* (LOD de objetos, benchmarks, bibliotecas)
   const characterLibrary = require(path.join(__dirname, 'character-library-api.js'))({ root, send, body });      // Biblioteca de personagens: /__engine/character-library* (registro data/characters/index.json)
+  const materials = require(path.join(__dirname, 'material-api.js'))({ root, send, body, abrirSite: opts.abrirSite });      // Biblioteca de materiais PBR: /__engine/materials*
   const SOCKETS_FILE = path.join(root, 'data', 'sockets.json'), { socketsValidate, LIM: SOCKETS_LIM } = require(path.join(engineTools, 'sockets-validate.js'));      // caminho FIXO: nunca vem do cliente
   const ANIM_DIR = path.join(root, 'data', 'anims'), ANIM_BAK = path.join(root, 'data', '.backup', 'anims'), AV = require(path.join(engineTools, 'anim-validate.js')), AB = require(path.join(engineTools, 'anim-bake.js'));      // caminhos FIXOS: o cliente só manda o id [a-z0-9_-]
   const WEAPON_ANIMS_FILE = path.join(root, 'data', 'weapon-anims.json'), WEAPON_ANIMS_SLOTS = ['pose', 'walk', 'fire', 'reload'];
@@ -190,6 +191,7 @@ module.exports = function engineApi(opts) {
       if (route === 'ping') return send(res, 200, { ok: true, desktop, root: desktop ? root : undefined });
       if (route === 'project') return send(res, 200, { ok: true, root: desktop ? root : undefined, folder: path.basename(root), manifest: P.readManifest(root), projects: P.listProjects().map(p => ({ name: p.name, folder: path.basename(p.root), root: desktop ? p.root : undefined, current: path.resolve(p.root) === path.resolve(root) })), recent: opts.recent ? opts.recent() : [] });
       if (route === 'runtime-state' && req.method === 'GET') return send(res, 200, { ok: true, state: runtimeSnapshot && Date.now() - runtimeSnapshot.sentAt < 10000 ? runtimeSnapshot : null });
+      if (await materials(req, res, route)) return;
       if (await neon(req, res, route)) return;
       if (await vehicles(req, res, route)) return;
       if (await characterLibrary(req, res, route)) return;      // antes de characters: o prefixo character-library* é desta biblioteca

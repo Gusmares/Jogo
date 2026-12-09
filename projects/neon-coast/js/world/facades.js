@@ -60,6 +60,25 @@ FACADE.office=materialMolhado(new THREE.MeshStandardMaterial({
   emissive:0xffe4c1,emissiveIntensity:0,metalness:.28,roughness:.74
 }),.52);
 bMats.push(FACADE.office);
+/* o vidro do pacote é preto e liso como espelho (sem nada para refletir ficava um buraco preto): ganha cor de vidro e reflete um céu simples */
+function ceuDoVidro() {
+  const face = (de, ate) => { const cv = mkCanvas(64, 64), g = cv.getContext('2d'), gr = g.createLinearGradient(0, 0, 0, 64); de.forEach((c, i) => gr.addColorStop(ate[i], c)); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return cv; };
+  const lado = face(['#6f9fd8', '#e8f0f6', '#8d9284', '#5c604f'], [0, .5, .54, 1]), cima = face(['#6f9fd8', '#6f9fd8'], [0, 1]), baixo = face(['#5c604f', '#5c604f'], [0, 1]);
+  const t = new THREE.CubeTexture([lado, lado, cima, baixo, lado, lado]); t.encoding = THREE.sRGBEncoding; t.needsUpdate = true; return t;
+}
+/* onde a rugosidade do pacote é quase zero é vidro: pinta o vidro na cor e marca como refletivo; a alvenaria quase preta vira concreto claro */
+function vidroDoEscritorio(cor, rugosa) {
+  const T = 1024, ler = img => { const cv = mkCanvas(T, T), g = cv.getContext('2d'); g.drawImage(img, 0, 0, T, T); return { cv, g, d: g.getImageData(0, 0, T, T) }; };
+  const c = ler(cor.image), r = ler(rugosa.image), m = ler(rugosa.image), C = c.d.data, R = r.d.data, M = m.d.data;
+  for (let i = 0; i < C.length; i += 4) {
+    const vidro = R[i + 1] < 40, v = (i >> 2) / T | 0;
+    if (vidro) { const k = 1 - (v % 28) / 90; C[i] = 112 * k; C[i + 1] = 146 * k; C[i + 2] = 172 * k; R[i] = R[i + 1] = R[i + 2] = 30; }
+    else { const l = (C[i] + C[i + 1] + C[i + 2]) / 3 * 0.7 + 150; C[i] = Math.min(255, l + 6); C[i + 1] = Math.min(255, l + 2); C[i + 2] = Math.min(255, l - 6); }
+    M[i] = M[i + 1] = M[i + 2] = vidro ? 190 : 0;
+  }
+  const tex = (o, base) => { o.g.putImageData(o.d, 0, 0); const t = new THREE.CanvasTexture(o.cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 4; t.encoding = base.encoding; return t; };
+  return { map: tex(c, cor), roughnessMap: tex(r, rugosa), metalnessMap: tex(m, rugosa) };
+}
 {
   const loader=new THREE.TextureLoader(), pasta='assets/world/texturas-pbr/escritorio-';
   const mapas={map:'basecolor.jpg',normalMap:'normal.png',roughnessMap:'roughness.jpg',emissiveMap:'emission.jpg',metalnessMap:'metallic.jpg'};
@@ -70,7 +89,9 @@ bMats.push(FACADE.office);
     if(canal==='map'||canal==='emissiveMap')tex.encoding=THREE.sRGBEncoding;
     return [canal,tex];
   })).then(texturas=>{
-    Object.assign(FACADE.office,Object.fromEntries(texturas));
+    const t=Object.fromEntries(texturas);
+    Object.assign(FACADE.office,t,vidroDoEscritorio(t.map,t.roughnessMap),{envMap:ceuDoVidro(),metalness:1,roughness:1});
+    FACADE.office.userData.vidro=true;
     FACADE.office.normalScale.set(.46,.46);
     FACADE.office.needsUpdate=true;
     return true;

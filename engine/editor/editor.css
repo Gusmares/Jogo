@@ -1062,3 +1062,47 @@ input[type=range], .ed-check input { accent-color: #8095a8; }
 .nt-bad { color: #ffb3a8; font-weight: 700; } .nt-good { color: #84d8bd; font-weight: 700; }
 .nt-prog { height: 6px; margin: 8px 0; overflow: hidden; background: #242a30; border-radius: 3px; }
 .nt-prog i { display: block; width: 0; height: 100%; background: #84d8bd; transition: width .2s; }
+
+/* biblioteca de materiais */
+.ed-mat-abas { display: flex; gap: 6px; margin-bottom: 10px; }
+.ed-mat-abas button.on { box-shadow: inset 0 -2px 0 var(--acc); color: #fff; }
+.ed-mat-busca { display: flex; gap: 6px; }
+.ed-mat-busca input { flex: 1; }
+.ed-mat-grade { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; max-height: 52vh; overflow: auto; margin-top: 8px; }
+.ed-mat-card { display: flex; flex-direction: column; gap: 5px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.ed-mat-card img, .ed-mat-vazio { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 5px; background: #0b1319; }
+.ed-mat-card span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11.5px; }
+.ed-mat-card label { display: flex; align-items: center; justify-content: space-between; gap: 5px; font-size: 11px; color: var(--dim); }
+.ed-mat-card label input { width: 62px; }
+.ed-mat-marca { display: flex; align-items: center; gap: 7px; margin: 6px 0; font-size: 12px; }
+
+/* ferramenta Terreno: abas, cartões de pintura e blocos que abrem */
+.ed-abas { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; padding: 3px; margin-bottom: 10px; border: 1px solid var(--line); border-radius: 9px; }
+.ed-abas button { justify-content: center; min-height: 32px; border-color: transparent; background: transparent; font-weight: 600; }
+.ed-abas button.on { background: var(--acc); color: #06151a; }
+.ed-tintas { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+.ed-tintas button { display: flex; flex-direction: column; align-items: stretch; gap: 4px; min-width: 0; height: auto; padding: 3px; border: 2px solid transparent; }
+.ed-tintas button.on { border-color: var(--acc); }
+.ed-tintas img, .ed-tintas i { display: block; width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 5px; }
+.ed-tintas span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 10.5px; text-align: center; }
+.ed-am-terra { background: radial-gradient(circle at 30% 30%, #b9784a, #7a4527); }
+.ed-am-rocha { background: radial-gradient(circle at 30% 30%, #9a9c98, #55585a); }
+.ed-am-grama { background: radial-gradient(circle at 30% 30%, #86a94a, #42621f); }
+.ed-dobra { margin-top: 12px; border-top: 1px solid var(--line); padding-top: 8px; }
+.ed-dobra summary { cursor: pointer; color: var(--dim); font-size: 11.5px; }
+body.ed-terrain #edRight > .ed-sec:not(.grow), body.ed-terrain #edRight .ed-sec.grow h3 { display: none; }
+body.ed-terrain #edInspector { overflow-x: hidden; }
+.ed-tintas-basicas { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; }
+.ed-tintas-basicas span { font-size: 9.5px; }
+.ed-tintas-lista { max-height: max(216px, 34vh); overflow-y: auto; margin-top: 7px; align-content: start; grid-auto-rows: max-content; }
+.ed-tintas [hidden], .ed-mat-grade [hidden] { display: none !important; }
+.ed-am-vazio { border: 1px dashed var(--line2); }
+.ed-am-semCapim { background: linear-gradient(135deg, transparent 46%, var(--faint) 47% 53%, transparent 54%), #1c2b1c; }
+.ed-am-limpar { background: linear-gradient(135deg, transparent 46%, #e0787a 47% 53%, transparent 54%), linear-gradient(45deg, transparent 46%, #e0787a 47% 53%, transparent 54%); }
+.ed-filtro input { width: 100%; box-sizing: border-box; }
+.ed-chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.ed-chips button { min-height: 0; padding: 3px 8px; border-radius: 99px; font-size: 10.5px; }
+.ed-chips button.on { background: var(--acc); color: #06151a; }
+.ed-field > .ed-slider { min-width: 0; }
+.ed-slider input[type=range] { min-width: 0; width: 100%; }
+body.ed-terrain .ed-sv { flex: none; width: 46px; }

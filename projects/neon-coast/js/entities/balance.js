@@ -493,7 +493,7 @@ const IMPACT_BODIES = new Set(['lforearm', 'rforearm', 'lupperarm', 'rupperarm',
   function flagOn() { const t = root.CharTrace; return !(t && typeof t.flag === 'function' && t.flag('balance') === false); }       // flag 'balance' (CharTrace/Character Studio/char-live)
   function surfacesAt(x, z, skipCar) {
     const out = [];
-    if (typeof nearby === 'function') for (const b of nearby(x, z)) { const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1), dx = x - cx, dz = z - cz, d = hyp(dx, dz); if (d > 1e-4 && d < 0.95) out.push({ p: [cx, cz], n: [dx / d, dz / d], d, h: b.y0 === undefined && b.h !== undefined ? b.h : undefined }); }
+    if (typeof nearby === 'function') for (const b of nearby(x, z)) { if (b.malha && !MeshCollider.barra(b, gfn(x, z))) continue; const cx = clamp(x, b.x0, b.x1), cz = clamp(z, b.z0, b.z1), dx = x - cx, dz = z - cz, d = hyp(dx, dz); if (d > 1e-4 && d < 0.95) out.push({ p: [cx, cz], n: [dx / d, dz / d], d, h: b.y0 === undefined && b.h !== undefined ? b.h : undefined }); }
     if (typeof cars !== 'undefined' && typeof carCircles === 'function') for (const c of cars) {
       if (c === skipCar || Math.abs(c.speed || 0) > 2) continue; const dx0 = x - c.x, dz0 = z - c.z, reach = c.len * 0.5 + 2; if (dx0 * dx0 + dz0 * dz0 > reach * reach) continue;
       const cr = c.cr || 0.9;

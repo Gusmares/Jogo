@@ -25,8 +25,35 @@ const MAP_SURFACES = {
   pbr_solo_musgo: { name:'Solo com musgo PBR', pbr:'ground047', metros:2.5 }
 };
 const MAP_PBR_PACKS=new Map();
+/* materiais baixados pela biblioteca do editor (id 'lib_...'): ficam em assets/materiais/<id>/ com material.json (arquivos e tamanho em metros) */
+function mapSurface(kind){
+  if(MAP_SURFACES[kind])return MAP_SURFACES[kind];
+  if(/^lib_[a-z0-9_]+$/.test(kind))return MAP_SURFACES[kind]={name:kind.slice(4).replace(/_/g,' '),pbr:kind,lib:true,metros:2};
+  return MAP_SURFACES.cor;
+}
+async function mapLibTextures(id){
+  const pasta='assets/materiais/'+id+'/',info=await (await fetch(pasta+'material.json',{cache:'no-store'})).json(),loader=new THREE.TextureLoader(),out={};
+  await Promise.all(Object.entries({map:'cor',normalMap:'normal',roughnessMap:'rugosidade'}).map(async([prop,canal])=>{
+    if(!info.mapas[canal])return;
+    const t=await loader.loadAsync(pasta+info.mapas[canal]);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;
+    if(prop==='map')t.encoding=THREE.sRGBEncoding;
+    mapRepetir(t,info.metros||2);out[prop]=t;
+  }));
+  let altura=null;                                             // mapa de altura (profundidade 3D); sem ele, o brilho da própria cor
+  if(info.mapas.altura){altura=await loader.loadAsync(pasta+info.mapas.altura);}
+  else if(out.map){const c=document.createElement('canvas');c.width=c.height=512;const g=c.getContext('2d');g.filter='grayscale(1) blur(1px)';g.drawImage(out.map.image,0,0,512,512);altura=new THREE.CanvasTexture(c);}
+  if(altura){altura.wrapS=altura.wrapT=THREE.RepeatWrapping;altura.anisotropy=8;}
+  return Object.defineProperties(out,{ajustes:{value:info.ajustes},altura:{value:altura}});   // não enumeráveis: out é copiado inteiro para o material
+}
+/* a UV da primitiva é de 2 m por repetição; "metros" é a largura da foto, e a altura segue a proporção dela (2:1 não é espremida) */
+function mapRepetir(t,metros){const i=t.image,prop=i&&i.width&&i.height?i.width/i.height:1;t.repeat.set(2/metros,2/metros*prop);}
+/* mudou o tamanho de um material na biblioteca: vale na hora para quem já usa */
+function mapMaterialTamanho(id,metros){const p=MAP_PBR_PACKS.get(id);if(p)p.then(t=>{if(t)for(const mapa of Object.values(t))mapRepetir(mapa,metros);});}
+/* mudou um ajuste PBR (anti-repetição, relevo...) na biblioteca: vale na hora para os objetos que usam */
+function mapMaterialAjustes(id,ajustes){for(const [chave,m] of MAP_MAT_CACHE)if(chave.startsWith(id+'|'))PbrTecnicas.objeto(m,PbrTecnicas.normalizar(ajustes,id));}
 function mapPackTextures(id){
   if(MAP_PBR_PACKS.has(id))return MAP_PBR_PACKS.get(id);
+  if(id.startsWith('lib_')){const lib=mapLibTextures(id).catch(()=>{MAP_PBR_PACKS.delete(id);return null;});MAP_PBR_PACKS.set(id,lib);return lib;}
   const loader=new THREE.TextureLoader(),pasta='assets/world/texturas-pbr/'+id+'-';
   const promise=Promise.all(['cor','normal','rugosidade'].map(canal=>loader.loadAsync(pasta+canal+'.jpg'))).then(([map,normalMap,roughnessMap])=>{
     for(const t of [map,normalMap,roughnessMap]){
@@ -39,7 +66,7 @@ function mapPackTextures(id){
   return promise;
 }
 function mapMaterial(kind, color) {
-  const S = MAP_SURFACES[kind] || MAP_SURFACES.cor, key = kind + '|' + (S.facade ? '' : color);
+  const S = mapSurface(kind), key = kind + '|' + (S.facade ? '' : color);
   let m = MAP_MAT_CACHE.get(key); if (m) return m;
   if (S.facade && typeof FACADE !== 'undefined' && FACADE[S.facade]) m = FACADE[S.facade];        // fachadas: cor vai nos vértices (acendem à noite com as da cidade)
   else { m = new THREE.MeshStandardMaterial({ color: new THREE.Color(color || '#c8c8c4'), roughness: 0.86, metalness: 0.04 });
@@ -47,11 +74,13 @@ function mapMaterial(kind, color) {
   if(S.pbr){
     materialMolhado(m,.78);
     const detMedia={value:new THREE.Vector3(.5,.5,.5)},detForca={value:0};   // camada de detalhe (TEXSCALE): liga com a média real da cor
-    const estruturado = /calcada|paralelo/.test(kind);   // pavimento com padrão desenhado (ondas, pedras alinhadas): um detalhe a 1/6 viraria um padrão em miniatura, então só escala (sem camada de detalhe)
+    const estruturado = S.lib || /calcada|paralelo/.test(kind);   // pavimento com padrão desenhado (ondas, pedras alinhadas): um detalhe a 1/6 viraria um padrão em miniatura, então só escala (sem camada de detalhe)
     if(!estruturado && typeof TEXSCALE !== 'undefined' && TEXSCALE.ativo) soloPBR.detalheObjeto(m, detMedia, detForca);
+    if(S.lib)PbrTecnicas.objeto(m,PbrTecnicas.normalizar(null,kind));
     m.userData.pacotesReady=mapPackTextures(S.pbr).then(texturas=>{
       if(!texturas)return false;
-      Object.assign(m,texturas);m.roughness=1;m.normalScale.set(.68,.68);m.needsUpdate=true;
+      if(S.lib)PbrTecnicas.objeto(m,PbrTecnicas.normalizar(texturas.ajustes,kind),texturas.altura);
+      Object.assign(m,texturas);m.roughness=texturas.roughnessMap?1:.85;m.normalScale.set(.68,.68);m.needsUpdate=true;
       if(!estruturado && typeof TEXSCALE !== 'undefined' && TEXSCALE.ativo){const me=soloPBR.mediaLinear(texturas.map.image);if(me){detMedia.value.set(...me);detForca.value=1;}}
       return true;
     });
@@ -66,7 +95,7 @@ function mapMeterUV(g, rep, repY) {
   uv.needsUpdate = true; return g;
 }
 function mapPrimitive(g, p) {
-  const S = MAP_SURFACES[p.mat] || MAP_SURFACES.cor;
+  const S = mapSurface(p.mat);
   if (S.facade) { mapMeterUV(g, 25.6); const c = new THREE.Color(p.color || '#ffffff'), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; } g.setAttribute('color', new THREE.BufferAttribute(a, 3)); }
   else if (S.tex || S.pbr) mapMeterUV(g, (S.metros || 8) * (S.pbr && typeof TEXSCALE !== 'undefined' ? TEXSCALE.mult(p.mat) : 1));   // PBR do editor: tile em metros x fator TEXSCALE (solo-pbr.js)
   const m = new THREE.Mesh(g, mapMaterial(p.mat, p.color)); m.castShadow = m.receiveShadow = true; return m;
@@ -190,7 +219,7 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
   const n=amostras.length-1;
   grupo.userData.roadGrade=perfil;
   const distanciaAoCorte=s=>Math.min(perfil.corteInicio?s-amostras[0].roadS:Infinity,
-    perfil.corteFim?amostras[n].roadS-s:Infinity);
+    perfil.corteFim?amostras[n].roadS-s:Infinity,tipo==='terra'?Infinity:roadsDistBoca(id,s));
   const ajusteCorte=s=>(amostras[0].roadElevacaoEmenda||0)*(1-smooth(0,5,s-amostras[0].roadS))+
     (amostras[n].roadElevacaoEmenda||0)*(1-smooth(0,5,amostras[n].roadS-s));
   // passo 6: porta de terra de cruzamento misto sobe até a altura do asfalto (rampa de 5 m, igual à física: roadSurfaceAt)
@@ -232,7 +261,7 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
       for(let k=0;k<l;k++){
         const [x,h,z,d,nx,nz,peso]=q[k],lateral=faixas[k];
         pos.push(x,h,z);
-        pista.push(d,nx,nz,terraChao?1:0);   // estradaPista = (desvio lateral com sinal em m, normal xz, liga): trilhas de roda, faixa central e bordas no shader (solo-pbr.js)
+        pista.push(d,nx,nz,terraChao?largura*.5:0);   // estradaPista = (desvio lateral com sinal em m, normal xz, meia largura; 0 = desligado): faixa central e bordas no shader (solo-pbr.js)
         uv.push(x*.19,z*.19);
         opacidade.push(peso);
         uso.push(smooth(.08,1.15,(1-Math.abs(lateral))*largura*.5));
@@ -252,6 +281,9 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
     const mesh=new THREE.Mesh(g,mapRoadMaterial(tipo,false));
     mesh.receiveShadow=true;mesh.userData.ownGeo=true;
     grupo.add(mesh);
+    // barrancos das beiradas (estrada-terra.js): a pista fica abaixo do chão ao lado
+    let barranco=null;
+    if(perfil.rebaixo>0&&id){barranco=terraBarrancoCriar(perfil,mesh.material);grupo.add(barranco);}
     // lote 3: refaz as seções i0..i1 no lugar (x,z não mudam; as alturas seguem o greide/terreno novos), sem recriar a malha
     grupo.userData.atualizar=(novo,i0,i1)=>{
       if(!novo||novo.amostras.length!==n+1)return false;
@@ -259,6 +291,7 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
       const P=g.attributes.position.array;
       for(let i=Math.max(0,i0);i<=Math.min(n,i1);i++){const q=secaoTerra(i);for(let k=0;k<l;k++){const o=(i*l+k)*3;P[o]=q[k][0];P[o+1]=q[k][1];P[o+2]=q[k][2];}}
       g.attributes.position.needsUpdate=true;g.computeVertexNormals();g.boundingSphere=null;g.boundingBox=null;
+      if(barranco)terraBarrancoAtualizar(barranco,novo,i0,i1);
       return true;
     };
     return grupo;
@@ -350,7 +383,7 @@ function mapRoadSpline(p, perfil = roadGrade(p, roadBaseHeight), id) {
     const livreTalude=centro.roadDistEstr!==undefined&&centro.roadDistEstr<ROAD_ESTR_TAPER?smooth(0,ROAD_ESTR_TAPER,centro.roadDistEstr):1;
     if(livreTalude<1)alcance=Math.max(.05,alcance*livreTalude);
     if(id)for(let d=1;d<=alcance;d++){
-      if(roadSurfaceAt(x+nx*lado*d,z+nz*lado*d,id,i)){alcance=Math.max(.12,d-.75);break;}
+      if(roadSurfaceAt(x+nx*lado*d,z+nz*lado*d,id,i)||roadsNoRemendo(x+nx*lado*d,z+nz*lado*d)){alcance=Math.max(.12,d-.75);break;}
     }
     const pts=[];
     for(let k=0;k<=faixas;k++){
@@ -540,6 +573,59 @@ const ROADS_CUTFILL_MALHA = ROADS2_ON && typeof Roads.meshSection === 'function'
 const ROAD_RAIN_ON = ROADS_CUTFILL_MALHA && !/[?&]noroadrain=1/.test(location.search);
 let ROADS_NET = null;
 const ROADS_VCUT = new Map();
+/* ASFALTO PASSANTE: quando uma única via pavimentada atravessa (ou recebe) só vias de terra, ela não é recortada nem ganha remendo: segue inteira, com as
+   faixas, e a terra passa por baixo (fica ao nível do chão, abaixo do asfalto). Só a calçada/meio-fio abre na boca da terra. via -> [[s0, s1]] */
+const ROADS_BOCAS = new Map();
+function roadsDistBoca(id, s) { const l = ROADS_BOCAS.get(id); let d = Infinity; if (l) for (const [a, b] of l) d = Math.min(d, Math.max(0, a - s, s - b)); return d; }
+/* VIA PREFERENCIAL: num cruzamento só de asfalto onde uma via atravessa, ela segue inteira (com as faixas) e as outras vão com as próprias faixas até
+   perto da borda dela, onde ganham a linha de parada. O remendo fica só nos cantos: por baixo das pistas ele é rebaixado. */
+function roadsPreferencial(J) {
+  if (J.arms.some(a => ROAD_BEDS.get(a.roadId)?.tipo === 'terra')) return null;
+  const pares = J.arms.filter(a => a.dir > 0 && !ROAD_BEDS.get(a.roadId).fechada && J.arms.some(b => b.roadId === a.roadId && b.dir < 0))
+    .sort((a, b) => b.rank - a.rank || b.half - a.half);
+  return pares.length && J.arms.length > 2 ? pares[0] : null;
+}
+/* trecho de pista de s0 a s1 (dentro do cruzamento a malha da via é plana: todo ele é "boca"). `ponta` = estação onde a via secundária termina, erguida
+   como em mapRoadSpline */
+function roadsTrechoPista(pf, s0, s1, ponta) {
+  return { meia: pf.largura * .5, ponta, sobe: ponta === undefined ? 0 : roadsAmostraNoCorte(pf, ponta).roadElevacaoEmenda,
+    am: [roadsAmostraNoCorte(pf, s0), ...pf.amostras.filter(a => a.roadS > s0 && a.roadS < s1), roadsAmostraNoCorte(pf, s1)] };
+}
+/* pista (das listadas) sob (x,z) ou a até `folga` m dela: {y: superfície do asfalto ali (na borda, se estiver fora), fora: m além da pista (0 = em cima),
+   fim: m até a ponta da secundária} ou null */
+function roadsSobPista(pistas, x, z, folga = 0) {
+  let r = null;
+  for (const { am, meia, ponta, sobe } of pistas || []) for (let i = 1; i < am.length; i++) {
+    const a = am[i - 1], b = am[i], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1, t = ((x - a.x) * dx + (z - a.z) * dz) / l2, c = clamp(t, 0, 1);
+    const alem = Math.abs(t - c) * Math.sqrt(l2), d = Math.abs((x - a.x) * dz - (z - a.z) * dx) / Math.sqrt(l2), fora = Math.max(0, d - meia, alem > .02 ? alem : 0);
+    if (fora > folga) continue;
+    const fim = ponta === undefined ? Infinity : Math.abs(lerp(a.roadS, b.roadS, c) - ponta);
+    const y = lerp(a.y, b.y, c) + .065 + (sobe ? sobe * (1 - smooth(0, 5, fim)) : 0);
+    if (!r || fora < r.fora || (fora === r.fora && y < r.y)) r = { y, fora, fim };
+  }
+  return r;
+}
+/* altura dos cantos do remendo preferencial: segue as pistas em volta (peso pelo inverso da distância), então encosta nelas sem degrau */
+function roadsAlturaPreferencial(pistas, x, z) {
+  let w = 0, v = 0;
+  for (const p of pistas) { const r = roadsSobPista([p], x, z, 1e9); if (!r) continue; const k = 1 / (r.fora * r.fora + 1e-4); w += k; v += k * r.y; }
+  return v / w;
+}
+function roadsNoRemendo(x, z) {
+  const l = ROADS_EMENDA_CELLS.get(Math.floor(x / ROAD_CELL_SIZE) + ',' + Math.floor(z / ROAD_CELL_SIZE));
+  return !!l && l.some(i => i.pistas && Roads.geom.inPoly(x, z, i.P));
+}
+function roadsPassante(J) {
+  const terra = [], pav = [];
+  for (const a of J.arms) (ROAD_BEDS.get(a.roadId)?.tipo === 'terra' ? terra : pav).push(a);
+  if (!terra.length || pav.length !== 2 || pav[0].roadId !== pav[1].roadId || pav[0].dir === pav[1].dir) return false;
+  const id = pav[0].roadId, l = ROADS_BOCAS.get(id) || [];
+  for (const a of terra) {
+    const seno = Math.max(.35, Math.abs(a.dx * pav[0].dz - a.dz * pav[0].dx)), meia = ROAD_BEDS.get(a.roadId).largura * .5 / seno;
+    l.push([pav[0].sCenter - meia, pav[0].sCenter + meia]);
+  }
+  ROADS_BOCAS.set(id, l); return true;
+}
 const ROADS_EMENDAS = new Map();
 const ROADS_EMENDA_CELLS = new Map();
 const ROADS_ACESSOS = new Map();
@@ -582,7 +668,7 @@ function roadsAmostraNoCorte(pf, s) {
   return m;
 }
 function roadsLigar(objetos) {
-  ROADS_NET = null; ROADS_VCUT.clear(); ROADS_EMENDAS.clear(); ROADS_EMENDA_CELLS.clear(); ROADS_ACESSOS.clear();
+  ROADS_NET = null; ROADS_BOCAS.clear(); ROADS_VCUT.clear(); ROADS_EMENDAS.clear(); ROADS_EMENDA_CELLS.clear(); ROADS_ACESSOS.clear();
   if (!ROADS2_ON || typeof ROAD_BEDS === 'undefined' || !ROAD_BEDS.size) return;
   const net = ROADS_NET = roadsConstruir(objetos); if (!net) return;
   if (typeof Rain !== 'undefined' && Rain.refreshStreets) Rain.refreshStreets();   // item 11: blocos de chuva já criados releem as vias
@@ -591,8 +677,9 @@ function roadsLigar(objetos) {
 /* remendos (polígono, portas, cortes das vias, elevação de emenda) de cada cruzamento da rede ATUAL; só depende das vias (xz dos cortes + alturas): o lote 3 refaz isto sem reconstruir a rede quando o terreno muda */
 function roadsEmendasConstruir() {
   const net = ROADS_NET; if (!net) return;
-  ROADS_VCUT.clear(); ROADS_EMENDAS.clear(); ROADS_EMENDA_CELLS.clear(); ROADS_ACESSOS.clear();
+  ROADS_VCUT.clear(); ROADS_EMENDAS.clear(); ROADS_EMENDA_CELLS.clear(); ROADS_ACESSOS.clear(); ROADS_BOCAS.clear();
   for (const J of net.junctions) {
+    if (roadsPassante(J)) continue;
     if (!J.polygonValid || !J.triangulationOk || J.arms.some(a=>!a.segId)) continue;
     const P = J.pavement.map(p=>p.slice()), portas = [];
     const indices = J.pavementCut.flatMap((c,i)=>c?[i]:[]);
@@ -612,7 +699,24 @@ function roadsEmendasConstruir() {
       if(!costura)continue;
       ({P:poligono,cortes,triangulacao}=costura);
     }
-    ROADS_EMENDAS.set(J.id,{P:poligono,triangulos:triangulacao.tris,portas,borda:poligono.flatMap((p,i)=>cortes[i]?[]:[[p,poligono[(i+1)%poligono.length]]])});
+    const pref=roadsPreferencial(J);
+    let pistas=null; const paradas=[], recuos=new Map();
+    if(pref){
+      const principal=portas.filter(q=>q.a.roadId===pref.roadId), ss=principal.map(q=>q.m.roadS).sort((a,b)=>a-b);
+      pistas=[roadsTrechoPista(principal[0].pf,ss[0],ss[ss.length-1])];
+      const abertura=ROADS_BOCAS.get(pref.roadId)||[]; abertura.push([ss[0],ss[ss.length-1]]); ROADS_BOCAS.set(pref.roadId,abertura);   // calçada/meio-fio abertos no cruzamento
+      for(const q of portas)if(q.a.roadId!==pref.roadId){
+        const {a,pf,m}=q;
+        const invade=s=>{const c=roadsAmostraNoCorte(pf,s),n=c.roadNormal;return [-1,0,1].some(l=>roadsSobPista([pistas[0]],c.x+n[0]*l*pf.largura*.5,c.z+n[1]*l*pf.largura*.5,.5));};
+        let porta=a.sCenter+a.dir*2; while((m.roadS-porta)*a.dir>1&&invade(porta))porta+=a.dir*.5;
+        if((m.roadS-porta)*a.dir<=1)continue;
+        recuos.set(a,porta);
+        pistas.push(roadsTrechoPista(pf,Math.min(porta,m.roadS),Math.max(porta,m.roadS),porta));
+        paradas.push({pf,s:porta+a.dir*.9,dir:a.dir});
+        const l=ROADS_BOCAS.get(a.roadId)||[]; l.push([Math.min(a.sCenter,m.roadS),Math.max(a.sCenter,m.roadS)]); ROADS_BOCAS.set(a.roadId,l);
+      }
+    }
+    ROADS_EMENDAS.set(J.id,{pistas,paradas,P:poligono,triangulos:triangulacao.tris,portas,borda:poligono.flatMap((p,i)=>cortes[i]?[]:[[p,poligono[(i+1)%poligono.length]]])});
     const info=roadsInfoJ(J), xs=poligono.map(p=>p[0]), zs=poligono.map(p=>p[1]);
     for(let x=Math.floor(Math.min(...xs)/ROAD_CELL_SIZE);x<=Math.floor(Math.max(...xs)/ROAD_CELL_SIZE);x++)
       for(let z=Math.floor(Math.min(...zs)/ROAD_CELL_SIZE);z<=Math.floor(Math.max(...zs)/ROAD_CELL_SIZE);z++){
@@ -628,14 +732,16 @@ function roadsEmendasConstruir() {
       for(const q of portas)if(q.pf.tipo==='terra')q.m.roadPortaH=alturaPorta;
     }
     for(const {a,pf,m} of portas){
+      if(pref&&a.roadId===pref.roadId)continue;
+      const sPorta=recuos.get(a)??m.roadS;
       const cortes=ROADS_VCUT.get(a.roadId)||[];
-      const ini=a.dir>0?(a.tail?0:a.sCenter):m.roadS;
-      const fim=a.dir>0?m.roadS:(a.tail?pf.comprimento:a.sCenter);
+      const ini=a.dir>0?(a.tail?0:a.sCenter):sPorta;
+      const fim=a.dir>0?sPorta:(a.tail?pf.comprimento:a.sCenter);
       if(pf.fechada&&fim<ini)cortes.push([ini,pf.comprimento],[0,fim]);
       else cortes.push([ini,fim]);
       ROADS_VCUT.set(a.roadId,cortes);
       const acessos=ROADS_ACESSOS.get(a.roadId)||[];
-      acessos.push({s:m.roadS,dir:a.dir,elevacao:m.roadElevacaoEmenda,portaH:pf.tipo==='terra'?alturaPorta:undefined});
+      acessos.push({s:sPorta,dir:a.dir,elevacao:m.roadElevacaoEmenda,portaH:pf.tipo==='terra'?alturaPorta:undefined});
       ROADS_ACESSOS.set(a.roadId,acessos);
     }
   }
@@ -794,6 +900,7 @@ function roadsInfoJ(J) {
       return pista;
     },
     y(x,z) {
+      if(emenda.pistas)return roadsAlturaPreferencial(emenda.pistas,x,z);
       let w=0,v=0,d=Infinity;
       for(const {m,pf:pfp,bordas} of emenda.portas){
         const distancia=roadsDistBorda(x,z,bordas);
@@ -833,7 +940,7 @@ function roadsSuperficieEmenda(x,z) {
   if(!lista)return null;
   let superficie=null;
   for(const info of lista){
-    if(!Roads.geom.inPoly(x,z,info.P))continue;
+    if(!Roads.geom.inPoly(x,z,info.P)||roadsSobPista(info.pistas,x,z))continue;
     const height=info.y(x,z);
     if(!superficie||height>superficie.height)superficie={height,tipo:info.asfalto(x,z)<.5?'terra':info.pf.tipo};
   }
@@ -937,6 +1044,20 @@ function roadsRemendos(parent = scene) {
   if (grupo.children.length) parent.add(grupo);
   return grupo;
 }
+/* linha de retenção branca na meia pista de quem chega (mão direita) */
+function roadsLinhaParada({ pf, s, dir }) {
+  const pos = [], meia = pf.largura * .5;
+  const ponto = (estacao, d) => { const m = roadsAmostraNoCorte(pf, estacao), n = m.roadNormal; return [m.x + n[0] * d, m.y + .092, m.z + n[1] * d]; };
+  const a = roadsAmostraNoCorte(pf, s - .5), b = roadsAmostraNoCorte(pf, s + .5);
+  const fx = -dir * (b.x - a.x), fz = -dir * (b.z - a.z), n = roadsAmostraNoCorte(pf, s).roadNormal, lado = Math.sign(-fz * n[0] + fx * n[1]) || 1;
+  const d0 = lado * .25, d1 = lado * (meia - .35), p = [ponto(s - .22, d0), ponto(s - .22, d1), ponto(s + .22, d1), ponto(s + .22, d0)];
+  for (const i of [0, 1, 2, 0, 2, 3]) pos.push(...p[i]);
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.computeVertexNormals();
+  if (g.attributes.normal.getY(0) < 0) { const P = g.attributes.position; for (let i = 0; i < 6; i += 3) for (let k = 0; k < 3; k++) { const t = P.array[(i + 1) * 3 + k]; P.array[(i + 1) * 3 + k] = P.array[(i + 2) * 3 + k]; P.array[(i + 2) * 3 + k] = t; } g.computeVertexNormals(); }
+  let mat = mapRoadMaterials.get('parada');
+  if (!mat) mapRoadMaterials.set('parada', mat = new THREE.MeshStandardMaterial({ color: '#d8d8d2', roughness: .8, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  const mesh = new THREE.Mesh(g, mat); mesh.receiveShadow = true; mesh.userData.ownGeo = true; return mesh;
+}
 /* a malha do remendo de UM cruzamento (null se ele não tem remendo) */
 function roadsRemendoMalha(J) {
   {
@@ -948,7 +1069,8 @@ function roadsRemendoMalha(J) {
       const peso=info.asfalto(x,z);
       k=pos.length/3;map.set(key,k);
       const distancia=info.distanciaBorda(x,z);
-      pos.push(x,info.y(x,z),z);uvs.push(x*.19,z*.19);
+      const sob=roadsSobPista(info.pistas,x,z);   // por baixo do asfalto fica escondido; fora dele, um fio abaixo (sem degrau e sem cobrir a faixa)
+      pos.push(x,sob?sob.y-lerp(.003,.05,smooth(.6,3,sob.fim)):info.pistas?info.y(x,z)-.003:info.y(x,z),z);uvs.push(x*.19,z*.19);
       bord.push(info.opacidade(x,z,peso,distancia));asfalto.push(peso);
       textura.push(...info.texturaAsfalto(x,z));uso.push(smooth(.08,1.15,distancia));
       return k;
@@ -977,6 +1099,7 @@ function roadsRemendoMalha(J) {
     const mesh=new THREE.Mesh(g,roadsMaterialEmenda());
     mesh.receiveShadow=true;mesh.name='remendo '+J.id;mesh.userData.ownGeo=true;
     mesh.renderOrder=1;
+    for(const parada of info.paradas||[])mesh.add(roadsLinhaParada(parada));
     return mesh;
   }
 }
@@ -1268,6 +1391,52 @@ function mapAddCollider(root, def) {
   if (bb.max.x - bb.min.x < 0.25 && bb.max.z - bb.min.z < 0.25) return;
   addCollider({ x0: bb.min.x, x1: bb.max.x, z0: bb.min.z, z1: bb.max.z, h: bb.max.y, y0: bb.min.y, map: true });
 }
+/* ---------------- colisão automática por malha (mesh-collider.js) ----------------
+   Todo modelo 3D (gltf) solto no mapa colide com a própria forma, sem configurar nada. Plantas dos packs com "colisor" de tronco/arbusto/nenhum
+   continuam com ele. ?nomeshcol=1 volta à caixa única de antes. */
+const MAP_MESHCOL = !/[?&]nomeshcol=1/.test(location.search);
+function mapTriangulos(root) {
+  const out = [], v = new THREE.Vector3(); root.updateMatrixWorld(true);
+  root.traverse(o => {
+    if (!o.isMesh || o.isSkinnedMesh) return;
+    const pos = o.geometry.attributes.position, ix = o.geometry.index, n = ix ? ix.count : pos.count; if (!pos) return;
+    for (let i = 0; i + 2 < n; i += 3) for (let k = 0; k < 3; k++) { v.fromBufferAttribute(pos, ix ? ix.getX(i + k) : i + k).applyMatrix4(o.matrixWorld); out.push(v.x, v.y, v.z); }
+  });
+  return out;
+}
+function mapColisaoModelo(root, def) {
+  if (def.type !== 'gltf' || !MAP_MESHCOL || !MESH_COL) { mapAddCollider(root, def); return; }
+  mapLoadMeta(def.ref).then(meta => {
+    const tipo = meta && meta.colisor && meta.colisor.tipo;
+    if (tipo === 'nenhum' || tipo === 'tronco' || tipo === 'arbusto') { const bs = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()); bs.y /= (def.scale || [1, 1, 1])[1] || 1; mapBatchColliders([def], def, bs, Math.max(bs.x, bs.z), meta); return; }
+    const boxes = MeshCollider.build(mapTriangulos(root)); if (!boxes.length) return;
+    MESH_COL.add(boxes);
+    const bb = new THREE.Box3().setFromObject(root); capimRasteiro.invalidar(bb.min.x, bb.min.z, bb.max.x, bb.max.z);
+  });
+}
+/* ---------------- o terreno se molda ao modelo (como faz com as vias) ----------------
+   Liga sozinho para modelos grandes (lado >= 8 m); def.terreno = false desliga (o modelo fica onde está e o terreno é só seu), true força.
+   O ajuste NÃO é salvo no mapa: é refeito a partir do modelo (a pincelada do editor continua separada, em "terrain"). */
+const MAP_TERRENO = new Map();                         // id -> { idx, dh } somados ao terreno
+function mapTerrenoLigado(root, def) {
+  if (def.type !== 'gltf' || def.veg || def.batch) return false;
+  if (def.terreno !== undefined) return !!def.terreno;
+  const s = new THREE.Box3().setFromObject(root).getSize(new THREE.Vector3()); return Math.max(s.x, s.z) >= 8;
+}
+function mapTerrenoRemover(id) {
+  const r = MAP_TERRENO.get(id); if (!r) return; MAP_TERRENO.delete(id);
+  terrenoAplicarDelta(r.idx, Float32Array.from(r.dh, v => -v));
+}
+function mapTerrenoAplicar(root, def) {
+  mapTerrenoRemover(def.id); if (!mapTerrenoLigado(root, def)) return;
+  const natural = v => HG[v] - (ROAD_TERRAIN.get(v) || 0);
+  const h = MeshCollider.fitTerrain(MeshCollider.build(mapTriangulos(root), { cell: 1 }), { x0: X0, z0: Z0, cs: CS, nx: NX, nz: NZ }, natural);
+  const idx = [], dh = [];
+  for (const [v, y] of h) { idx.push(v); dh.push(y - natural(v)); }
+  if (!idx.length) return;
+  const r = { idx: Int32Array.from(idx), dh: Float32Array.from(dh) }; MAP_TERRENO.set(def.id, r);
+  terrenoAplicarDelta(r.idx, r.dh);
+}
 const mapObjects = [];
 /* ---------------- objetos 3D repetidos em LOTE (instâncias) ----------------
    Qualquer objeto do mapa com "veg": 1 (vegetação, pincel do editor) ou "batch": 1 (props: lixeira, banco, rocha…) é desenhado assim:
@@ -1367,7 +1536,7 @@ function buildMapObjects() {
     if ((def.veg || def.batch) && (def.type === 'gltf' || def.type === 'prefab')) { const k = def.type + '|' + def.ref + '|' + JSON.stringify(def.p || null); let l = veg.get(k); if (!l) veg.set(k, l = []); l.push(def); continue; }
     const root = mapBuildObject(def); scene.add(root); mapObjects.push(root);
     if (root.userData.ponte) { for (const b of root.userData.ponte.userData.colisores) addCollider(b); root.userData.ponte.userData.colRegistrados = true; }   // pilares e encontros (só valem abaixo do tabuleiro: pushOut com y)
-    root.userData.ready.then(() => { const f = mapFlags(def); if (f.solid) mapAddCollider(root, def); if (f.walk) mapAddSurface(root, def, f); });
+    root.userData.ready.then(() => { const f = mapFlags(def); if (def.type === 'gltf') mapTerrenoAplicar(root, def); if (f.solid) mapColisaoModelo(root, def); if (f.walk) mapAddSurface(root, def, f); });
   }
   for (const defs of veg.values()) buildVegGroup(defs);
   roadsRemendos();                                                                  // G8: um remendo por cruzamento, por cima das vias

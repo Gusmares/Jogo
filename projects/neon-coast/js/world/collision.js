@@ -12,11 +12,14 @@ function removeCollider(b){
   for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++){const l=grid.get(x+','+z);if(!l)continue;const i=l.indexOf(b);if(i>=0)l.splice(i,1);}
 }
 const addRound=(x,z,r)=>addCollider({x0:x-r,x1:x+r,z0:z-r,z1:z+r});
-const nearby=(x,z)=>grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||EMPTY;
+/* colisão automática dos modelos 3D (mesh-collider.js): índice fino próprio, somado ao resultado de nearby só onde há modelo */
+const MESH_COL=typeof MeshCollider!=='undefined'?MeshCollider.createIndex():null;
+const nearby=(x,z)=>{const g=grid.get(Math.floor(x/CELL)+','+Math.floor(z/CELL))||EMPTY,m=MESH_COL&&MESH_COL.size?MESH_COL.at(x,z):undefined;return m?(g.length?g.concat(m):m):g;};
 /* y (opcional): altura de quem colide. Caixas de ponte (b.ponte: pilares e encontros, b.h = fundo do tabuleiro) só valem para quem está abaixo do tabuleiro; quem passa EM CIMA (y acima do fundo) não esbarra no pilar fantasma */
 function pushOut(p,r,boxes,y){
-  let hit=false,nx=0,nz=0,box=null;
+  let hit=false,nx=0,nz=0,box=null,pes=y;
   for(const b of boxes){
+    if(b.malha){if(pes===undefined)pes=typeof carGroundHeight==='function'?carGroundHeight(p.x,p.z):0;if(!MeshCollider.barra(b,pes))continue;}   // piso, degrau e teto não empurram
     if(b.ponte&&y!==undefined&&y>b.h-.5)continue;
     const cx=clamp(p.x,b.x0,b.x1),cz=clamp(p.z,b.z0,b.z1),dx=p.x-cx,dz=p.z-cz,d2=dx*dx+dz*dz;
     if(d2<r*r){

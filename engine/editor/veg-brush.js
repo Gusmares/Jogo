@@ -1,19 +1,20 @@
-/* NEON ENGINE — pincel de vegetação: pinta árvores, palmeiras, arbustos e plantas (prontas ou importadas, ex.: grama do GTA IV) espalhando
+/* NEON ENGINE — pincel de vegetação: pinta árvores, palmeiras, arbustos e plantas (os modelos importados, ex.: os pacotes de floresta e a grama do GTA IV) espalhando
    com densidade, giro e tamanho aleatórios; Shift apaga (o que foi pintado e, se quiser, as árvores originais do mapa).
    Cada planta vira um objeto do mapa com "veg": 1 (no jogo elas são desenhadas em lote, com instâncias). */
 'use strict';
-const VB = { on: false, radius: 8, density: 3, smin: 0.8, smax: 1.25, eraseOrig: true, cull: true, tick: 0, sel: new Set(['p:arvore']), stroke: null, cursor: null, ring: null, acc: 0 };
+const VB = { on: false, radius: 8, density: 3, smin: 0.8, smax: 1.25, eraseOrig: true, cull: true, tick: 0, sel: new Set(['g:vf_carvalho']), stroke: null, cursor: null, ring: null, acc: 0 };
 const VB_TREE_KINDS = /^(arvore|arvore-rua|palmeira|cipreste|pinheiro|arbusto)$/;
-/* receitas de bioma: mistura de espécies + densidade + variação de tamanho (só as espécies prontas; as importadas continuam escolhíveis na lista) */
+/* receitas de bioma: mistura de modelos importados (assets/objects) + densidade + variação de tamanho */
+const vbG = (...ids) => ids.map(id => 'g:' + id);
 const VB_BIOMES = {
-  floresta: { nome: 'Floresta', dica: 'Pinheiros e árvores, denso, tamanhos variados', sel: ['p:pinheiro', 'p:arvore', 'p:arbusto'], density: 6, smin: 0.9, smax: 1.6 },
-  mata: { nome: 'Mata densa', dica: 'Tudo junto e bem fechado', sel: ['p:pinheiro', 'p:arvore', 'p:arbusto', 'p:palmeira'], density: 14, smin: 0.7, smax: 1.7 },
-  tropical: { nome: 'Tropical / praia', dica: 'Palmeiras e arbustos, espaçado', sel: ['p:palmeira', 'p:arbusto'], density: 2, smin: 0.8, smax: 1.3 },
-  campo: { nome: 'Campo', dica: 'Arbustos baixos, bem espalhados', sel: ['p:arbusto'], density: 3, smin: 0.5, smax: 1.0 },
-  parque: { nome: 'Parque', dica: 'Árvores de rua e arbustos, ralo e uniforme', sel: ['p:arvore', 'p:arbusto'], density: 1.5, smin: 0.9, smax: 1.2 }
+  floresta: { nome: 'Floresta', dica: 'Pinheiros, carvalhos e samambaias, denso', sel: vbG('vf_pinheiro', 'vf_abeto', 'vf_carvalho', 'vf_freixo', 'vf_betula_2', 'vf_caducifolia_arbusto', 'vp_silvery_glade_samambaia_var_e'), density: 6, smin: 0.85, smax: 1.3 },
+  mata: { nome: 'Mata densa', dica: 'Árvores, mudas e arbustos bem fechados', sel: vbG('vf_pinheiro', 'vf_carvalho', 'vf_freixo', 'vf_conifera_muda', 'vf_caducifolia_muda', 'vf_azevinho_arbusto', 'vp_silvery_glade_samambaia_var_g'), density: 14, smin: 0.7, smax: 1.35 },
+  tropical: { nome: 'Tropical / praia', dica: 'Bambus, folhagens e agaves, espaçado', sel: vbG('vp_lucky_bambu_var_a', 'vp_lucky_bambu_var_c', 'vp_kangaroo_paw_var_b', 'iv_agave'), density: 2, smin: 0.8, smax: 1.3 },
+  campo: { nome: 'Campo', dica: 'Capim, flores e arbustos baixos', sel: vbG('sp_grama_blades', 'vp_tundra_grama_var_c', 'gp_yellow_tall_patch', 'sp_dandelion_2', 'vf_caducifolia_arbusto'), density: 3, smin: 0.7, smax: 1.15 },
+  parque: { nome: 'Parque', dica: 'Árvores e arbustos, ralo e uniforme', sel: vbG('vf_carvalho', 'vf_bordo', 'vf_cerejeira', 'vf_azevinho_arbusto'), density: 1.5, smin: 0.9, smax: 1.15 }
 };
 function vbSpecies() {
-  const out = [['p:arvore', 'Árvore de rua', { type: 'prefab', ref: 'arvore' }], ['p:pinheiro', 'Pinheiro', { type: 'prefab', ref: 'pinheiro' }], ['p:palmeira', 'Palmeira', { type: 'prefab', ref: 'palmeira' }], ['p:arbusto', 'Arbusto', { type: 'prefab', ref: 'arbusto' }]];
+  const out = [];
   for (const m of ED.models) if (m.kind === 'object3d' && /veget|planta|grama|árvore|arvore|tree|grass|flora/i.test((m.cat || '') + ' ' + m.name)) out.push(['g:' + m.id, m.name, { type: 'gltf', ref: m.id }]);
   return out;
 }

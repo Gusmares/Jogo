@@ -95,6 +95,7 @@ function paginaSculpt(CFG) {
 
   /* ---- fotografia do estado (terreno, greide, malhas, pilares) e comparacao ---- */
   function foto() {
+    if (typeof terraBarrancoDescarregar === 'function') terraBarrancoDescarregar();   // barrancos da estrada de chao sao refeitos logo depois da pincelada
     const ids = [...ROAD_BEDS.keys()].sort();
     const F = { hg: HG.slice(), am: {}, malhas: {}, pil: {}, remendos: {} };
     for (const id of ids) {

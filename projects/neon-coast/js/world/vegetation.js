@@ -365,7 +365,8 @@ const capimRasteiro=(()=>{
     if(x<X0||x>=X1||z<Z0||z>=Z1||roadSurfaceAt(x,z))return null;
     const parque=parquesLocais.find(p=>Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<p.raio);
     if(!parque&&(inCity(x,z,3)||spWestBusy(x,z)||onHighway(x,z,6)))return null;
-    const y=parque ? .302 : alturaTrianguloTerreno(x,z);
+    let y=parque ? .302 : alturaTrianguloTerreno(x,z),face=1;
+    if(!parque&&typeof terraBarranco==='function'){const b=terraBarranco(x,z);if(b>0){y+=b;face=smooth(.55,1.15,terraBarranco.u);}}   // capim em cima do barranco, nunca na face de terra
     if(y<=WL+.12||mapGroundAt(x,z)>y-.02)return null;
     for(const b of nearby(x,z)){
       if(b.h===undefined||x<b.x0||x>b.x1||z<b.z0||z>b.z1)continue;
@@ -379,7 +380,8 @@ const capimRasteiro=(()=>{
       const margem=.65;
       if(roadSurfaceAt(x+margem,z)||roadSurfaceAt(x-margem,z)||roadSurfaceAt(x,z+margem)||roadSurfaceAt(x,z-margem))cobertura*=.25;
     }
-    return {y,cobertura,parque:!!parque};
+    if(!parque&&typeof TerrenoDetalhe!=='undefined')face*=1-TerrenoDetalhe.coberto(x,z);
+    return {y,cobertura:cobertura*face,parque:!!parque};
   }
   /* Criação INCREMENTAL: cada ladrilho é um gerador que cede o controle a cada ~128 amostras e a cada 96 instâncias montadas (fatias de ~0,25 ms; um ladrilho de perto custa ~5 ms, o de longe ~1,3 ms);
      atualizar() gasta no máximo DRAW.cur.streamMs por quadro (1,5 ms no padrão; ?draw=baixo = 4 ms como antes) e nunca fica sem andar (pelo menos 1 fatia por quadro).

@@ -16,7 +16,15 @@ function carGroundHeight(x,z){
   const via=typeof roadSurfaceAt==='function'?roadSurfaceAt(x,z):null;
   if(via)height=via.height;
   else if(typeof marcasAreia!=='undefined')height+=marcasAreia.altura(x,z);
+  if(typeof terraBarranco==='function'){const b=terraBarranco(x,z);if(b>0)height=Math.max(height,alturaTrianguloTerreno(x,z)+b);}   // barranco da estrada de chão
   if(typeof MAP_SURF!=='undefined'&&MAP_SURF.size)height=Math.max(height,mapGroundAt(x,z));   // rampas e pisos colocados no editor (placements.js)
+  if(typeof MESH_COL!=='undefined'&&MESH_COL&&MESH_COL.size){
+    // piso dos modelos 3D: só o alcançável a partir de quem consulta (o carro no passo da física; o jogador a pé em volta dele), senão o telhado viraria chão
+    let ref=height;
+    if(roadRefY!==undefined)ref=Math.max(ref,roadRefY);
+    else if(typeof player!=='undefined'&&!player.car&&Math.abs(x-player.x)<3&&Math.abs(z-player.z)<3)ref=Math.max(ref,player.y);
+    height=Math.max(height,MESH_COL.floorAt(x,z,ref+.45));
+  }
   return height;
 }
 /* item 12 (G4): GRIP POR RODA SOB CHUVA. sampleCarGround é chamado pelo solver na posição de CADA roda (e recebe a velocidade do carro como 3º argumento), então o estado
@@ -59,6 +67,10 @@ function sampleCarGround(x,z,speed){
     }
   }
   const r={height,name,grip,rolling,gx:(carGroundHeight(x+e,z)-carGroundHeight(x-e,z))/(2*e),gz:(carGroundHeight(x,z+e)-carGroundHeight(x,z-e))/(2*e)};
+  if(via?.tipo==='terra'&&typeof terraIrregular==='function'){   // estrada de chão esburacada: cada roda sente o seu pedaço (solo-pbr.js)
+    r.height+=terraIrregular(x,z);
+    r.gx+=(terraIrregular(x+e,z)-terraIrregular(x-e,z))/(2*e);r.gz+=(terraIrregular(x,z+e)-terraIrregular(x,z-e))/(2*e);
+  }
   if(typeof soilAdaptGround==='function'&&soilAdaptGround)soilAdaptGround(r,x,z,via,lamaV,umidV);   // G7: o Soil só multiplica aderência/rolamento (sem força nova); nulo com ?nosoil2=1
   if(WETGRIP_ON)wetGripAdapt(r,x,z,via,speed);   // item 12: molhado local por roda (depois do Soil: ele não toca no asfalto e não tem o fator de umidade do chão aberto)
   return r;

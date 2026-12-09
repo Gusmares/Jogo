@@ -76,7 +76,7 @@
   out.quadroDepois = await quadros();
   out.especies = especies.map(s => s[0]);
   t0 = performance.now(); VB.stroke = { erase: false, grid: new Map() }; for (const d of ED.map.objects) if (d.veg) vbGridAdd(d); out.pincelIniciarMs = +(performance.now() - t0).toFixed(1);
-  VB.cursor = new THREE.Vector3(naVia.x, 0, naVia.z); VB.radius = 20; VB.density = 6; VB.sel = new Set(['p:arvore']);
+  VB.cursor = new THREE.Vector3(naVia.x, 0, naVia.z); VB.radius = 20; VB.density = 6; VB.sel = new Set(['g:vf_carvalho']);
   const pincel = []; for (let i = 0; i < 20; i++) { const a = performance.now(); vbSpecies(); pincel.push(performance.now() - a); }
   out.listarEspeciesMs = resumo(pincel); VB.stroke = null; VB.cursor = null;
   ED.map.objects.length = antes; edReconcile();

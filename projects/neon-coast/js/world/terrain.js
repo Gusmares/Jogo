@@ -241,7 +241,7 @@ function Hq(x,z){
   const fx=(x-X0)/CS,fz=(z-Z0)/CS;
   if(fx<0||fz<0||fx>=NX||fz>=NZ)return -12;
   const ix=Math.floor(fx),iz=Math.floor(fz),tx=fx-ix,tz=fz-iz,i=iz*W1+ix;
-  return lerp(lerp(HG[i],HG[i+1],tx),lerp(HG[i+W1],HG[i+W1+1],tx),tz);
+  return lerp(lerp(HG[i],HG[i+1],tx),lerp(HG[i+W1],HG[i+W1+1],tx),tz)+(typeof TerrenoDetalhe!=='undefined'?TerrenoDetalhe.altura(x,z):0);
 }
 /* Camada de implantação das vias, separada do relevo manual salvo em terrain. */
 const ROAD_BEDS=new Map(),ROAD_TERRAIN=new Map(),ROAD_CELLS=new Map(),ROAD_CELL_SIZE=32;
@@ -541,7 +541,8 @@ function roadGrade(p,altura=Hq){
     amostras[i].roadObra=amostras[i].y-terreno[i];
     if(i)inclinacao=Math.max(inclinacao,Math.abs(amostras[i].y-amostras[i-1].y)/Math.max(.001,amostras[i].roadS-amostras[i-1].roadS));
   }
-  return {...caminho,tipo,largura,calcada,maxGrade,cotas,inclinacao,fechada,
+  const rebaixo=tipo==='terra'?clamp(Number.isFinite(p.rebaixo)?p.rebaixo:.4,0,1.5):0;   // estrada de chão: quanto ela fica abaixo das beiradas (estrada-terra.js)
+  return {...caminho,rebaixo,tipo,largura,calcada,maxGrade,cotas,inclinacao,fechada,
     cotasFixas:pinos.map(pino=>pino.i),cotasManuais,pinosRaio:pinosRaio?pinosRaio.map(q=>({i:q.i,s:q.s,R:q.R,d:q.d,manual:cotasManuais.includes(q.i)})):null,
     encaixeInicio:!!p.pontos[ordem[0]][3],encaixeFim:!!p.pontos[ordem.at(-1)][3],
     obra:Math.max(...terreno.map((h,i)=>Math.abs(h-amostras[i].y)))};
@@ -863,6 +864,7 @@ function roadRegistrarCelulas(id,perfil){
 }
 function aplicarTerrenoVias(objetos){
   const r=aplicarTerrenoViasBase(objetos);
+  if(typeof TerrenoDetalhe!=='undefined')TerrenoDetalhe.viasMudaram();
   if(LOD_VIAS_HOOK)LOD_VIAS_HOOK();
   return r;
 }
@@ -1093,7 +1095,8 @@ function roadSurfaceAt(x,z,ignorarId,ignorarTrecho){
     if(roadRefY!==undefined&&a.roadEstrutura==='bridge'&&b.roadEstrutura==='bridge'&&roadRefY<lerp(a.y,b.y,t)-1.5)continue;   // passo 5: carro BEM abaixo do tabuleiro anda no chão (por baixo da ponte), não no tabuleiro
     const estacao=lerp(a.roadS,b.roadS,t);
     const acesso=typeof roadsAproximacao==='function'?roadsAproximacao(id,estacao,perfil):null;
-    const rampa=acesso?smooth(0,Math.max(2,perfil.calcada*2),acesso.distancia):1;
+    const boca=tipo!=='terra'&&typeof roadsDistBoca==='function'?roadsDistBoca(id,estacao):Infinity;
+    const rampa=smooth(0,Math.max(2,perfil.calcada*2),Math.min(acesso?acesso.distancia:Infinity,boca));
     if(d>lerp(pista,limite,rampa)*escala)continue;
     const terraChao=tipo==='terra'&&ROAD_FIT_TERRA_ON;   // passo 2: pista de terra ao nível do chão
     const y=lerp(a.y,b.y,t)+(terraChao?ROAD_TERRA_FOLGA:.065)+(acesso?.elevacao??0)+(d>pista*escala?.08*rampa:0);
@@ -1113,12 +1116,12 @@ function roadSurfaceAt(x,z,ignorarId,ignorarTrecho){
   return resultado;
 }
 /* Passo 2: perfil transversal da pista de terra AO NÍVEL DO CHÃO (m acima de terreno+1,2 cm). lateral = |d|/meia largura (0 no eixo, 1 na borda). Tudo dentro de +-2 cm do terreno:
-   abaulamento em A com pico de 0,8 cm (o de 4% de verdade daria 12 cm numa pista de 6 m e a pista voltaria a flutuar), duas trilhas de roda a +-0,82 m (0,7 cm mais baixas), cordão central
-   (0,4 cm mais alto) e um micro-relevo (15% da ondulação antiga, sem buracos). A malha (placements.js) e a física (roadSurfaceAt) usam a MESMA função. */
+   abaulamento em A com pico de 0,8 cm (o de 4% de verdade daria 12 cm numa pista de 6 m e a pista voltaria a flutuar; as trilhas de roda vêm dos carros, estrada-terra.js)
+   e um micro-relevo (15% da ondulação antiga, sem buracos). A malha (placements.js) e a física (roadSurfaceAt) usam a MESMA função. */
 function terraPerfilChao(x,z,lateral,largura){
   const m=lateral*largura*.5;
   const micro=(Math.sin(x*1.35+Math.sin(z*.57))*Math.sin(z*1.7+x*.38)*.026+Math.sin(x*4.5-z*2.8)*Math.sin(z*4.1+x*.85)*.011)*.15;
-  return .008*(1-lateral*lateral)-.007*Math.exp(-(((m-.82)/.27)**2))+.004*Math.exp(-((m/.28)**2))+micro;
+  return .008*(1-lateral*lateral)+micro;
 }
 function relevoEstradaTerra(x,z){
   const coluna=Math.floor(x/3.8),linha=Math.floor(z/3.8);
@@ -1136,8 +1139,9 @@ function alturaTrianguloTerreno(x,z){
   const fx=(x-X0)/CS,fz=(z-Z0)/CS;
   if(fx<0||fz<0||fx>=NX||fz>=NZ)return -12;
   const ix=Math.floor(fx),iz=Math.floor(fz),tx=fx-ix,tz=fz-iz,i=iz*W1+ix;
-  return tx+tz<=1?HG[i]+tx*(HG[i+1]-HG[i])+tz*(HG[i+W1]-HG[i])
-    :HG[i+W1+1]+(1-tx)*(HG[i+W1]-HG[i+W1+1])+(1-tz)*(HG[i+1]-HG[i+W1+1]);
+  return (tx+tz<=1?HG[i]+tx*(HG[i+1]-HG[i])+tz*(HG[i+W1]-HG[i])
+    :HG[i+W1+1]+(1-tx)*(HG[i+W1]-HG[i+W1+1])+(1-tz)*(HG[i+1]-HG[i+W1+1]))
+    +(typeof TerrenoDetalhe!=='undefined'?TerrenoDetalhe.altura(x,z):0);   // relevo fino (terreno-detalhe.js)
 }
 function bordaEstradaTerra(lateral,largura){
   if(ROAD_FIT_TERRA_ON){const ini=Math.max(.3,1-1.2/(largura*.5));return 1-smooth(ini,1,lateral);}   // passo 2: ~1,2 m de mistura com o solo (antes ~0,65 m)
@@ -1323,9 +1327,11 @@ function terrenoLodIniciar(T){
       else{while(l<3&&e[l+1]*k<=LIM*.8&&e[l+1]<=TETO)l++;}
       t.alvo=Math.min(l,t.nivVia===undefined?3:t.nivVia);   // passo 8: sob as vias nunca mais grosso que o erro de 2 cm permite
     }
+    for(const t of ts)if(t.det){t.alvo=0;for(const n of t.nb)if(n)n.alvo=0;}
     // vizinhos: no máximo 1 nível de diferença; e (passo 8) onde há via junto de uma borda o vizinho daquele lado não é mais grosso (a borda usa o passo do mais grosso, e o zíper erra mais que a grade)
     for(let mudou=true;mudou;){mudou=false;for(const t of ts)for(let s=0;s<4;s++){const n=t.nb[s];if(!n)continue;if(n.alvo>t.alvo+1){n.alvo=t.alvo+1;mudou=true;}if(t.viaB&&n.alvo>t.alvo){n.alvo=t.alvo;mudou=true;}}}
     for(const t of ts){
+      if(t.det){t.lv=0;continue;}
       const p=LOD_PASSOS[t.alvo],bN=t.nb[0]?Math.max(p,LOD_PASSOS[t.nb[0].alvo]):p,bS=t.nb[1]?Math.max(p,LOD_PASSOS[t.nb[1].alvo]):p,bW=t.nb[2]?Math.max(p,LOD_PASSOS[t.nb[2].alvo]):p,bE=t.nb[3]?Math.max(p,LOD_PASSOS[t.nb[3].alvo]):p;
       const key=p+'|'+bN+'|'+bS+'|'+bW+'|'+bE;t.lv=t.alvo;
       if(key!==t.key){t.mesh.geometry.setIndex(indices(t,key,p,bN,bS,bW,bE));t.key=key;trocas++;}
@@ -1355,7 +1361,7 @@ const TERRAIN_LOD_ON=!NOBATCH&&!(typeof location!=='undefined'&&/[?&]nolod=1/.te
 const TERRAIN={geo:null,tiles:[],tw:0,th:0,color:null,mat:null,lod:null,lodRefresh:null,paint:null};
 /* pintura de material (World Builder): TERRAIN_PAINT = Uint8 [vértice*4 + canal]; o atributo aPaint da malha lê o mesmo vetor (normalizado) */
 const TERRAIN_PAINT=mapTerrainPaint(HG.length,W1)||new Uint8Array(HG.length*4);
-function terrenoPintarAtualizar(iz0,iz1){if(!TERRAIN.geo||!TERRAIN.paint)return;const a=TERRAIN.paint;if(iz0!==undefined){iz0=Math.max(0,iz0);iz1=Math.min(NZ,iz1);a.updateRange={offset:iz0*W1*4,count:(iz1-iz0+1)*W1*4};}a.needsUpdate=true;}
+function terrenoPintarAtualizar(iz0,iz1){if(!TERRAIN.geo||!TERRAIN.paint)return;const a=TERRAIN.paint;if(iz0!==undefined){iz0=Math.max(0,iz0);iz1=Math.min(NZ,iz1);a.updateRange={offset:iz0*W1*4,count:(iz1-iz0+1)*W1*4};}a.needsUpdate=true;const l=TERRAIN.lib;if(l){if(iz0!==undefined)l.updateRange={offset:iz0*W1*8,count:(iz1-iz0+1)*W1*8};l.needsUpdate=true;}}
 /* LOTE 3: atualiza a malha do terreno (altura, normal, cor), a água, o capim e o LOD numa região de vértices depois de HG mudar em tempo de execução (pincel do editor, vias que reagem ao relevo, API do jogo).
    É o ttRefresh do editor, agora também disponível no jogo sem editor (engine/editor/terrain-tool.js delega para cá). */
 function terrenoAtualizarRegiao(ix0,ix1,iz0,iz1){
@@ -1380,6 +1386,7 @@ function terrenoAtualizarRegiao(ix0,ix1,iz0,iz1){
     sp.center.set((x0+x1)/2,(lo+hi)/2,(z0+z1)/2);sp.radius=Math.hypot((x1-x0)/2,(z1-z0)/2,(hi-lo)/2)+4;
   }
   if(TERRAIN.lodRefresh)TERRAIN.lodRefresh(ix0,ix1,iz0,iz1);   // LOD (G1B): recalcula o erro dos ladrilhos alterados
+  if(typeof TerrenoDetalhe!=='undefined'){TerrenoDetalhe.sujarGrade(ix0,ix1,iz0,iz1);TerrenoDetalhe.aplicar();}
 }
 const mkCanvas=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c;};
 const toTex=(c,rep)=>{const t=new THREE.CanvasTexture(c);t.anisotropy=8;if(rep)t.wrapS=t.wrapT=THREE.RepeatWrapping;return t;};
@@ -1413,6 +1420,8 @@ if(SceneRuntime.city) {
   g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('color',new THREE.BufferAttribute(col,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
   g.setIndex(new THREE.BufferAttribute(idx,1));g.computeVertexNormals();
   TERRAIN.paint=new THREE.BufferAttribute(TERRAIN_PAINT,4,true);g.setAttribute('aPaint',TERRAIN.paint);
+  TERRAIN.lib=new THREE.InterleavedBuffer(TERRAIN_LIB,8);   // vec3+vec3+vec2: em malha sem esses atributos o shader lê zero
+  [3,3,2].forEach((n,i)=>g.setAttribute('aLib'+i,new THREE.InterleavedBufferAttribute(TERRAIN.lib,n,i*3,true)));
   const tmat=soloPBR.terreno(),TT=8,tw=Math.ceil(NX/TT),th=Math.ceil(NZ/TT);
   /* DRAW.terrenoPo: com far de km, a resolução da profundidade (d²/(near·2²⁴): ~2 m a 4 km) faz vias/decalques (poucos cm acima do solo) brigarem com o terreno; empurrar o terreno N unidades de profundidade para trás resolve (offset em unidades = escala com a distância; perto é < 1 mm) */
   {const po=c=>{tmat.polygonOffset=c.terrenoPo>0;tmat.polygonOffsetFactor=0;tmat.polygonOffsetUnits=c.terrenoPo*2;};po(DRAW.cur);DRAW.onChange.push(po);}
@@ -1421,7 +1430,7 @@ if(SceneRuntime.city) {
   for(let bz=0;bz<TT;bz++)for(let bx=0;bx<TT;bx++){
     const ids=[];for(let iz=bz*th;iz<Math.min(NZ,(bz+1)*th);iz++)for(let ix=bx*tw;ix<Math.min(NX,(bx+1)*tw);ix++){const a=iz*W1+ix,b=a+1,c=a+W1,d=c+1;ids.push(a,c,b,b,c,d);}
     if(!ids.length)continue;
-    const tg=new THREE.BufferGeometry();['position','color','uv','normal','aPaint'].forEach(k=>tg.setAttribute(k,g.getAttribute(k)));tg.setIndex(new THREE.BufferAttribute(new Uint32Array(ids),1));
+    const tg=new THREE.BufferGeometry();['position','color','uv','normal','aPaint','aLib0','aLib1','aLib2'].forEach(k=>tg.setAttribute(k,g.getAttribute(k)));tg.setIndex(new THREE.BufferAttribute(new Uint32Array(ids),1));
     {const x0=X0+bx*tw*CS,x1=X0+Math.min(NX,(bx+1)*tw)*CS,z0=Z0+bz*th*CS,z1=Z0+Math.min(NZ,(bz+1)*th)*CS;let hmin=1e9,hmax=-1e9;for(let iz=bz*th;iz<=Math.min(NZ,(bz+1)*th);iz+=2)for(let ix=bx*tw;ix<=Math.min(NX,(bx+1)*tw);ix+=2){const h=HG[iz*W1+ix];if(h<hmin)hmin=h;if(h>hmax)hmax=h;}
      tg.boundingSphere=new THREE.Sphere(new THREE.Vector3((x0+x1)/2,(hmin+hmax)/2,(z0+z1)/2),Math.hypot((x1-x0)/2,(z1-z0)/2,(hmax-hmin)/2)+4);}
     const tm=new THREE.Mesh(tg,tmat);tm.receiveShadow=true;scene.add(tm);farCullAdd(tm);
@@ -1430,5 +1439,6 @@ if(SceneRuntime.city) {
     TERRAIN.tiles.push({mesh:tm,bx,bz,ix0:bx*tw,iz0:bz*th,w:tw1,h:th1,base:bz*th*W1+bx*tw,lv:0,alvo:0,key:k0,err:[0,0,0,0],hmin:0,hmax:0,cache:new Map([[k0,tg.index]])});
   }
   terrenoLodIniciar(TERRAIN);
+  if(typeof TerrenoDetalhe!=='undefined')TerrenoDetalhe.iniciar();
 }
 

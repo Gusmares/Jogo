@@ -519,6 +519,7 @@
         const ownR = obj ? (obj.meta.ownR !== undefined ? obj.meta.ownR : 1.3) : 0;
         if (typeof nearby === 'function') for (const b of nearby(x, z)) {
           if (b.ia && b.ia === obj) continue;
+          if (b.malha && !MeshCollider.barra(b, carGroundHeight(x, z))) continue;
           if (obj && !b.ia && b.map && (b.x1 - b.x0) < 2.4 && (b.z1 - b.z0) < 2.4 && Math.hypot((b.x0 + b.x1) / 2 - obj.pos[0], (b.z0 + b.z1) / 2 - obj.pos[2]) < ownR) continue;
           if (boxHit(b, x, z, r)) return true;
         }

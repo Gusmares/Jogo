@@ -54,6 +54,7 @@ function edViaRedesenhar() {
   viaCampo('Loop').textContent=edVia.fechada?'Reabrir via':'Fechar circuito';
   viaCampo('Apply').disabled = !grade;
   viaCampo('Sidewalk').disabled = viaCampo('Type').value === 'terra';
+  viaCampo('SunkBox').hidden = viaCampo('Type').value !== 'terra';
   const tipo = MAP_ROAD_PROFILES[viaCampo('Type').value];
   const largura = clamp(viaCampo('Width').valueAsNumber||tipo.largura,tipo.larguraMin,32);
   const carros = Math.max(1,Math.floor(largura/3));
@@ -82,6 +83,7 @@ function edViaAbrir(novoRamal=false) {
   viaCampo('Width').value = Math.max(MAP_ROAD_PROFILES[tipo].larguraMin,p.largura ?? largura);
   viaCampo('Sidewalk').value = p.calcada ?? calcada;
   viaCampo('Smooth').value = p.suavidade ?? 12;
+  viaCampo('Sunk').value = p.rebaixo ?? TERRA_REBAIXO;
   viaCampo('Panel').hidden = false;edRoot.add(edVia.preview);edAttach();edViaRedesenhar();
 }
 function edViaPontoNoTerreno(e) {
@@ -190,7 +192,7 @@ function edViaAplicar() {
   const via = { id, type:'prefab', ref:'via-spline', name:viaCampo('Name').value.trim()||'Via modular',
     pos:[0,0,0], solid:false, walk:false,
     p:{ tipo, largura:viaCampo('Width').valueAsNumber, calcada:tipo==='terra'?0:viaCampo('Sidewalk').valueAsNumber,
-      suavidade:viaCampo('Smooth').valueAsNumber,pontos:edVia.pontos,fechada:edVia.fechada&&edVia.pontos.length>=3 } };
+      suavidade:viaCampo('Smooth').valueAsNumber,...(tipo==='terra'?{rebaixo:clamp(Number.isFinite(viaCampo('Sunk').valueAsNumber)?viaCampo('Sunk').valueAsNumber:TERRA_REBAIXO,0,1.5)}:{}),pontos:edVia.pontos,fechada:edVia.fechada&&edVia.pontos.length>=3 } };
   edChange(()=>{
     const i=ED.map.objects.findIndex(o=>o.id===id);
     if(i<0) ED.map.objects.push(via);else ED.map.objects[i]=via;
@@ -203,8 +205,9 @@ function edNormalize(m) {
   m = m && typeof m === 'object' ? m : {}; delete m.__file;
   m.format = 'neon-map'; m.version = 1; if (!Array.isArray(m.objects)) m.objects = []; if (!Array.isArray(m.vehicles)) m.vehicles = [];
   if (!m.world || typeof m.world !== 'object' || Array.isArray(m.world)) m.world = {};
-  delete m.terrainPaint;                                          // a pintura de material fica em TERRAIN_PAINT (terrain-tool.js) e volta ao salvar
+  delete m.terrainPaint; delete m.terrainLib;                      // a pintura de material fica em TERRAIN_PAINT/TERRAIN_LIB (terrain-tool.js) e volta ao salvar
   delete m.terrain;                                               // o relevo fica em TT.delta (terrain-tool.js) e volta para o arquivo ao salvar
+  delete m.terrainDetail;                                         // o relevo/pintura finos ficam em TerrenoDetalhe e voltam ao salvar
   return m;
 }
 function edNewId(prefix) { const used = new Set([...ED.map.objects, ...ED.map.vehicles].map(o => o.id)); let n = used.size + 1, id; do id = prefix + (n++).toString(36); while (used.has(id)); return id; }
@@ -223,11 +226,11 @@ function edLabel(def, id) {
 }
 /* JSON legível e bom para o git: um objeto por linha */
 function edStringify(m) {
-  const head = {}; for (const [k, v] of Object.entries(m)) if (k !== 'objects' && k !== 'vehicles' && k !== 'world' && k !== 'terrain' && k !== 'terrainPaint') head[k] = v;
+  const head = {}; for (const [k, v] of Object.entries(m)) if (k !== 'objects' && k !== 'vehicles' && k !== 'world' && k !== 'terrain' && k !== 'terrainPaint' && k !== 'terrainDetail' && k !== 'terrainLib') head[k] = v;
   const body = JSON.stringify(head, null, 2).replace(/\[\s+([-\d.,\s]+?)\s+\]/g, (m, a) => '[' + a.trim().split(/,\s*/).join(', ') + ']').replace(/\n}$/, '');
   const arr = (k) => '  "' + k + '": [' + (m[k].length ? '\n' + m[k].map(o => '    ' + JSON.stringify(o)).join(',\n') + '\n  ' : '') + ']';
   const obj = (k) => { const e = Object.entries(m[k] || {}); return '  "' + k + '": {' + (e.length ? '\n' + e.map(([i, v]) => '    ' + JSON.stringify(i) + ': ' + JSON.stringify(v)).join(',\n') + '\n  ' : '') + '}'; };
-  return body + (Object.keys(head).length ? ',\n' : '\n') + arr('objects') + ',\n' + arr('vehicles') + ',\n' + obj('world') + (m.terrain ? ',\n  "terrain": ' + JSON.stringify(m.terrain) : '') + (m.terrainPaint ? ',\n  "terrainPaint": ' + JSON.stringify(m.terrainPaint) : '') + '\n}\n';
+  return body + (Object.keys(head).length ? ',\n' : '\n') + arr('objects') + ',\n' + arr('vehicles') + ',\n' + obj('world') + (m.terrain ? ',\n  "terrain": ' + JSON.stringify(m.terrain) : '') + (m.terrainPaint ? ',\n  "terrainPaint": ' + JSON.stringify(m.terrainPaint) : '') + (m.terrainDetail ? ',\n  "terrainDetail": ' + JSON.stringify(m.terrainDetail) : '') + (m.terrainLib ? ',\n  "terrainLib": ' + JSON.stringify(m.terrainLib) : '') + '\n}\n';
 }
 function setDirty(v) { ED.dirty = v; document.getElementById('edDirty').classList.toggle('on', v); document.title = (v ? '● ' : '') + 'NEON ENGINE — ' + ED.file; }
 window.__engineDirty = () => ED.dirty || (typeof AE !== 'undefined' && AE.on && AE.dirty) || (typeof SE !== 'undefined' && SE.on && seDirty());
@@ -258,10 +261,46 @@ function edBuildSpawn() {
   g.add(new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.6, 0.06, 32), b));
   g.userData.ready = Promise.resolve(g); return g;
 }
+/* terreno sob os modelos grandes: acompanha mover/girar/apagar/desfazer e é refeito quando uma pincelada passa por baixo */
+let edTerrenoTick = 0;
+function edTerrenoSujo(idx) {
+  const s = new Set(idx);
+  for (const [id, r] of MAP_TERRENO) { const root = ED.roots.get(id); if (root && r.idx.some(i => s.has(i))) root.userData.terrenoSig = null; }
+}
+function edTerrenoSync() {
+  if (edTerrenoTick++ % 10 || TT.stroke || tc.dragging) return;
+  const vivos = new Set();
+  for (const def of ED.map.objects) {
+    if (def.type !== 'gltf' || def.veg || def.batch) continue;
+    vivos.add(def.id);
+    const root = ED.roots.get(def.id); if (!root || !root.userData.pronto) continue;
+    const sig = JSON.stringify([def.ref, def.pos, def.rot, def.scale, def.terreno]);
+    if (root.userData.terrenoSig === sig) continue;
+    root.userData.terrenoSig = sig; mapTerrenoAplicar(root, def);
+  }
+  for (const id of [...MAP_TERRENO.keys()]) if (!vivos.has(id)) mapTerrenoRemover(id);
+}
+/* "Ver colisão": desenha as caixas que o jogo vai gerar para o modelo selecionado (mesmo mesh-collider.js) */
+let edColViz = null;
+function edVerColisao(id) {
+  const mesmo = edColViz && edColViz.userData.id === id;
+  if (edColViz) { scene.remove(edColViz); edColViz.geometry.dispose(); edColViz = null; }
+  const root = ED.roots.get(id); if (mesmo || !root) return;
+  const boxes = MeshCollider.build(mapTriangulos(root)), p = [];
+  for (const b of boxes) {
+    const v = [[b.x0, b.y0, b.z0], [b.x1, b.y0, b.z0], [b.x1, b.y0, b.z1], [b.x0, b.y0, b.z1], [b.x0, b.h, b.z0], [b.x1, b.h, b.z0], [b.x1, b.h, b.z1], [b.x0, b.h, b.z1]];
+    for (const [a, c] of [[0, 1], [1, 2], [2, 3], [3, 0], [4, 5], [5, 6], [6, 7], [7, 4], [0, 4], [1, 5], [2, 6], [3, 7]]) p.push(...v[a], ...v[c]);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  edColViz = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x40ff90, transparent: true, opacity: 0.55 })); edColViz.userData.id = id; scene.add(edColViz);
+  edToast(boxes.length + ' caixas de colisão (clique de novo para esconder; mover o modelo não atualiza o desenho)', 4000);
+}
 function edPlaceRoot(id, def, kind) {
   const root = kind === 'vehicle' ? edBuildVehicle(def) : kind === 'spawn' ? edBuildSpawn() : mapBuildObject(def);
   root.userData.edId = id; root.userData.kind = kind; root.userData.json = JSON.stringify(def);
-  edApply(root, def, kind); edRoot.add(root); ED.roots.set(id, root); return root;
+  edApply(root, def, kind); edRoot.add(root); ED.roots.set(id, root);
+  if (root.userData.ready) root.userData.ready.then(() => { root.userData.pronto = true; });
+  return root;
 }
 function edApply(root, def, kind) {
   if (kind === 'object') mapApplyTransform(root, def);
@@ -559,6 +598,8 @@ async function edApi(route, data) {
 }
 async function edSave() {
   const m = Object.assign({}, ED.map), t = typeof ttEncode === 'function' ? ttEncode() : null; if (t) m.terrain = t; const tp = typeof ttPaintEncode === 'function' ? ttPaintEncode() : null; if (tp) m.terrainPaint = tp;
+  const td = typeof TerrenoDetalhe !== 'undefined' ? TerrenoDetalhe.codificar() : null; if (td) m.terrainDetail = td;
+  const tl = typeof ttLibEncode === 'function' ? ttLibEncode() : null; if (tl) m.terrainLib = tl;
   const text = edStringify(m);
   if (!ED.api) {            // sem servidor do editor: baixa o arquivo
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = ED.file.split('/').pop(); a.click();
@@ -641,7 +682,7 @@ function edKeyDown(e) {
   if (e.code === 'KeyK') skSetOn(!SK.on);
   if (e.code === 'KeyY') aeSetOn(!AE.on);
   if (VB.on && (e.code === 'BracketLeft' || e.code === 'BracketRight')) { VB.radius = Math.max(1, Math.min(60, Math.round(VB.radius * (e.code === 'BracketRight' ? 1.25 : 0.8)))); vbRing(false); edEmit('terrain'); }
-  if (TT.on && (e.code === 'BracketLeft' || e.code === 'BracketRight')) { TT.radius = Math.max(4, Math.min(240, TT.radius * (e.code === 'BracketRight' ? 1.2 : 1 / 1.2))); ttRing(); edEmit('terrain'); }
+  if (TT.on && (e.code === 'BracketLeft' || e.code === 'BracketRight')) { TT.radius = Math.max(0.5, Math.min(240, Math.round(TT.radius * (e.code === 'BracketRight' ? 1.2 : 1 / 1.2) * 10) / 10)); ttRing(); edEmit('terrain'); }
   if (e.code === 'KeyX') edSetSnap(!ED.snap);
   if (e.code === 'KeyL') edSetSpace(ED.space === 'world' ? 'local' : 'world');
 }
@@ -719,6 +760,7 @@ function edFrame(now) {
   edFlyUpdate(dt); if (SK.on) skFrame(dt); if (AE.on) aeFrame(dt);
   if (TT.stroke) ttApply(dt);
   if (VB.stroke) vbFrame(dt);
+  edTerrenoSync();
   Env.advance(dt); windU.value = Env.t;
   const look = new THREE.Vector3(); camera.getWorldDirection(look); const t = ED.top ? fly.y - carGroundHeight(fly.x, fly.z) : 60;
   camTarget.set(fly.x + look.x * t, 0, fly.z + look.z * t);
