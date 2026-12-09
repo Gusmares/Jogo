@@ -162,6 +162,7 @@ for (const C of CITIES) for (let j = C.j0; j < C.j0 + C.nj; j++) for (let i = C.
     const yl = [0.86, 0.72, 0.12], q = (px, pz, w, d) => cityMarks.quad([px - w / 2, 0.308, pz - d / 2], [px - w / 2, 0.308, pz + d / 2], [px + w / 2, 0.308, pz + d / 2], [px + w / 2, 0.308, pz - d / 2], 0, 1, 0, yl);
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) { q(cx + sx * 26, cz + sz * 27.2, 3.2, 0.7); q(cx + sx * 27.2, cz + sz * 26, 0.7, 3.2); } }   // piso tátil nas esquinas
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) lampSpots.push([cx + sx * 27, cz + sz * 27]);
+  for (const s of [-1, 1]) lampSpots.push([cx + s * 27.4, cz], [cx, cz + s * 27.4]);   // meio de cada lado: só com as quinas o quarteirão ficava escuro à noite
   spMuralBlock = C.id === 'sp' && li === 1 && lj === 1;                                   // "Beco do Batman"
   if (lm) SP_BUILD[lm](cx, cz, i, j);
   else if (type === 'P') parkBlock(cx, cz);
@@ -203,7 +204,7 @@ cityBatch.flush(true, true);
   cityFlat.build(propMat, true); cityMarks.build(propMat, false); citySigns.build(signMat, false);
   const poles = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 7, 6).translate(0, 3.5, 0), poleMat, lampSpots.length);
   const heads = new THREE.InstancedMesh(new THREE.BoxGeometry(1.4, 0.18, 0.5).translate(0, 7.1, 0), lampMat, lampSpots.length), m = new THREE.Matrix4();
-  lampSpots.forEach((p, i) => { m.makeTranslation(p[0], 0.3, p[1]); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); });
+  lampSpots.forEach((p, i) => { m.makeTranslation(p[0], 0.3, p[1]); poles.setMatrixAt(i, m); heads.setMatrixAt(i, m); StreetLights.add(p[0], 7.4, p[1]); });
   poles.frustumCulled = false; heads.frustumCulled = false; scene.add(poles, heads);
 }
 }

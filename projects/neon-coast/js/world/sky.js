@@ -1077,7 +1077,7 @@ function updateSky(dt){
   }
   nightF=1-smooth(-0.12,0.18,sy);dayF=day;
   bMats.forEach(m=>{m.emissiveIntensity=nightF*0.95;if(m.userData.vidro)m.envMapIntensity=1-nightF*0.9;});   // vidro refletivo: o céu refletido apaga à noite
-  lampMat.emissiveIntensity=nightF*2.2;lhMat.emissiveIntensity=nightF*3;lhBeam.material.opacity=nightF*0.13;
+  lampMat.emissiveIntensity=nightF*2.2;StreetLights.update(camera,nightF);lhMat.emissiveIntensity=nightF*3;lhBeam.material.opacity=nightF*0.13;
   headMat.emissiveIntensity=0.25+nightF*2.5;tailMat.emissiveIntensity=0.4+nightF*0.8;
   if(!atm){
     stars.material.opacity=smooth(0.3,1,nightF)*(1-Math.max(climaMapa.intensidade,(1-smooth(-900,1700,climaMapa.frente))*.6));   /* somem com chuva e com a frente de nuvens */

@@ -1,0 +1,951 @@
+{
+ "formato": "neon-bench-luz",
+ "versao": 1,
+ "data": "2026-12-08T22:51:42.090Z",
+ "commit": "f1d014d",
+ "comAlteracoesLocais": true,
+ "maquina": {
+  "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+  "ramGB": 16,
+  "electron": "45.4.1"
+ },
+ "config": {
+  "maps": [
+   "maps/vale-do-sul.json",
+   "maps/world.json"
+  ],
+  "hours": [
+   12,
+   18,
+   22
+  ],
+  "warm": 4,
+  "measure": 5,
+  "size": [
+   1920,
+   1080
+  ],
+  "shots": "shots"
+ },
+ "ambientes": {
+  "maps/vale-do-sul.json": {
+   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+   "timerGPU": true,
+   "webgpuDisponivel": true,
+   "canvas": [
+    1904,
+    993
+   ],
+   "hdr": true,
+   "linear": true,
+   "posicao": [
+    -48,
+    2064
+   ],
+   "mapa": "maps/vale-do-sul.json"
+  },
+  "maps/world.json": {
+   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+   "timerGPU": true,
+   "webgpuDisponivel": true,
+   "canvas": [
+    1904,
+    993
+   ],
+   "hdr": true,
+   "linear": true,
+   "posicao": [
+    37,
+    80
+   ],
+   "mapa": "maps/world.json"
+  }
+ },
+ "linhas": [
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "completo",
+   "quadros": 179,
+   "fps": 35.7,
+   "quadro": {
+    "p50": 6.54,
+    "p95": 18.39
+   },
+   "cpu": {
+    "p50": 5.55,
+    "p95": 10.92
+   },
+   "gpu": {
+    "p50": 16.04,
+    "p95": 18.65
+   },
+   "drawCalls": 179,
+   "triangulos": 1820953
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-sombras",
+   "quadros": 128,
+   "fps": 26.5,
+   "quadro": {
+    "p50": 6.34,
+    "p95": 115.36
+   },
+   "cpu": {
+    "p50": 5.64,
+    "p95": 20.02
+   },
+   "gpu": {
+    "p50": 15.58,
+    "p95": 27.02
+   },
+   "drawCalls": 208,
+   "triangulos": 1594439
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-bloom",
+   "quadros": 365,
+   "fps": 73.4,
+   "quadro": {
+    "p50": 4.13,
+    "p95": 90.22
+   },
+   "cpu": {
+    "p50": 3.4,
+    "p95": 96.7
+   },
+   "gpu": {
+    "p50": 14.21,
+    "p95": 15.21
+   },
+   "drawCalls": 238,
+   "triangulos": 1989049
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-auto-exposicao",
+   "quadros": 343,
+   "fps": 66.7,
+   "quadro": {
+    "p50": 4.11,
+    "p95": 107.64
+   },
+   "cpu": {
+    "p50": 3.45,
+    "p95": 100.91
+   },
+   "gpu": {
+    "p50": 14.32,
+    "p95": 18.31
+   },
+   "drawCalls": 244,
+   "triangulos": 2025383
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "completo",
+   "quadros": 366,
+   "fps": 74.7,
+   "quadro": {
+    "p50": 4.08,
+    "p95": 88.26
+   },
+   "cpu": {
+    "p50": 3.44,
+    "p95": 93.38
+   },
+   "gpu": {
+    "p50": 14.1,
+    "p95": 17.84
+   },
+   "drawCalls": 225,
+   "triangulos": 1626983
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-sombras",
+   "quadros": 348,
+   "fps": 67.3,
+   "quadro": {
+    "p50": 3.56,
+    "p95": 107
+   },
+   "cpu": {
+    "p50": 2.95,
+    "p95": 111.13
+   },
+   "gpu": {
+    "p50": 13.76,
+    "p95": 16.87
+   },
+   "drawCalls": 222,
+   "triangulos": 1597649
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-bloom",
+   "quadros": 355,
+   "fps": 71.5,
+   "quadro": {
+    "p50": 3.84,
+    "p95": 90.35
+   },
+   "cpu": {
+    "p50": 3.2,
+    "p95": 99.19
+   },
+   "gpu": {
+    "p50": 14.02,
+    "p95": 15.32
+   },
+   "drawCalls": 224,
+   "triangulos": 1633596
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-auto-exposicao",
+   "quadros": 345,
+   "fps": 70.8,
+   "quadro": {
+    "p50": 4.05,
+    "p95": 89.95
+   },
+   "cpu": {
+    "p50": 3.5,
+    "p95": 92.63
+   },
+   "gpu": {
+    "p50": 14.03,
+    "p95": 17.71
+   },
+   "drawCalls": 227,
+   "triangulos": 1640001
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 365,
+   "fps": 75.5,
+   "quadro": {
+    "p50": 4,
+    "p95": 88.79
+   },
+   "cpu": {
+    "p50": 3.41,
+    "p95": 93.09
+   },
+   "gpu": {
+    "p50": 14.13,
+    "p95": 15.32
+   },
+   "drawCalls": 225,
+   "triangulos": 1621189
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-sombras",
+   "quadros": 355,
+   "fps": 71.1,
+   "quadro": {
+    "p50": 3.77,
+    "p95": 91.13
+   },
+   "cpu": {
+    "p50": 3.17,
+    "p95": 82.55
+   },
+   "gpu": {
+    "p50": 13.66,
+    "p95": 16.97
+   },
+   "drawCalls": 220,
+   "triangulos": 1592951
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-bloom",
+   "quadros": 365,
+   "fps": 73.3,
+   "quadro": {
+    "p50": 3.92,
+    "p95": 89.8
+   },
+   "cpu": {
+    "p50": 3.33,
+    "p95": 97.73
+   },
+   "gpu": {
+    "p50": 14.14,
+    "p95": 15.31
+   },
+   "drawCalls": 222,
+   "triangulos": 1620998
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-auto-exposicao",
+   "quadros": 340,
+   "fps": 69.4,
+   "quadro": {
+    "p50": 3.95,
+    "p95": 91.74
+   },
+   "cpu": {
+    "p50": 3.3,
+    "p95": 101.53
+   },
+   "gpu": {
+    "p50": 14.24,
+    "p95": 15.54
+   },
+   "drawCalls": 227,
+   "triangulos": 1636733
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-nuvens-3d",
+   "quadros": 344,
+   "fps": 70.6,
+   "quadro": {
+    "p50": 4.44,
+    "p95": 90.56
+   },
+   "cpu": {
+    "p50": 3.67,
+    "p95": 92.33
+   },
+   "gpu": {
+    "p50": 13.7,
+    "p95": 17.33
+   },
+   "drawCalls": 245,
+   "triangulos": 2023590
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-nuvens-3d",
+   "quadros": 381,
+   "fps": 76.3,
+   "quadro": {
+    "p50": 4.09,
+    "p95": 73.31
+   },
+   "cpu": {
+    "p50": 3.28,
+    "p95": 77.26
+   },
+   "gpu": {
+    "p50": 13.83,
+    "p95": 17.05
+   },
+   "drawCalls": 222,
+   "triangulos": 1616964
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-nuvens-3d",
+   "quadros": 366,
+   "fps": 73.3,
+   "quadro": {
+    "p50": 3.63,
+    "p95": 91.53
+   },
+   "cpu": {
+    "p50": 2.97,
+    "p95": 95.83
+   },
+   "gpu": {
+    "p50": 13.34,
+    "p95": 14.4
+   },
+   "drawCalls": 223,
+   "triangulos": 1620377
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-atmosfera",
+   "quadros": 275,
+   "fps": 55.1,
+   "quadro": {
+    "p50": 7.42,
+    "p95": 15.37
+   },
+   "cpu": {
+    "p50": 6.68,
+    "p95": 11.2
+   },
+   "gpu": {
+    "p50": 15.19,
+    "p95": 16.68
+   },
+   "drawCalls": 225,
+   "triangulos": 2056428
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-atmosfera",
+   "quadros": 392,
+   "fps": 80.7,
+   "quadro": {
+    "p50": 4.2,
+    "p95": 89.62
+   },
+   "cpu": {
+    "p50": 3.52,
+    "p95": 95.65
+   },
+   "gpu": {
+    "p50": 13.22,
+    "p95": 15.54
+   },
+   "drawCalls": 221,
+   "triangulos": 1609326
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-atmosfera",
+   "quadros": 366,
+   "fps": 74.7,
+   "quadro": {
+    "p50": 3.92,
+    "p95": 91.46
+   },
+   "cpu": {
+    "p50": 3.28,
+    "p95": 114.13
+   },
+   "gpu": {
+    "p50": 13.2,
+    "p95": 14.46
+   },
+   "drawCalls": 223,
+   "triangulos": 1619419
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-linear",
+   "quadros": 251,
+   "fps": 50.3,
+   "quadro": {
+    "p50": 6.53,
+    "p95": 16.88
+   },
+   "cpu": {
+    "p50": 6,
+    "p95": 17.64
+   },
+   "gpu": {
+    "p50": 16.27,
+    "p95": 18.53
+   },
+   "drawCalls": 205,
+   "triangulos": 2030064
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 18,
+   "variante": "sem-linear",
+   "quadros": 372,
+   "fps": 74.7,
+   "quadro": {
+    "p50": 4.24,
+    "p95": 88.96
+   },
+   "cpu": {
+    "p50": 3.57,
+    "p95": 96.89
+   },
+   "gpu": {
+    "p50": 14.31,
+    "p95": 17.23
+   },
+   "drawCalls": 224,
+   "triangulos": 1622749
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-linear",
+   "quadros": 353,
+   "fps": 73.1,
+   "quadro": {
+    "p50": 3.83,
+    "p95": 107.25
+   },
+   "cpu": {
+    "p50": 3.22,
+    "p95": 114.8
+   },
+   "gpu": {
+    "p50": 13.9,
+    "p95": 15.35
+   },
+   "drawCalls": 227,
+   "triangulos": 1628258
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "completo",
+   "quadros": 331,
+   "fps": 66.8,
+   "quadro": {
+    "p50": 14.23,
+    "p95": 21.56
+   },
+   "cpu": {
+    "p50": 13.4,
+    "p95": 17.33
+   },
+   "gpu": {
+    "p50": 14.41,
+    "p95": 15.53
+   },
+   "drawCalls": 514,
+   "triangulos": 1181053
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-sombras",
+   "quadros": 238,
+   "fps": 48.8,
+   "quadro": {
+    "p50": 14.78,
+    "p95": 33.9
+   },
+   "cpu": {
+    "p50": 14.03,
+    "p95": 22.84
+   },
+   "gpu": {
+    "p50": 14.04,
+    "p95": 18.65
+   },
+   "drawCalls": 490,
+   "triangulos": 1107960
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-bloom",
+   "quadros": 294,
+   "fps": 59.2,
+   "quadro": {
+    "p50": 16.24,
+    "p95": 32.88
+   },
+   "cpu": {
+    "p50": 15.58,
+    "p95": 19.17
+   },
+   "gpu": {
+    "p50": 14.92,
+    "p95": 16.57
+   },
+   "drawCalls": 562,
+   "triangulos": 1250838
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-auto-exposicao",
+   "quadros": 296,
+   "fps": 59.7,
+   "quadro": {
+    "p50": 16.51,
+    "p95": 33.26
+   },
+   "cpu": {
+    "p50": 15.83,
+    "p95": 18.45
+   },
+   "gpu": {
+    "p50": 14.95,
+    "p95": 16.32
+   },
+   "drawCalls": 578,
+   "triangulos": 1283995
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "completo",
+   "quadros": 300,
+   "fps": 60.4,
+   "quadro": {
+    "p50": 15.96,
+    "p95": 32.32
+   },
+   "cpu": {
+    "p50": 15.28,
+    "p95": 20.39
+   },
+   "gpu": {
+    "p50": 14.79,
+    "p95": 16.01
+   },
+   "drawCalls": 567,
+   "triangulos": 1292420
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-sombras",
+   "quadros": 317,
+   "fps": 63.9,
+   "quadro": {
+    "p50": 15.17,
+    "p95": 21.68
+   },
+   "cpu": {
+    "p50": 14.47,
+    "p95": 18.48
+   },
+   "gpu": {
+    "p50": 14.03,
+    "p95": 14.72
+   },
+   "drawCalls": 487,
+   "triangulos": 1109274
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-bloom",
+   "quadros": 325,
+   "fps": 65.3,
+   "quadro": {
+    "p50": 14.91,
+    "p95": 18.24
+   },
+   "cpu": {
+    "p50": 14.22,
+    "p95": 16.69
+   },
+   "gpu": {
+    "p50": 14.72,
+    "p95": 15.46
+   },
+   "drawCalls": 562,
+   "triangulos": 1293314
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-auto-exposicao",
+   "quadros": 317,
+   "fps": 64,
+   "quadro": {
+    "p50": 15.5,
+    "p95": 19.04
+   },
+   "cpu": {
+    "p50": 14.78,
+    "p95": 17.96
+   },
+   "gpu": {
+    "p50": 14.82,
+    "p95": 15.66
+   },
+   "drawCalls": 565,
+   "triangulos": 1318943
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 306,
+   "fps": 61.4,
+   "quadro": {
+    "p50": 15.36,
+    "p95": 32.67
+   },
+   "cpu": {
+    "p50": 14.7,
+    "p95": 19.42
+   },
+   "gpu": {
+    "p50": 14.88,
+    "p95": 16.26
+   },
+   "drawCalls": 540,
+   "triangulos": 1278408
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-sombras",
+   "quadros": 341,
+   "fps": 68.7,
+   "quadro": {
+    "p50": 14.01,
+    "p95": 19.04
+   },
+   "cpu": {
+    "p50": 13.28,
+    "p95": 17.08
+   },
+   "gpu": {
+    "p50": 14.04,
+    "p95": 14.59
+   },
+   "drawCalls": 468,
+   "triangulos": 1088315
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-bloom",
+   "quadros": 345,
+   "fps": 69.3,
+   "quadro": {
+    "p50": 14.36,
+    "p95": 16.31
+   },
+   "cpu": {
+    "p50": 13.61,
+    "p95": 15.47
+   },
+   "gpu": {
+    "p50": 14.55,
+    "p95": 15.31
+   },
+   "drawCalls": 527,
+   "triangulos": 1257514
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-auto-exposicao",
+   "quadros": 350,
+   "fps": 70.2,
+   "quadro": {
+    "p50": 13.91,
+    "p95": 16.19
+   },
+   "cpu": {
+    "p50": 13.22,
+    "p95": 15.22
+   },
+   "gpu": {
+    "p50": 14.5,
+    "p95": 15.14
+   },
+   "drawCalls": 516,
+   "triangulos": 1227564
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-nuvens-3d",
+   "quadros": 336,
+   "fps": 67.4,
+   "quadro": {
+    "p50": 14.25,
+    "p95": 17.73
+   },
+   "cpu": {
+    "p50": 13.36,
+    "p95": 16.79
+   },
+   "gpu": {
+    "p50": 13.65,
+    "p95": 16.41
+   },
+   "drawCalls": 514,
+   "triangulos": 1199272
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-nuvens-3d",
+   "quadros": 300,
+   "fps": 60.3,
+   "quadro": {
+    "p50": 15.83,
+    "p95": 32.66
+   },
+   "cpu": {
+    "p50": 14.94,
+    "p95": 18.1
+   },
+   "gpu": {
+    "p50": 14.09,
+    "p95": 16.88
+   },
+   "drawCalls": 552,
+   "triangulos": 1290364
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-nuvens-3d",
+   "quadros": 325,
+   "fps": 65.4,
+   "quadro": {
+    "p50": 14.96,
+    "p95": 18.74
+   },
+   "cpu": {
+    "p50": 13.98,
+    "p95": 17.05
+   },
+   "gpu": {
+    "p50": 14.24,
+    "p95": 16.46
+   },
+   "drawCalls": 536,
+   "triangulos": 1245764
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-atmosfera",
+   "quadros": 340,
+   "fps": 68.2,
+   "quadro": {
+    "p50": 13.97,
+    "p95": 17.47
+   },
+   "cpu": {
+    "p50": 13.34,
+    "p95": 16.41
+   },
+   "gpu": {
+    "p50": 13.69,
+    "p95": 15.17
+   },
+   "drawCalls": 534,
+   "triangulos": 1153920
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-atmosfera",
+   "quadros": 329,
+   "fps": 66.3,
+   "quadro": {
+    "p50": 14.54,
+    "p95": 22.21
+   },
+   "cpu": {
+    "p50": 13.81,
+    "p95": 17.84
+   },
+   "gpu": {
+    "p50": 13.89,
+    "p95": 14.9
+   },
+   "drawCalls": 593,
+   "triangulos": 1241608
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-atmosfera",
+   "quadros": 348,
+   "fps": 70.1,
+   "quadro": {
+    "p50": 14.27,
+    "p95": 16.18
+   },
+   "cpu": {
+    "p50": 13.51,
+    "p95": 15.42
+   },
+   "gpu": {
+    "p50": 13.95,
+    "p95": 14.63
+   },
+   "drawCalls": 614,
+   "triangulos": 1244855
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-linear",
+   "quadros": 320,
+   "fps": 64.4,
+   "quadro": {
+    "p50": 14.88,
+    "p95": 32.13
+   },
+   "cpu": {
+    "p50": 14.21,
+    "p95": 19.42
+   },
+   "gpu": {
+    "p50": 14.41,
+    "p95": 16.11
+   },
+   "drawCalls": 520,
+   "triangulos": 1191212
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 18,
+   "variante": "sem-linear",
+   "quadros": 313,
+   "fps": 62.8,
+   "quadro": {
+    "p50": 15.19,
+    "p95": 31.43
+   },
+   "cpu": {
+    "p50": 14.47,
+    "p95": 20.02
+   },
+   "gpu": {
+    "p50": 14.57,
+    "p95": 15.99
+   },
+   "drawCalls": 573,
+   "triangulos": 1291521
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-linear",
+   "quadros": 326,
+   "fps": 65.6,
+   "quadro": {
+    "p50": 14.85,
+    "p95": 21.1
+   },
+   "cpu": {
+    "p50": 14.13,
+    "p95": 17.31
+   },
+   "gpu": {
+    "p50": 14.52,
+    "p95": 15.56
+   },
+   "drawCalls": 575,
+   "triangulos": 1265440
+  }
+ ],
+ "erros": []
+}

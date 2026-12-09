@@ -1,0 +1,139 @@
+{
+ "formato": "neon-bench-luz",
+ "versao": 1,
+ "data": "2026-12-09T00:56:32.537Z",
+ "commit": "f1d014d",
+ "comAlteracoesLocais": true,
+ "maquina": {
+  "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+  "ramGB": 16,
+  "electron": "45.4.1"
+ },
+ "config": {
+  "maps": [
+   "maps/world.json"
+  ],
+  "hours": [
+   22,
+   22
+  ],
+  "warm": 4,
+  "measure": 6,
+  "size": [
+   1920,
+   1080
+  ],
+  "shots": null,
+  "variantes": [
+   "completo",
+   "sem-postes"
+  ],
+  "vsync": false
+ },
+ "ambientes": {
+  "maps/world.json": {
+   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+   "timerGPU": true,
+   "webgpuDisponivel": true,
+   "canvas": [
+    1904,
+    993
+   ],
+   "hdr": true,
+   "linear": true,
+   "posicao": [
+    37,
+    80
+   ],
+   "mapa": "maps/world.json"
+  }
+ },
+ "linhas": [
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 184,
+   "fps": 30.8,
+   "quadro": {
+    "p50": 31.07,
+    "p95": 47.74
+   },
+   "cpu": {
+    "p50": 25.37,
+    "p95": 39.03
+   },
+   "gpu": {
+    "p50": 22.1,
+    "p95": 30.93
+   },
+   "drawCalls": 494,
+   "triangulos": 1222125
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-postes",
+   "quadros": 248,
+   "fps": 41.6,
+   "quadro": {
+    "p50": 21.92,
+    "p95": 46.7
+   },
+   "cpu": {
+    "p50": 21.19,
+    "p95": 35.88
+   },
+   "gpu": {
+    "p50": 17.9,
+    "p95": 22.13
+   },
+   "drawCalls": 508,
+   "triangulos": 1265019
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 233,
+   "fps": 38.9,
+   "quadro": {
+    "p50": 25.59,
+    "p95": 47.22
+   },
+   "cpu": {
+    "p50": 22.89,
+    "p95": 35.54
+   },
+   "gpu": {
+    "p50": 21.36,
+    "p95": 26.6
+   },
+   "drawCalls": 518,
+   "triangulos": 1285973
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-postes",
+   "quadros": 262,
+   "fps": 43.9,
+   "quadro": {
+    "p50": 21.44,
+    "p95": 44.73
+   },
+   "cpu": {
+    "p50": 20.64,
+    "p95": 31.17
+   },
+   "gpu": {
+    "p50": 17.92,
+    "p95": 21.82
+   },
+   "drawCalls": 507,
+   "triangulos": 1267322
+  }
+ ],
+ "erros": []
+}

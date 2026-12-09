@@ -80,7 +80,8 @@
     "installer:engine": "node engine/tools/build-editor.js && electron-builder --win --prepackaged \"dist/NEON ENGINE-win32-x64\" --config electron-builder.engine.yml",
     "test:node": "node engine/tools/test-node.js",
     "bench": "node engine/tools/bench.js",
-    "bench:compare": "node engine/tools/bench.js --compare"
+    "bench:compare": "node engine/tools/bench.js --compare",
+    "bench:luz": "electron projects/neon-coast/tools/bench-luz.js"
   },
   "devDependencies": {
     "@electron/packager": "^20.3.0",

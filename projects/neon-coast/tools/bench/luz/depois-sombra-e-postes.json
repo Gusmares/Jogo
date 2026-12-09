@@ -1,0 +1,241 @@
+{
+ "formato": "neon-bench-luz",
+ "versao": 1,
+ "data": "2026-12-09T00:50:43.562Z",
+ "commit": "f1d014d",
+ "comAlteracoesLocais": true,
+ "maquina": {
+  "cpu": "Intel(R) Core(TM) i5-10400F CPU @ 2.90GHz",
+  "ramGB": 16,
+  "electron": "45.4.1"
+ },
+ "config": {
+  "maps": [
+   "maps/vale-do-sul.json",
+   "maps/world.json"
+  ],
+  "hours": [
+   12,
+   22
+  ],
+  "warm": 4,
+  "measure": 5,
+  "size": [
+   1920,
+   1080
+  ],
+  "shots": null,
+  "variantes": [
+   "completo",
+   "sem-postes"
+  ],
+  "vsync": false
+ },
+ "ambientes": {
+  "maps/vale-do-sul.json": {
+   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+   "timerGPU": true,
+   "webgpuDisponivel": true,
+   "canvas": [
+    1904,
+    993
+   ],
+   "hdr": true,
+   "linear": true,
+   "posicao": [
+    -48,
+    2064
+   ],
+   "mapa": "maps/vale-do-sul.json"
+  },
+  "maps/world.json": {
+   "gpu": "ANGLE (NVIDIA, NVIDIA GeForce GTX 1660 SUPER (0x000021C4) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+   "webgl": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+   "timerGPU": true,
+   "webgpuDisponivel": true,
+   "canvas": [
+    1904,
+    993
+   ],
+   "hdr": true,
+   "linear": true,
+   "posicao": [
+    37,
+    80
+   ],
+   "mapa": "maps/world.json"
+  }
+ },
+ "linhas": [
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "completo",
+   "quadros": 179,
+   "fps": 32.2,
+   "quadro": {
+    "p50": 6.73,
+    "p95": 100.36
+   },
+   "cpu": {
+    "p50": 5.73,
+    "p95": 98.67
+   },
+   "gpu": {
+    "p50": 17.16,
+    "p95": 20.83
+   },
+   "drawCalls": 177,
+   "triangulos": 1818578
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 325,
+   "fps": 65.7,
+   "quadro": {
+    "p50": 5.29,
+    "p95": 78.61
+   },
+   "cpu": {
+    "p50": 4.43,
+    "p95": 84.32
+   },
+   "gpu": {
+    "p50": 15.23,
+    "p95": 19.07
+   },
+   "drawCalls": 233,
+   "triangulos": 1646678
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 12,
+   "variante": "sem-postes",
+   "quadros": 181,
+   "fps": 36.6,
+   "quadro": {
+    "p50": 6.27,
+    "p95": 19.93
+   },
+   "cpu": {
+    "p50": 5.59,
+    "p95": 40.34
+   },
+   "gpu": {
+    "p50": 16.95,
+    "p95": 20.1
+   },
+   "drawCalls": 179,
+   "triangulos": 1830656
+  },
+  {
+   "mapa": "maps/vale-do-sul.json",
+   "hora": 22,
+   "variante": "sem-postes",
+   "quadros": 293,
+   "fps": 70.7,
+   "quadro": {
+    "p50": 4.47,
+    "p95": 88.02
+   },
+   "cpu": {
+    "p50": 3.68,
+    "p95": 98.03
+   },
+   "gpu": {
+    "p50": 14.6,
+    "p95": 16.19
+   },
+   "drawCalls": 238,
+   "triangulos": 1643707
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "completo",
+   "quadros": 285,
+   "fps": 56.9,
+   "quadro": {
+    "p50": 16.85,
+    "p95": 34.87
+   },
+   "cpu": {
+    "p50": 16.17,
+    "p95": 20.97
+   },
+   "gpu": {
+    "p50": 15.79,
+    "p95": 18.04
+   },
+   "drawCalls": 488,
+   "triangulos": 1188371
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "completo",
+   "quadros": 194,
+   "fps": 39,
+   "quadro": {
+    "p50": 20.91,
+    "p95": 47.03
+   },
+   "cpu": {
+    "p50": 20.29,
+    "p95": 32.44
+   },
+   "gpu": {
+    "p50": 19.38,
+    "p95": 24.48
+   },
+   "drawCalls": 515,
+   "triangulos": 1250182
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 12,
+   "variante": "sem-postes",
+   "quadros": 206,
+   "fps": 41.6,
+   "quadro": {
+    "p50": 21.47,
+    "p95": 46.05
+   },
+   "cpu": {
+    "p50": 21.04,
+    "p95": 33.2
+   },
+   "gpu": {
+    "p50": 16.67,
+    "p95": 21.71
+   },
+   "drawCalls": 497,
+   "triangulos": 1228744
+  },
+  {
+   "mapa": "maps/world.json",
+   "hora": 22,
+   "variante": "sem-postes",
+   "quadros": 202,
+   "fps": 40.7,
+   "quadro": {
+    "p50": 23.11,
+    "p95": 46.78
+   },
+   "cpu": {
+    "p50": 22.41,
+    "p95": 36.01
+   },
+   "gpu": {
+    "p50": 16.82,
+    "p95": 21.05
+   },
+   "drawCalls": 514,
+   "triangulos": 1273061
+  }
+ ],
+ "erros": []
+}

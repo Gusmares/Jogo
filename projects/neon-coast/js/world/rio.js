@@ -28,7 +28,7 @@ const RIO_PROPS = new Mesher();
   for (const sd of [-1, 1]) for (let x = x0; x < x1; x += 37) addCollider({ x0: x, x1: Math.min(x1, x + 37), z0: z + sd * (RW / 2 + 0.9) - 0.15, z1: z + sd * (RW / 2 + 0.9) + 0.15, h: 1.2 });
   const lamps = []; for (let x = x0 + 30, k = 0; x < x1 - 20; x += 64, k++) lamps.push([x, z + (k % 2 ? 1 : -1) * (RW / 2 + 1.6)]);
   const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.12, 0.16, 9, 6).translate(0, 4.5, 0), poleMat, lamps.length), hm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.8, 0.18, 0.5).translate(0, 9.1, 0), lampMat, lamps.length), m4 = new THREE.Matrix4();
-  lamps.forEach((p, i) => { m4.makeTranslation(p[0], hwyH(p[0]), p[1]); pm.setMatrixAt(i, m4); hm.setMatrixAt(i, m4); addRound(p[0], p[1], 0.3); });
+  lamps.forEach((p, i) => { m4.makeTranslation(p[0], hwyH(p[0]), p[1]); pm.setMatrixAt(i, m4); hm.setMatrixAt(i, m4); addRound(p[0], p[1], 0.3); StreetLights.add(p[0], hwyH(p[0]) + 9.1, p[1]); });
   pm.frustumCulled = hm.frustumCulled = false; scene.add(pm, hm);
   /* pórticos com placas verdes */
   function gantry(x, lines, facing) {
@@ -84,7 +84,7 @@ const RIO_PROPS = new Mesher();
     if (rs() < 0.45) { const vx = x + 45, vz = (kz + sz) / 2; for (const sd of [-1, 1]) RIO_PROPS.cyl(vx, Hq(vx, vz + sd * 4.5), vz + sd * 4.5, 0.06, 2.45, [0.9, 0.9, 0.9], 6); RIO_PROPS.box(vx, Hq(vx, vz) + 1.5, vz, 0.05, 0.9, 9, [0.95, 0.95, 0.95]); spot('dance', vx + 3, vz, 0, { n: 3, spread: 3 }); }
   }
   const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 7, 6).translate(0, 3.5, 0), poleMat, lamps.length), hm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.18, 0.45).translate(0, 7.1, 0), lampMat, lamps.length), m4 = new THREE.Matrix4();
-  lamps.forEach((p, i) => { m4.makeTranslation(p[0], 0.1, p[1]); pm.setMatrixAt(i, m4); hm.setMatrixAt(i, m4); addRound(p[0], p[1], 0.25); });
+  lamps.forEach((p, i) => { m4.makeTranslation(p[0], 0.1, p[1]); pm.setMatrixAt(i, m4); hm.setMatrixAt(i, m4); addRound(p[0], p[1], 0.25); StreetLights.add(p[0], 7.2, p[1]); });
   pm.frustumCulled = hm.frustumCulled = false; scene.add(pm, hm);
 })();
 

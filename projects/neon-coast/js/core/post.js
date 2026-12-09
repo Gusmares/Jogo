@@ -52,6 +52,7 @@ if (!/[?&]noatm=1/.test(location.search)) (function () {
   const injetar = (mat, shader, rend) => {
     if (!shader || !mat) return;
     if (POST.linear && rend === renderer) postLinearizar(mat, shader);
+    if (typeof StreetLights !== 'undefined' && rend === renderer) StreetLights.shader(mat, shader);   // luz dos postes (js/world/street-lights.js)
     const f = FOGDIR.uniforms, u = shader.uniforms; if (!f || !u || !mat.fog) return;
     for (const k in f) u[k] = f[k];
   };
@@ -103,15 +104,16 @@ const POST = {
   linear: false, linearDefault: true,           // pipeline linear (ver cabeçalho): ?linear=1 força, ?linear=0 desliga; exige HDR + atmosfera
   sunDisc: 3.0,                                 // linear: multiplicador (em valor de cor, antes de sRGB->linear) do disco solar, para ser HDR
   gain: 1.0, lightGamma: 2.2, spotBoost: 1.0, lightDay: 0.7, lightNight: 1.0, sunTintGamma: 1.21,   // linear: ganho de exposição da cena antes do ACES; expoente que traduz as luzes legadas (display) para linear; reforço de luzes pontuais/spot
+  ambDay: 2.5, ambNight: 6, pretos: 1,            // linear: reforço da luz do céu (sombra) de dia/noite; pretos: 1 = o contraste final preserva os tons escuros
   bloomKnee: [1.1, 3.6],                        // linear: limiar (luma linear exposta) do bloom: começa em [0] e vai a 100% em [1]
   aeKeyLin: 0.09, aeBandLin: 1.4                // linear: centro e meia-largura (ln) da zona morta da auto-exposição, em luminância LINEAR exposta média: equivale à zona de exibição 0,054..0,73 do modo antigo
 };
 const POST_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 POST.mFinal = new THREE.ShaderMaterial({
-  uniforms: { tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNight: { value: 0 }, uBloom: { value: 0.2 }, uTime: { value: 0 }, uAim: { value: 0 }, tAE: { value: null }, uHdr: { value: 0 }, uAEOn: { value: 0 }, uLinear: { value: 0 }, uGain: { value: 1 } },
+  uniforms: { tScene: { value: null }, tBloom: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uNight: { value: 0 }, uBloom: { value: 0.2 }, uTime: { value: 0 }, uAim: { value: 0 }, tAE: { value: null }, uHdr: { value: 0 }, uAEOn: { value: 0 }, uLinear: { value: 0 }, uGain: { value: 1 }, uPretos: { value: 1 } },
   vertexShader: POST_VERT,
   fragmentShader: `
-    precision highp float; varying vec2 vUv; uniform sampler2D tScene, tBloom, tAE; uniform vec2 uTexel; uniform float uNight, uBloom, uTime, uAim, uHdr, uAEOn, uLinear, uGain;
+    precision highp float; varying vec2 vUv; uniform sampler2D tScene, tBloom, tAE; uniform vec2 uTexel; uniform float uNight, uBloom, uTime, uAim, uHdr, uAEOn, uLinear, uGain, uPretos;
     float luma(vec3 c){ return dot(c, vec3(0.299, 0.587, 0.114)); }
     float lumaA(vec3 c){ if (uLinear > 0.5) c = c / (1.0 + c); return luma(c); }   // detecção de borda do FXAA em valores comprimidos (HDR linear estoura o contraste)
     vec3 srgbOut(vec3 x){ x = max(x, vec3(0.0)); return mix(x * 12.92, 1.055 * pow(x, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, x)); }
@@ -140,7 +142,9 @@ POST.mFinal = new THREE.ShaderMaterial({
       // exposição / contraste / saturação (dia e noite) e tom filmico suave
       if (uLinear > 0.5) {                       // linear: ganho -> ACES completo -> sRGB; depois só um toque de contraste/saturação em valores de exibição
         c = srgbOut(aces(max(c, 0.0) * uGain));
-        c *= mix(1.04, 1.0, uNight); c = (c - 0.5) * mix(1.06, 1.12, uNight) + 0.5; float l = luma(c); c = mix(vec3(l), c, 1.14);   // mesmo acabamento de exibição do modo antigo (sem a mistura de ACES: ele já foi aplicado inteiro)
+        c *= mix(1.04, 1.0, uNight);
+        vec3 contraste = (c - 0.5) * (mix(1.06, 1.12, uNight) - 1.0); c += contraste * mix(vec3(1.0), smoothstep(vec3(0.0), vec3(0.35), c), uPretos);   // uPretos: o contraste não age nos tons escuros (a fórmula direta zerava tudo abaixo de ~0,05)
+        float l = luma(c); c = max(mix(vec3(l), c, 1.14), 0.0);
       } else {
         c *= mix(1.04, 1.0, uNight); c = (c - 0.5) * mix(1.06, 1.12, uNight) + 0.5; float l = luma(c); c = mix(vec3(l), c, 1.16);
         c = mix(c, aces(max(c, 0.0) * 1.05), 0.4);
@@ -288,17 +292,27 @@ function postMeasure() {
 }
 /* LINEAR: traduz as luzes LEGADAS (autoradas para exibição) para luz linear, só durante o desenho da cena (restaura logo depois; o resto do jogo continua mexendo nos valores antigos).
    Superfície lambertiana de albedo a: antes saía a*(sol*n + ceu) em valores de exibição; agora (a^g * (sol_lin*n + ceu_lin))^(1/g). Casando o lado em sombra (n=0) e o lado iluminado (n=1):
-   ceu_lin = ceu^g, sol_lin = (sol + ceu)^g - ceu^g (g = POST.lightGamma). Luzes pontuais/spot: I^g * spotBoost. Cores de luz: c^g (a tinta antiga estava em espaço de exibição). */
+   ceu_lin = ceu^g, sol_lin = (sol + ceu)^g - ceu^g (g = POST.lightGamma). Essa conta ignora o "pé" do ACES, que esmaga os tons escuros: sem compensar, a sombra sai quase preta.
+   Por isso a luz do céu é multiplicada por POST.ambDay/ambNight e o ganho é descontado do sol (o chão iluminado fica como antes). Luzes pontuais/spot: I^g * spotBoost. Cores de luz: c^g (a tinta antiga estava em espaço de exibição). */
 const POSTLUZ = { list: [], saved: [], t: 0 };
 function postLightsLinear(on) {
   const S = POSTLUZ.saved;
   if (!on) { for (let k = S.length - 1; k >= 0; k--) { const e = S[k], l = e.l; l.intensity = e.i; l.color.copy(e.c); if (e.g) l.groundColor.copy(e.g); } S.length = 0; return; }
   if (POSTLUZ.t-- <= 0) { POSTLUZ.t = 120; POSTLUZ.list.length = 0; scene.traverse(o => { if (o.isLight && !o.isRectAreaLight) POSTLUZ.list.push(o); }); }
-  const g = POST.lightGamma, nf = typeof nightF === 'number' ? nightF : 0, kg = lerp(POST.lightDay, POST.lightNight, nf), H = typeof hemi !== 'undefined' ? Math.max(hemi.intensity, 0) : 0, Hl = Math.pow(H, g);
+  const g = POST.lightGamma, nf = typeof nightF === 'number' ? nightF : 0, kg = lerp(POST.lightDay, POST.lightNight, nf), H = typeof hemi !== 'undefined' ? Math.max(hemi.intensity, 0) : 0;
+  const amb = lerp(POST.ambDay, POST.ambNight, nf), Hl = Math.pow(H, g), extra = Hl * (amb - 1);   // extra = o que a sombra ganha; sai do sol para o chão iluminado não clarear
   for (const l of POSTLUZ.list) {
     S.push({ l, i: l.intensity, c: l.color.clone(), g: l.groundColor ? l.groundColor.clone() : null });
     const I = Math.max(l.intensity, 0);
-    l.intensity = kg * ((l.isHemisphereLight || l.isAmbientLight) ? Math.pow(I, g) : l.isDirectionalLight ? Math.max(Math.pow(I + H, g) - Hl, 0) : Math.pow(I, g) * POST.spotBoost);
+    let v;
+    if (l.isHemisphereLight || l.isAmbientLight) v = Math.pow(I, g) * amb;
+    else if (l.isDirectionalLight) {
+      const direta = Math.max(Math.pow(I + H, g) - Hl, 0);
+      const dx = l.position.x - l.target.position.x, dy = l.position.y - l.target.position.y, dz = l.position.z - l.target.position.z;
+      const altura = Math.max(0.6, dy / (Math.hypot(dx, dy, dz) || 1));   // chão plano recebe direta * altura: o desconto é dividido por ela
+      v = Math.max(direta - extra / altura, direta * 0.6);                // com sol baixo o desconto é limitado, para o entardecer não perder a luz dourada
+    } else v = Math.pow(I, g) * POST.spotBoost;
+    l.intensity = kg * v;
     const gc = l.isDirectionalLight ? POST.sunTintGamma : g;   // sol/lua: a tinta já veio com gama 0,55 (sky.js GAMA_LUZ); 2,2*0,55 = 1,21 devolve ~a razão física da transmitância
     l.color.r = Math.pow(l.color.r, gc); l.color.g = Math.pow(l.color.g, gc); l.color.b = Math.pow(l.color.b, gc);
     if (l.groundColor) { l.groundColor.r = Math.pow(l.groundColor.r, g); l.groundColor.g = Math.pow(l.groundColor.g, g); l.groundColor.b = Math.pow(l.groundColor.b, g); }
@@ -336,7 +350,7 @@ function postRender(aim) {
   if (POST.linear) postLightsLinear(false);
   postMeasure();
   u.uHdr.value = POST.hdr ? 1 : 0; POST.mBright.uniforms.uHdr.value = u.uHdr.value;
-  u.uLinear.value = POST.mBright.uniforms.uLinear.value = POST.linear ? 1 : 0; u.uGain.value = POST.gain; POST.mBright.uniforms.uKnee.value.set(POST.bloomKnee[0], POST.bloomKnee[1]);
+  u.uLinear.value = POST.mBright.uniforms.uLinear.value = POST.linear ? 1 : 0; u.uGain.value = POST.gain; u.uPretos.value = POST.pretos; POST.mBright.uniforms.uKnee.value.set(POST.bloomKnee[0], POST.bloomKnee[1]);
   u.uMist.value=POST.rt.depthTexture ? (mist?.densidade || 0) : 0;
   if(u.uMist.value>0){
     u.tDepth.value=POST.rt.depthTexture;

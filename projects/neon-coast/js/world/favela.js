@@ -59,7 +59,7 @@ function buildFavela(F) {
     const poles = []; let acc = 0;
     for (let i = 1; i < ring.length; i++) { acc += ring[i].s - ring[i - 1].s; if (acc > 30) { acc = 0; const q = ring[i], side = poles.length % 2 ? 1 : -1; poles.push([q.c[0] + q.nx * side * (FAV_ROAD_HW + 0.7), q.c[1] + q.nz * side * (FAV_ROAD_HW + 0.7)]); } }
     const pm = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.1, 0.14, 7, 6).translate(0, 3.5, 0), poleMat, poles.length), hm = new THREE.InstancedMesh(new THREE.BoxGeometry(1.2, 0.18, 0.45).translate(0, 7.1, 0), lampMat, poles.length), mm = new THREE.Matrix4();
-    poles.forEach((p, i) => { mm.makeTranslation(p[0], Hq(p[0], p[1]), p[1]); pm.setMatrixAt(i, mm); hm.setMatrixAt(i, mm); addRound(p[0], p[1], 0.3); });
+    poles.forEach((p, i) => { mm.makeTranslation(p[0], Hq(p[0], p[1]), p[1]); pm.setMatrixAt(i, mm); hm.setMatrixAt(i, mm); addRound(p[0], p[1], 0.3); StreetLights.add(p[0], Hq(p[0], p[1]) + 7.1, p[1]); });
     pm.frustumCulled = hm.frustumCulled = false; scene.add(pm, hm); farCullAdd(pm); farCullAdd(hm);
     // arco de entrada com o nome da comunidade
     const q = ring[9], hh = Hq(q.c[0], q.c[1]);
