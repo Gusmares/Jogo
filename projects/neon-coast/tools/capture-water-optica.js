@@ -148,18 +148,18 @@ app.whenReady().then(async () => {
         const L = WaterBodies.lakes[0];
         player.car = null;
         player.dead = false;
-        player.x = L.x + 6;
-        player.z = L.z - 8;
+        player.x = L.x - 36;
+        player.z = L.z + (L.rz || 32) + 18;
         player.vx = player.vz = player.vy = 0;
         if (player.mesh) player.mesh.visible = true;
         const margem = (typeof cars !== 'undefined' && cars[0]) ? cars[0] : null;
         window.__carroMargem = margem;
         if (margem) { margem.ai = false; margem.speed = 0; }
         window.__camHook = () => {
-          player.x = L.x + 6;
-          player.z = L.z - 8;
+          player.x = L.x - 36;
+          player.z = L.z + (L.rz || 32) + 18;
           player.vx = player.vz = player.vy = 0;
-          const s = WaterBodies.superficie(player.x, player.z);
+          const s = WaterBodies.superficie(L.x, L.z);
           const y = s ? s.y : L.waterY;
           if (margem) {
             margem.ai = false;
@@ -171,55 +171,48 @@ app.whenReady().then(async () => {
             if (margem.physics) { margem.physics.vy = 0; margem.physics.y = gy + ((margem.physics.cfg && margem.physics.cfg.cg) || 0.55); }
             if (margem.mesh) margem.mesh.position.set(margem.x, gy + 0.06, margem.z);
           }
-          camera.near = 0.2;
-          camera.fov = 36;
+          camera.near = 0.12;
+          camera.fov = 16;
           camera.updateProjectionMatrix();
-          camera.position.set(player.x - 4.6, y + 0.48, player.z + 2.6);
-          camera.lookAt(player.x, y + 0.12, player.z);
-          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y + 0.12, player.z);
+          camera.position.set(L.x, y + 0.28, L.z + (L.rz || 32) - 6);
+          camera.lookAt(178, y + 0.42, 1775);
+          if (typeof camTarget !== 'undefined') camTarget.set(178, y + 0.42, 1775);
         };
-      `), 80);
-      const corpo = await win.webContents.executeJavaScript(`(() => {
-        const s = WaterBodies.superficie(player.x, player.z);
-        const fora = WaterBodies.superficie(player.x, player.z + 40);
-        const c = window.__carroMargem;
-        return JSON.stringify({ pe: player.y, superficie: s && s.y, fundo: s && (s.y - s.depth), imerso: s ? +(s.y - player.y).toFixed(2) : null, fora: fora, carroY: c && c.y, carroChao: c && Hq(c.x, c.z), ripple: WaterBodies.estado && null });
+      `), 64);
+      const noite = await win.webContents.executeJavaScript(`(() => {
+        const L = WaterBodies.lakes[0];
+        const lista = (typeof StreetLights !== 'undefined' && StreetLights.fixas) || [];
+        let best = null, fora = 1e9;
+        for (let i = 0; i < lista.length; i++) {
+          const p = lista[i];
+          if (!p || p[3]) continue;
+          const e = Math.hypot((p[0] - L.x) / (L.rx || 48), (p[2] - L.z) / (L.rz || 32));
+          const d = Math.max(0, e - 1) * Math.min(L.rx || 48, L.rz || 32);
+          if (d < fora) { fora = d; best = { x: p[0], y: p[1], z: p[2], fora: +d.toFixed(1) }; }
+        }
+        return JSON.stringify({ sol: typeof sunDir !== 'undefined' ? +sunDir.y.toFixed(3) : null, poste: best, n: lista.length });
       })()`);
-      console.log('CORPO ' + corpo);
-      await png('corpo-limpo.png');
+      console.log('NOITE ' + noite);
+      await png('noite-lago.png');
 
       await pose(aim(`
         const L = WaterBodies.lakes[0];
+        const info = ${noite};
+        const p = info.poste || { x: L.x + 20, y: L.waterY + 7, z: L.z };
         window.__camHook = () => {
           const y = L.waterY;
-          camera.near = 0.25;
-          camera.fov = 40;
+          const dx = L.x - p.x, dz = L.z - p.z;
+          const len = Math.hypot(dx, dz) || 1;
+          const ux = dx / len, uz = dz / len;
+          camera.near = 0.2;
+          camera.fov = 46;
           camera.updateProjectionMatrix();
-          camera.position.set(L.x + 12, y + 4.2, L.z + 16);
-          camera.lookAt(L.x - 4, y - 0.35, L.z - 6);
-          if (typeof camTarget !== 'undefined') camTarget.set(L.x - 4, y - 0.35, L.z - 6);
+          camera.position.set(p.x + ux * 8, y + 3.4, p.z + uz * 8);
+          camera.lookAt(p.x + ux * 1.1, y + 0.05, p.z + uz * 1.1);
+          if (typeof camTarget !== 'undefined') camTarget.set(p.x + ux * 1.1, y + 0.05, p.z + uz * 1.1);
         };
-      `), 24);
-      await png('preset-lago.png');
-
-      await pose(aim(`
-        const R = WaterBodies.rivers[0];
-        window.__camHook = () => {
-          const y = R.waterY;
-          camera.near = 0.25;
-          camera.fov = 38;
-          camera.updateProjectionMatrix();
-          camera.position.set(R.x + 11, y + 2.6, R.z + 5);
-          camera.lookAt(R.x - 4, y - 0.2, R.z - 10);
-          if (typeof camTarget !== 'undefined') camTarget.set(R.x - 4, y - 0.2, R.z - 10);
-        };
-      `), 24);
-      const presets = await win.webContents.executeJavaScript(`(() => {
-        const wb = (typeof MAPDATA !== 'undefined' && MAPDATA.waterBodies) || [];
-        return JSON.stringify(wb.map(b => ({ id: b.id, preset: b.preset })));
-      })()`);
-      console.log('PRESETS ' + presets);
-      await png('preset-corrego.png');
+      `), 28);
+      await png('noite-poste.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -270,7 +263,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['corpo-limpo.png', 'preset-lago.png', 'preset-corrego.png'];
+      const names = ['noite-lago.png', 'noite-poste.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
@@ -291,5 +284,5 @@ app.whenReady().then(async () => {
       app.exit(4);
     }
   });
-  win.loadURL('http://127.0.0.1:' + port + '/index.html?map=maps/vale-do-sul.json&test=104,40,2060,200');
+  win.loadURL('http://127.0.0.1:' + port + '/index.html?map=maps/vale-do-sul.json&test=104,40,2060,200&weather=noite');
 });

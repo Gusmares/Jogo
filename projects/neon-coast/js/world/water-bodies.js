@@ -107,6 +107,11 @@ try { WaterBodies = (() => {
     varying float vEta;
     varying vec4 vOpt;
     uniform vec3 uSunDir;
+    uniform vec3 uLampCor;
+    uniform vec4 uLamp0;
+    uniform vec4 uLamp1;
+    uniform vec4 uLamp2;
+    uniform vec4 uLamp3;
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
     uniform vec3 uCameraPos;
@@ -133,6 +138,16 @@ try { WaterBodies = (() => {
       float ra = pow(max(0.0, 1.0 - abs(a)), 1.85);
       float rb = pow(max(0.0, 1.0 - abs(b)), 1.85);
       return clamp(ra * 0.62 + rb * 0.62, 0.0, 1.0);
+    }
+    vec3 wbPoste(vec4 lamp, vec3 nrm, vec3 vd) {
+      vec3 toL = lamp.xyz - vWorld;
+      float d2 = dot(toL, toL);
+      float alcance = (1.0 - smoothstep(12.0, 160.0, d2)) * step(0.04, lamp.w);
+      vec3 Ld = normalize(toL);
+      float ndl = max(dot(nrm, Ld), 0.0);
+      float spec = pow(max(dot(reflect(-Ld, nrm), vd), 0.0), 56.0);
+      float lado = 1.0 - clamp(vd.y, 0.0, 1.0);
+      return uLampCor * alcance * lamp.w * (ndl * 0.05 * (1.0 - lado) + spec * (0.45 + lado * 1.7));
     }
     void main() {
       vec3 n = normalize(vec3(-vGrad.x, 1.0, -vGrad.y));
@@ -174,7 +189,10 @@ try { WaterBodies = (() => {
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
       vec3 sigmaA = vec3(0.05, 0.032, 0.15) * max(vOpt.z, 0.0);
       vec3 T = exp(-sigmaA * thick);
-      vec3 leito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
+      vec3 diaLeito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
+      float gaze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.4);
+      vec3 noiteLeito = bottom * mix(0.58, 0.16, gaze);
+      vec3 leito = mix(noiteLeito, diaLeito, sunUp);
       float claro = clamp(vTint.r, 0.0, 1.0);
       vec3 col = mix(leito * T, leito, claro);
       vec3 milk = uLinear > 0.5 ? vec3(0.16, 0.15, 0.125) : vec3(0.62, 0.58, 0.5);
@@ -188,12 +206,16 @@ try { WaterBodies = (() => {
       vec2 skyUv = clamp(vec2(uv.x + vGrad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
       vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : vec3(0.42, 0.4, 0.36);
       float peak = max(reflected.r, max(reflected.g, reflected.b));
-      reflected *= 1.0 / (1.0 + peak);
+      float comp = 1.0 / (1.0 + peak);
+      reflected *= mix(comp, 1.0, 1.0 - sunUp);
+      reflected *= mix(1.0, mix(5.5, 1.0, smoothstep(0.45, 1.6, peak)), 1.0 - sunUp);
       float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32;
       float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32;
       vec3 nWet = normalize(vec3(-vGrad.x - rx, 1.0, -vGrad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
       vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
+      float espelho = smoothstep(0.28, 0.7, gaze) * (1.0 - sunUp);
+      col = mix(col, reflected, espelho * 0.88);
       vec3 outc = mix(col, reflected, fres);
       outc += sunC * pow(ndh, 48.0) * sunUp * 0.14;
       vec2 gv = vWorld.xz * 18.0 + uWbTime * vec2(0.06, -0.04);
@@ -201,6 +223,8 @@ try { WaterBodies = (() => {
       float hsh = fract(sin(dot(floor(gv), vec2(127.1, 311.7))) * 43758.5453);
       float spark = smoothstep(0.07, 0.0, length(f)) * step(0.993, hsh) * smoothstep(0.975, 0.998, ndh);
       outc += sunC * spark * sunUp * 0.85;
+      float noite = 1.0 - sunUp;
+      outc += noite * (wbPoste(uLamp0, nWet, viewDir) + wbPoste(uLamp1, nWet, viewDir) + wbPoste(uLamp2, nWet, viewDir) + wbPoste(uLamp3, nWet, viewDir));
       float shore = smoothstep(1.15, 0.08, vDepth);
       shore *= smoothstep(1.15, 0.4, vDepth);
       float arrive = smoothstep(0.0, 0.85, vEta);
@@ -222,6 +246,11 @@ try { WaterBodies = (() => {
       uWind: { value: new THREE.Vector2(3.9, -1.7) },
       uRipple: { value: new THREE.Vector4(0, 0, 0, 4.2) },
       uSunDir: { value: new THREE.Vector3(0.35, 0.85, 0.25) },
+      uLampCor: { value: new THREE.Vector3(1.55, 0.74, 0.3) },
+      uLamp0: { value: new THREE.Vector4() },
+      uLamp1: { value: new THREE.Vector4() },
+      uLamp2: { value: new THREE.Vector4() },
+      uLamp3: { value: new THREE.Vector4() },
       uSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
       uFogColor: { value: new THREE.Color(0.55, 0.72, 0.82) },
       uCameraPos: { value: new THREE.Vector3() },
@@ -1009,6 +1038,25 @@ try { WaterBodies = (() => {
     else if ((quem.vy || 0) < 0) quem.vy *= 0.25;
     return true;
   }
+  function atualizarPostes(cam) {
+    const u = mat.uniforms;
+    const slots = [u.uLamp0.value, u.uLamp1.value, u.uLamp2.value, u.uLamp3.value];
+    for (let i = 0; i < slots.length; i++) slots[i].set(0, 0, 0, 0);
+    if (!cam || typeof StreetLights === 'undefined' || !StreetLights.fixas || typeof sunDir === 'undefined' || sunDir.y > 0.08) return;
+    const best = [];
+    const lista = StreetLights.fixas;
+    for (let i = 0; i < lista.length; i++) {
+      const p = lista[i];
+      if (!p || p[3]) continue;
+      const d = Math.hypot(p[0] - cam.position.x, p[2] - cam.position.z);
+      if (d < 64) best.push([d, p]);
+    }
+    best.sort((a, b) => a[0] - b[0]);
+    for (let i = 0; i < slots.length && i < best.length; i++) {
+      const p = best[i][1];
+      slots[i].set(p[0], p[1], p[2], Math.max(0, 1 - best[i][0] / 64));
+    }
+  }
   function tick(cam) {
     if (!cam || !state.tiles.length) return;
     _pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
@@ -1048,6 +1096,7 @@ try { WaterBodies = (() => {
     u.uFar.value = cam.far;
     if (typeof POST !== 'undefined') u.uLinear.value = POST.linear ? 1 : 0;
     if (typeof sunDir !== 'undefined') u.uSunDir.value.copy(sunDir);
+    atualizarPostes(cam);
     if (typeof sunLight !== 'undefined') {
       u.uSunColor.value.copy(sunLight.color);
       const inten = Math.max(0.35, Math.min(1.6, sunLight.intensity || 1));
