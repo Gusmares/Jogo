@@ -53,7 +53,8 @@ const NeonCSM = {
   for (let i = 1; i < NeonCSM.cascades; i++) {
     const L = new THREE.DirectionalLight(0xffffff, 0);
     prepShadow(L, i);
-    L.visible = true;
+    /* invisível até updateNeonCSM (jogo e editor): 3 dirs com sombra = estouro de samplers no solo PBR (chão branco) */
+    L.visible = false;
     L.intensity = 0;
     scene.add(L, L.target);
     NeonCSM.lights.push(L);

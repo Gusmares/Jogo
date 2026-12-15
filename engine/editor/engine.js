@@ -765,6 +765,8 @@ function edFrame(now) {
   const look = new THREE.Vector3(); camera.getWorldDirection(look); const t = ED.top ? fly.y - carGroundHeight(fly.x, fly.z) : 60;
   camTarget.set(fly.x + look.x * t, 0, fly.z + look.z * t);
   sunLight.target.position.set(camTarget.x, 0, camTarget.z); sunLight.position.set(camTarget.x + sunDir.x * 160, Math.max(sunDir.y, 0.15) * 160, camTarget.z + sunDir.z * 160);
+  /* CSM: só 1 cascata visível por frame — sem isso as 3 luzes dir. com sombra estouram MAX_TEXTURE_IMAGE_UNITS (16) e o solo PBR vira branco no editor */
+  if (typeof updateNeonCSM === 'function') updateNeonCSM();
   sunMesh.position.copy(camera.position).addScaledVector(sunDir, 2000); moonMesh.position.copy(camera.position).addScaledVector(moonDir, 2000); stars.position.copy(camera.position);
   Prof.begin('ceu'); updateSky(dt); Prof.end('ceu');
   applySwamp();
