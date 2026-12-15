@@ -17,7 +17,7 @@ const Humano = (() => {
     nome: 'Casual (modular CC0)',
     pele: 'pele/young_caucasian_male',
     cabelo: 'cabelo/short01',
-    olhos: 'olhos/low-poly',
+    olhos: 'olhos/high-poly',
     olhosCor: 'olhos-cor/brown',
     sobrancelha: 'sobrancelha/eyebrow001',
     cilios: 'cilios/eyelashes01',
@@ -52,10 +52,18 @@ const Humano = (() => {
     });
   }
   function matFrom(peca, pasta, mapOverride) {
-    const m = peca.material || {}, map = mapOverride || null;
+    const map = mapOverride || null;
     const tipo = peca.tipo || '';
+    if (typeof HumanoMat !== 'undefined') {
+      if (tipo === 'pele' || !tipo) return HumanoMat.pele(map);
+      if (tipo === 'olhos') return HumanoMat.olho(map);
+      if (tipo === 'cabelo' && typeof CabeloFios !== 'undefined') return CabeloFios.material(map, peca);
+      if ((tipo === 'sobrancelha' || tipo === 'cilios') && typeof CabeloFios !== 'undefined') return CabeloFios.materialFino(map, peca);
+      if (tipo === 'roupa') return HumanoMat.roupa(map, peca);
+    }
+    const m = peca.material || {};
     const hair = tipo === 'cabelo' || tipo === 'sobrancelha' || tipo === 'cilios';
-    const mat = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       map: map || undefined,
       color: m.cor ? new THREE.Color(m.cor[0], m.cor[1], m.cor[2]) : 0xffffff,
       roughness: hair ? 0.62 : tipo === 'pele' || !tipo ? 0.68 : 0.82,
@@ -67,8 +75,6 @@ const Humano = (() => {
       depthWrite: !hair,
       skinning: true
     });
-    if (map) mat.map = map;
-    return mat;
   }
 
   function jointPos(base, pos, j) {
@@ -254,9 +260,16 @@ const Humano = (() => {
       const geo = pieceGeometry(base, peca);
       const mat = matFrom(peca.man, peca.pasta, map);
       const mesh = new THREE.SkinnedMesh(geo, mat);
-      mesh.castShadow = true; mesh.frustumCulled = false;
+      mesh.castShadow = peca.man.tipo !== 'olhos' && peca.man.tipo !== 'cilios';
+      mesh.frustumCulled = false;
+      if (peca.man.tipo === 'cabelo' || peca.man.tipo === 'olhos') mesh.renderOrder = 2;
       mesh.bind(skeleton);
       group.add(mesh); meshes.push(mesh);
+      /* cascas (volume): off por padrão — scale no root afasta do couro; reativar com ?cabecasca=1 quando houver push na normal estável */
+      if (peca.man.tipo === 'cabelo' && typeof CabeloFios !== 'undefined' && /[?&]cabecasca=1/.test(location.search)) {
+        const shells = CabeloFios.addShells(group, mesh, map, peca.man, skeleton);
+        for (const s of shells) meshes.push(s);
+      }
     }
 
     /* sola / footOffset: mesmo contrato de skins.js — footOffset sobe o grupo; sole = osso mais baixo COM o grupo já plantado */
