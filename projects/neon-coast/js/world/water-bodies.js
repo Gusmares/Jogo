@@ -3,7 +3,8 @@
    Óptica: transmissão, absorção fraca (âmbar/verde), refração, Fresnel do céu da cena, cáustica e glitter. Sem albedo azul.
    A cena é desenhada sem a água; um blit copia cor+profundidade e só a malha da água entra de novo.
    O solo só ganha o termo de umidade na borda. ?nowaterbodies=1 desliga.
-   Próxima leva: nível em declive, espuma de fluxo, reflexo da cena (espelho), sombra projetada na água. */
+   O córrego desce estação a estação: a cota de cada ponto da spline é a daquele trecho, a foz cola no lago e o fluxo aponta para a descida.
+   Próxima leva: espuma de fluxo, reflexo da cena (espelho), sombra projetada na água. */
 'use strict';
 var WaterBodies = { lakes: [], rivers: [], ready: false, mount() { return this; }, estado() { return { ready: false, lakes: [], rivers: [], connectivity: [], triangles: 0, tiles: 0, tilesVisible: 0, levels: [] }; }, malhas() { return []; } };
 try { WaterBodies = (() => {
@@ -17,6 +18,7 @@ try { WaterBodies = (() => {
   scene.add(root);
 
   const state = { bodies: [], tiles: [], connectivity: [], components: {}, band: {}, ready: false };
+  const declive = new Map();
   const optica = { modo: '', erro: '', grab: null, copyScene: null, copyMat: null, copyCam: null };
   const _fr = new THREE.Frustum();
   const _pm = new THREE.Matrix4();
@@ -313,9 +315,9 @@ try { WaterBodies = (() => {
     }
     return false;
   }
-  function distSpline(x, z, pts) {
-    let best = 1e9, fx = 1, fz = 0;
-    if (!pts || pts.length < 2) return { d: best, flow: [fx, fz] };
+  function distSpline(x, z, pts, ys) {
+    let best = 1e9, fx = 1, fz = 0, y = null, seg = 0, u = 0;
+    if (!pts || pts.length < 2) return { d: best, flow: [fx, fz], y, seg, t: u };
     for (let i = 0; i < pts.length - 1; i++) {
       const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
       const dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz || 1;
@@ -325,10 +327,15 @@ try { WaterBodies = (() => {
       if (d < best) {
         best = d;
         const len = Math.hypot(dx, dz) || 1;
-        fx = dx / len; fz = dz / len;
+        const y0 = ys && ys.length > i ? ys[i] : null;
+        const y1 = ys && ys.length > i + 1 ? ys[i + 1] : null;
+        const dir = y0 != null && y1 != null && y1 > y0 + 0.02 ? -1 : 1;
+        fx = dx / len * dir; fz = dz / len * dir;
+        y = y0 != null && y1 != null ? y0 + (y1 - y0) * t : null;
+        seg = i; u = t;
       }
     }
-    return { d: best, flow: [fx, fz] };
+    return { d: best, flow: [fx, fz], y, seg, t: u };
   }
   function noPoligono(x, z, pts) {
     let n = 0;
@@ -352,7 +359,10 @@ try { WaterBodies = (() => {
     return distSpline(x, z, pts).d <= (body.halfW || 6) + 0.05;
   }
   function fluxo(x, z, body) {
-    if (body.kind === 'river' && body.spline && body.spline.length > 1) return distSpline(x, z, body.spline).flow;
+    if (body.kind === 'river' && body.spline && body.spline.length > 1) {
+      const p = declive.get(body.id);
+      return distSpline(x, z, body.spline, p && p.ys).flow;
+    }
     if (body.center) {
       const dx = x - body.center[0], dz = z - body.center[1], l = Math.hypot(dx, dz) || 1;
       return [-dz / l * 0.28, dx / l * 0.28];
@@ -394,24 +404,110 @@ try { WaterBodies = (() => {
     return [pts[i][0], pts[i][1]];
   }
   function resolverNivel(body) {
+    if (body.kind === 'river' && body.spline && body.spline.length > 1) return body.level;
     if (typeof body.level === 'number' && isFinite(body.level)) return body.level;
     const off = typeof body.levelOffset === 'number' ? body.levelOffset : (body.kind === 'river' ? -0.35 : -0.8);
-    let x, z;
-    if (body.kind === 'river' && body.spline && body.spline.length) {
-      const p = body.spline[body.spline.length - 1];
-      x = p[0]; z = p[1];
-    } else {
-      const a = ancora(body); x = a[0]; z = a[1];
-    }
-    const y = Hq(x, z) + off;
+    const a = ancora(body);
+    const y = Hq(a[0], a[1]) + off;
     body.level = Math.round(y * 100) / 100;
-    body.h0 = Hq(x, z);
+    body.h0 = Hq(a[0], a[1]);
     return body.level;
   }
+  function lagoNaFoz(body) {
+    const p = body.spline[body.spline.length - 1];
+    let melhor = null;
+    for (let i = 0; i < state.bodies.length; i++) {
+      const b = state.bodies[i];
+      if (!b || b === body || b.kind === 'river' || typeof b.level !== 'number') continue;
+      let perto = dentro(p[0], p[1], b);
+      if (!perto && b.center) {
+        const e = Math.hypot((p[0] - b.center[0]) / (b.rx || 20), (p[1] - b.center[1]) / (b.rz || b.rx || 20));
+        perto = e < 1.12;
+      }
+      if (perto && (!melhor || b.level < melhor.level)) melhor = b;
+    }
+    return melhor;
+  }
+  function margemTerra(x, z, tx, tz, lago, body) {
+    const nx = -tz, nz = tx;
+    const half = body.halfW || 6;
+    const dists = [half + 2.2, half + 6];
+    let melhor = null;
+    for (let d = 0; d < dists.length; d++) for (const s of [1, -1]) {
+      const px = x + nx * dists[d] * s, pz = z + nz * dists[d] * s;
+      if (lago && dentro(px, pz, lago)) continue;
+      if (lago && lago.center) {
+        const e = Math.hypot((px - lago.center[0]) / (lago.rx || 20), (pz - lago.center[1]) / (lago.rz || lago.rx || 20));
+        if (e < 1.05) continue;
+      }
+      const h = Hq(px, pz);
+      if (!isFinite(h)) continue;
+      if (melhor == null || h < melhor) melhor = h;
+    }
+    return melhor == null ? Hq(x, z) : melhor;
+  }
+  function montarDeclive(body) {
+    const pts = body.spline;
+    const n = pts.length;
+    const lago = lagoNaFoz(body);
+    const terra = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const prev = pts[Math.max(0, i - 1)], next = pts[Math.min(n - 1, i + 1)];
+      let tx = next[0] - prev[0], tz = next[1] - prev[1];
+      const len = Math.hypot(tx, tz) || 1;
+      tx /= len; tz /= len;
+      terra[i] = margemTerra(pts[i][0], pts[i][1], tx, tz, lago, body);
+    }
+    let boca;
+    if (lago) boca = lago.level;
+    else if (typeof body.level === 'number' && isFinite(body.level) && body.levelOffset == null) boca = body.level;
+    else boca = Math.round((terra[n - 1] + (typeof body.levelOffset === 'number' ? body.levelOffset : -0.35)) * 100) / 100;
+    const ys = new Array(n);
+    ys[n - 1] = boca;
+    for (let i = n - 2; i >= 0; i--) {
+      const seg = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      const piso = ys[i + 1] + Math.max(0.04, seg * 0.002);
+      ys[i] = Math.round(Math.max(terra[i] - 0.4, piso) * 100) / 100;
+    }
+    const encaixe = 36;
+    const dist = new Array(n);
+    dist[n - 1] = 0;
+    for (let i = n - 2; i >= 0; i--) dist[i] = dist[i + 1] + Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+    for (let i = 0; i < n - 1; i++) {
+      if (dist[i] >= encaixe) continue;
+      const t = dist[i] / encaixe, s = t * t * (3 - 2 * t);
+      ys[i] = Math.round((boca + (ys[i] - boca) * s) * 100) / 100;
+    }
+    declive.set(body.id, { ys, boca, lagoId: lago ? lago.id : null });
+    body.level = Math.round(boca * 100) / 100;
+    body.h0 = terra[n - 1];
+    return body.level;
+  }
+  function cota(x, z, body) {
+    if (!body) return 0;
+    const p = declive.get(body.id);
+    if (!p) return body.level;
+    if (p.lagoId) {
+      let lago = null;
+      for (let i = 0; i < state.bodies.length; i++) if (state.bodies[i].id === p.lagoId) lago = state.bodies[i];
+      if (lago) {
+        if (dentro(x, z, lago)) return lago.level;
+        if (lago.center && body.spline && body.spline.length > 1) {
+          const e = Math.hypot((x - lago.center[0]) / (lago.rx || 20), (z - lago.center[1]) / (lago.rz || lago.rx || 20));
+          if (e < 1.08 && distSpline(x, z, body.spline, p.ys).seg >= body.spline.length - 2) return lago.level;
+        }
+      }
+    }
+    const hit = distSpline(x, z, body.spline, p.ys);
+    return hit.y == null ? p.boca : hit.y;
+  }
   function cavar(body) {
-    const level = body.level;
+    const perfil = declive.get(body.id);
+    let lago = null;
+    if (perfil && perfil.lagoId) {
+      for (let i = 0; i < state.bodies.length; i++) if (state.bodies[i].id === perfil.lagoId) lago = state.bodies[i];
+    }
     const depth = body.depth || (body.kind === 'river' ? 1.45 : 2.25);
-    const alvo = level - depth;
     const box = limites(body, CS);
     const ixA = Math.max(1, Math.floor((box.x0 - X0) / CS));
     const ixB = Math.min(NX - 1, Math.ceil((box.x1 - X0) / CS));
@@ -425,10 +521,15 @@ try { WaterBodies = (() => {
       const i = iz * W1 + ix;
       if (!baseHG.has(i)) baseHG.set(i, HG[i]);
       const y0 = baseHG.get(i);
-      const abaixoMar = level < WL - 0.02;
-      if (y0 > level + 3.6) continue;
+      const yAgua = cota(x, z, body);
+      const garganta = lago && dentro(x, z, lago);
+      if (garganta && y0 <= lago.level - 0.12) continue;
+      const alvo = garganta ? lago.level - 0.4 : yAgua - depth;
+      const abaixoMar = yAgua < WL - 0.02;
+      if (y0 > yAgua + 3.6) continue;
       if (!abaixoMar && !(y0 > WL + 0.35)) continue;
-      HG[i] = lerp(y0, Math.min(y0, alvo), w);
+      const carved = lerp(y0, Math.min(y0, alvo), w);
+      if (carved < HG[i]) HG[i] = carved;
       if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
       if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
       n++;
@@ -445,35 +546,36 @@ try { WaterBodies = (() => {
     if (rio) s = Math.min(s, Math.max(0.42, (body.halfW || 6) * 0.2));
     return s;
   }
-  function canto(x, z, body, level) {
-    const ex = excluido(x, z, body);
+  function canto(x, z, body) {
     const h = Hq(x, z);
-    const inn = !ex && dentro(x, z, body);
-    const wet = inn && h < level - 0.045;
-    return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, level - h) };
+    const yAgua = cota(x, z, body);
+    const inn = !excluido(x, z, body) && dentro(x, z, body);
+    const wet = inn && h < yAgua - 0.045;
+    return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, yAgua - h), yAgua };
   }
-  function cheio(c, level) {
-    return { x: c.x, y: level, z: c.z, depth: Math.max(0.035, c.depth), fx: c.flow[0], fz: c.flow[1] };
+  function cheio(c) {
+    return { x: c.x, y: c.yAgua, z: c.z, depth: Math.max(0.035, c.depth), fx: c.flow[0], fz: c.flow[1] };
   }
-  function cruza(a, b, body, level) {
+  function cruza(a, b, body) {
     let x0 = a.wet ? a.x : b.x, z0 = a.wet ? a.z : b.z;
     let x1 = a.wet ? b.x : a.x, z1 = a.wet ? b.z : a.z;
     for (let k = 0; k < 7; k++) {
       const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
-      const wet = !excluido(mx, mz, body) && dentro(mx, mz, body) && Hq(mx, mz) < level - 0.045;
+      const yAgua = cota(mx, mz, body);
+      const wet = !excluido(mx, mz, body) && dentro(mx, mz, body) && Hq(mx, mz) < yAgua - 0.045;
       if (wet) { x0 = mx; z0 = mz; } else { x1 = mx; z1 = mz; }
     }
     const f = fluxo(x0, z0, body);
-    return { x: x0, y: level, z: z0, depth: 0.04, fx: f[0], fz: f[1] };
+    return { x: x0, y: cota(x0, z0, body), z: z0, depth: 0.04, fx: f[0], fz: f[1] };
   }
   function fan(out, pts) {
     for (let i = 1; i < pts.length - 1; i++) out.push(pts[0], pts[i], pts[i + 1]);
   }
-  function celula(c0, c1, c2, c3, body, level, out) {
+  function celula(c0, c1, c2, c3, body, out) {
     const m = (c0.wet ? 1 : 0) | (c1.wet ? 2 : 0) | (c2.wet ? 4 : 0) | (c3.wet ? 8 : 0);
     if (!m) return;
-    const P = c => cheio(c, level);
-    const E = (a, b) => cruza(a, b, body, level);
+    const P = c => cheio(c);
+    const E = (a, b) => cruza(a, b, body);
     if (m === 15) { out.push(P(c0), P(c3), P(c1), P(c1), P(c3), P(c2)); return; }
     if (m === 1) { fan(out, [P(c0), E(c0, c3), E(c0, c1)]); return; }
     if (m === 2) { fan(out, [P(c1), E(c1, c2), E(c1, c0)]); return; }
@@ -503,12 +605,12 @@ try { WaterBodies = (() => {
     const x0 = box.x0, z0 = box.z0, gw = cols + 1;
     const grid = new Array(gw * (rows + 1));
     for (let j = 0; j <= rows; j++) for (let i = 0; i <= cols; i++) {
-      grid[j * gw + i] = canto(x0 + i * step, z0 + j * step, body, body.level);
+      grid[j * gw + i] = canto(x0 + i * step, z0 + j * step, body);
     }
     const out = [];
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const a = j * gw + i;
-      celula(grid[a], grid[a + 1], grid[a + 1 + gw], grid[a + gw], body, body.level, out);
+      celula(grid[a], grid[a + 1], grid[a + 1 + gw], grid[a + gw], body, out);
     }
     const opt = optDe(body);
     for (let t = 0; t < out.length; t += 3) {
@@ -577,7 +679,7 @@ try { WaterBodies = (() => {
     const cells = [];
     for (let z = box.z0; z <= box.z1; z += step) for (let x = box.x0; x <= box.x1; x += step) {
       if (excluido(x, z, body) || !dentro(x, z, body)) continue;
-      if (Hq(x, z) < body.level - 0.05) cells.push([x, z]);
+      if (Hq(x, z) < cota(x, z, body) - 0.05) cells.push([x, z]);
     }
     return cells;
   }
@@ -688,6 +790,7 @@ try { WaterBodies = (() => {
     const rios = state.bodies.filter(b => b.kind === 'river' && typeof b.levelOffset === 'number');
     const lagos = state.bodies.filter(b => b.kind !== 'river');
     for (let i = 0; i < rios.length; i++) for (let j = 0; j < lagos.length; j++) {
+      if (declive.has(rios[i].id)) continue;
       if (Math.abs(rios[i].level - lagos[j].level) < 0.18) rios[i].level = Math.round((lagos[j].level + 0.42) * 100) / 100;
     }
   }
@@ -878,10 +981,14 @@ try { WaterBodies = (() => {
       if (!body || !body.id) continue;
       if (!body.kind) body.kind = body.spline && !body.center ? 'river' : 'lake';
       optDe(body);
-      resolverNivel(body);
+      if (!(body.kind === 'river' && body.spline && body.spline.length > 1)) resolverNivel(body);
       if (body.band == null) body.band = 0;
       body.anchor = ancora(body);
       state.bodies.push(body);
+    }
+    for (let i = 0; i < state.bodies.length; i++) {
+      const body = state.bodies[i];
+      if (body.kind === 'river' && body.spline && body.spline.length > 1) montarDeclive(body);
     }
     if (recavar) garantirNiveisDistintos();
     if (recavar) {
@@ -915,7 +1022,8 @@ try { WaterBodies = (() => {
       h0: body.h0,
       band: body.band || 0,
       tris: body.tris || 0,
-      wetCells: body.wetCells || 0
+      wetCells: body.wetCells || 0,
+      perfil: declive.has(body.id) ? declive.get(body.id).ys.slice() : null
     };
   }
   function estado() {
@@ -944,15 +1052,16 @@ try { WaterBodies = (() => {
   }
   function levelAt(x, z) {
     const b = corpoEm(x, z);
-    return b ? b.level : null;
+    return b ? cota(x, z, b) : null;
   }
   function corpoEm(x, z) {
-    let best = null;
+    let best = null, bestY = -1e9;
     for (let i = 0; i < state.bodies.length; i++) {
       const b = state.bodies[i];
       if (excluido(x, z, b) || !dentro(x, z, b)) continue;
-      if (Hq(x, z) >= b.level - 0.05) continue;
-      if (!best || b.level > best.level) best = b;
+      const yAgua = cota(x, z, b);
+      if (Hq(x, z) >= yAgua - 0.05) continue;
+      if (!best || yAgua > bestY) { best = b; bestY = yAgua; }
     }
     return best;
   }
@@ -1020,10 +1129,11 @@ try { WaterBodies = (() => {
     const ph0 = k0 * (tx * x + tz * z) - w0 * t;
     const ph1 = k1 * (d1x / ld1 * x + d1z / ld1 * z) - w1 * t;
     const ph2 = k2 * (d2x / ld2 * x + d2z / ld2 * z) - w2 * t;
-    const depth = Math.max(0, body.level - Hq(x, z));
+    const base = cota(x, z, body);
+    const depth = Math.max(0, base - Hq(x, z));
     const damp = degrau(0.02, 0.38, depth);
-    const y = body.level + (A0 * Math.sin(ph0) + A1 * Math.sin(ph1) + A2 * Math.sin(ph2)) * damp + rippleY(x, z);
-    return { y: y, level: body.level, depth: depth, id: body.id };
+    const y = base + (A0 * Math.sin(ph0) + A1 * Math.sin(ph1) + A2 * Math.sin(ph2)) * damp + rippleY(x, z);
+    return { y: y, level: base, depth: depth, id: body.id };
   }
   function flutua(quem, dt, chao) {
     if (!quem || quem.car) return false;
