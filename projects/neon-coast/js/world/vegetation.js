@@ -251,9 +251,11 @@ function capimCobertura(x,z,h,inclinacao) {
 
 const capimRasteiro=(()=>{
   const lado=12,tiles=new Map(),parques=new Map();
+  /* Ilha (heightfield): near field mais denso — silhueta de mato perto da câmera; mid continua leve. */
+  const densilha=typeof WORLD_HEIGHTFIELD!=='undefined'&&!!WORLD_HEIGHTFIELD;
   const camadasBase=[
     {amostras:26,fade:48,alcance:67,planos:1},
-    {amostras:52,fade:19,alcance:32,planos:4}
+    {amostras:densilha?68:52,fade:19,alcance:densilha?36:32,planos:4}
   ];
   /* a camada distante (1 plano) estica com DRAW.cur.capimMul; a de perto (X de 4 planos) não muda */
   const camadasDe=m=>[{...camadasBase[0],fade:camadasBase[0].fade*m,alcance:camadasBase[0].alcance*m},camadasBase[1]];
@@ -334,10 +336,17 @@ const capimRasteiro=(()=>{
     const soilCapim=typeof SOIL2_ON!=='undefined'&&SOIL2_ON;   // G7-b: o capim achata onde o Soil pisou (macro do solo-pbr.js: janela de 48 m em toro, o mesmo estado da física)
     material.onBeforeCompile=sh=>{
       compilar(sh);
+      sh.uniforms.uTime=windU;
       if(soilCapim){sh.uniforms.soilTracksC={value:marcasSolo.textura};sh.uniforms.soilFocusC={value:marcasSolo.foco};sh.uniforms.soilDbgC=(window.__soilDbg||(window.__soilDbg={value:new THREE.Vector4()}));}
-      sh.vertexShader=(soilCapim?'uniform sampler2D soilTracksC;uniform vec2 soilFocusC;uniform vec4 soilDbgC;\n':'')+'attribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
-        .replace('#include <begin_vertex>',soilCapim?`#include <begin_vertex>
+      sh.vertexShader=(soilCapim?'uniform sampler2D soilTracksC;uniform vec2 soilFocusC;uniform vec4 soilDbgC;\n':'')+'uniform float uTime;\nattribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
+        .replace('#include <begin_vertex>',`#include <begin_vertex>
           #ifdef USE_INSTANCING
+            float phCap=instanceMatrix[3].x*0.21+instanceMatrix[3].z*0.17;
+            float bdCap=max(transformed.y,0.0);
+            transformed.x+=sin(uTime*1.7+phCap)*0.85*bdCap*bdCap*0.2;
+            transformed.z+=cos(uTime*1.3+phCap*1.3)*0.85*bdCap*bdCap*0.14;
+          #endif
+          `+(soilCapim?`#ifdef USE_INSTANCING
             vec2 sxz=instanceMatrix[3].xz;
             float sf=1.0-smoothstep(14.0,19.4,distance(sxz,soilFocusC));
             if(sf>.001&&soilDbgC.x<.5){
@@ -345,7 +354,7 @@ const capimRasteiro=(()=>{
               float pisado=clamp(st.r*7.0+st.b*3.5+st.g*5.0,0.0,1.0)*sf;
               transformed.y*=1.0-.93*pisado;transformed.xz*=1.0+.35*pisado;
             }
-          #endif`:'#include <begin_vertex>')
+          #endif`:''))
         .replace('#include <uv_vertex>','#include <uv_vertex>\nvUv=recorteCapim.xy+uv*recorteCapim.zw;')
         .replace('#include <project_vertex>','#include <project_vertex>\ndistanciaCapim=length(mvPosition.xyz); faixaCapim=alcanceCapim;');
       sh.fragmentShader='varying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.fragmentShader
@@ -358,7 +367,7 @@ const capimRasteiro=(()=>{
         .replace('#include <alphatest_fragment>',
           'diffuseColor.a*=1.0-smoothstep(faixaCapim.x,faixaCapim.y,distanciaCapim);\n#include <alphatest_fragment>');
     };
-    material.customProgramCacheKey=()=> 'capim-rasteiro-palitos-bioma'+(soilCapim?'-s2':'');
+    material.customProgramCacheKey=()=> 'capim-rasteiro-palitos-bioma-wind'+(soilCapim?'-s2':'');
     incluirParques();
   }
   function pesoNoPonto(x,z,parquesLocais) {
@@ -400,7 +409,9 @@ const capimRasteiro=(()=>{
         if(!solo)continue;
         const cobertura=smooth(.2,.67,solo.cobertura);
         const manchas=lerp(.72,1,smooth(.25,.72,fbm(px*.31+31,pz*.31+13,3)));
-        if(densidade>=cobertura*manchas)continue;
+        /* na ilha o near field (camada 1) aceita um pouco mais de tufos — limiar mais baixo = mais mato */
+        const limiar=densilha&&camada===1?.84:1;
+        if(densidade>=cobertura*manchas*limiar)continue;
         const umidade=gridAt(SWG,px,pz);
         const brejo=smooth(.21,.67,umidade)*(1-smooth(WL+.3,WL+1.4,solo.y));
         const mata=smooth(.12,.54,gridAt(HFG,px,pz))*(1-brejo);
