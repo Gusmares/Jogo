@@ -130,8 +130,8 @@
   },
   "estradaBuracos": 0.3,
   "waterBodies": [
-    {"id":"lago-mandirituba","name":"Lago Mandirituba","kind":"lake","shape":"ellipse","center":[104, 2010],"rx":48,"rz":32,"levelOffset":-0.9,"depth":2.3,"exclusions":[{"shape":"ellipse","x":122,"z":2010,"rx":7,"rz":5}]},
-    {"id":"corrego-mandiri","name":"Córrego Mandiri","kind":"river","shape":"spline","spline":[[18, 2148],[36, 2112],[52, 2082],[66, 2048],[70, 2032]],"halfW":7.5,"levelOffset":-0.32,"depth":1.45}
+    {"id":"lago-mandirituba","name":"Lago Mandirituba","kind":"lake","shape":"ellipse","center":[104, 2010],"rx":48,"rz":32,"levelOffset":-0.9,"depth":2.3,"exclusions":[{"shape":"ellipse","x":122,"z":2010,"rx":7,"rz":5}],"preset":{"id":"lago","clarity":0.9,"turbidity":0.28,"milk":0,"wave":0.7,"length":1.8,"flow":0.16}},
+    {"id":"corrego-mandiri","name":"Córrego Mandiri","kind":"river","shape":"spline","spline":[[18, 2148],[36, 2112],[52, 2082],[66, 2048],[70, 2032]],"halfW":7.5,"levelOffset":-0.32,"depth":1.45,"preset":{"id":"corrego","clarity":0.34,"turbidity":0.95,"milk":1,"wave":0.24,"length":1.05,"flow":1}}
   ],
   "objects": [
     {"id":"via3","type":"prefab","ref":"via-spline","name":"Via modular","pos":[0,0,0],"solid":false,"walk":false,"p":{"tipo":"rua","largura":14,"calcada":2,"suavidade":12,"pontos":[[598.1012204919195,1419.970832038983,52.07314669307078,{"id":"via4","fracao":0.03814550211281464}],[396.94,1665.15],[283.14,1732.75,54.15],[-164.36,1735.66],[-357.23,1680.78],[-653.41,1762.68],[-994.82,1690.22],[-1292.2,1765.35],[-1542.84,1879.41,26.64],[-2026.55,2076.78],[-2101.86,1738.64]],"fechada":false}},

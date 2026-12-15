@@ -28,6 +28,7 @@ try { WaterBodies = (() => {
     attribute float aDepth;
     attribute vec2 aFlow;
     attribute vec3 aTint;
+    attribute vec4 aOpt;
     uniform float uWbTime;
     uniform vec2 uWind;
     uniform vec4 uRipple;
@@ -37,10 +38,12 @@ try { WaterBodies = (() => {
     varying vec3 vWorld;
     varying vec2 vGrad;
     varying float vEta;
+    varying vec4 vOpt;
     void main() {
       vDepth = aDepth;
       vFlow = aFlow;
       vTint = aTint;
+      vOpt = aOpt;
       vec3 p = position;
       float river = clamp(length(aFlow) * 3.0, 0.0, 1.0);
       float wsp = length(uWind);
@@ -52,11 +55,13 @@ try { WaterBodies = (() => {
       vec2 d2 = normalize(mix(normalize(travel * 0.78 - side * 0.42), travel, river * 0.72));
       float gust = clamp(wsp / 5.5, 0.4, 1.25);
       float pace = mix(0.9, 1.35, clamp(wsp / 9.0, 0.0, 1.0));
-      float ampK = mix(1.0, 0.38, river) * gust;
+      float wave = max(aOpt.x, 0.05);
+      float kS = max(aOpt.y, 0.4);
+      float ampK = mix(1.0, 0.38, river) * gust * wave;
       float steep = mix(0.48, 0.18, river);
-      float k0 = 1.12;
-      float k1 = 2.05;
-      float k2 = 3.35;
+      float k0 = 1.12 * kS;
+      float k1 = 2.05 * kS;
+      float k2 = 3.35 * kS;
       float A0 = 0.09 * ampK;
       float A1 = 0.048 * ampK;
       float A2 = 0.022 * ampK;
@@ -75,14 +80,17 @@ try { WaterBodies = (() => {
       float damp = smoothstep(0.02, 0.38, aDepth);
       p += disp * damp;
       float rd = length(p.xz - uRipple.xy);
-      float aten = smoothstep(0.35, 0.75, rd) * (1.0 - smoothstep(2.4, max(uRipple.w, 1.2), rd));
-      float onda = sin(rd * 3.4 - uWbTime * 2.6) * uRipple.z * aten;
+      float aten = smoothstep(0.45, 1.05, rd) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rd));
+      float onda = sin(rd * 2.1 - uWbTime * 2.2) * uRipple.z * aten;
       p.y += onda;
       vEta = s0;
       vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
-      if (rd > 0.3 && uRipple.z > 0.001) {
-        float cs = cos(rd * 3.4 - uWbTime * 2.6) * 3.4 * uRipple.z * aten;
-        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 2.4;
+      if (rd > 0.4 && uRipple.z > 0.001) {
+        float cs = cos(rd * 2.1 - uWbTime * 2.2) * 2.1 * uRipple.z * aten;
+        vec2 gR = vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd;
+        float gL = length(gR);
+        if (gL > 0.2) gR *= 0.2 / gL;
+        vGrad += gR;
       }
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
@@ -97,6 +105,7 @@ try { WaterBodies = (() => {
     varying vec3 vWorld;
     varying vec2 vGrad;
     varying float vEta;
+    varying vec4 vOpt;
     uniform vec3 uSunDir;
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
@@ -141,10 +150,11 @@ try { WaterBodies = (() => {
       vec2 offset = viewN.xy * (0.5 + 0.22 * clamp(thick, 0.0, 2.0)) * (1.0 - fres * 0.35);
       offset = clamp(offset, vec2(-0.08), vec2(0.08));
       float rdR = length(vWorld.xz - uRipple.xy);
-      float atenR = smoothstep(0.35, 0.75, rdR) * (1.0 - smoothstep(2.4, max(uRipple.w, 1.2), rdR));
-      if (rdR > 0.25 && uRipple.z > 0.001) {
+      float atenR = smoothstep(0.45, 1.05, rdR) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rdR));
+      float perfil = smoothstep(0.18, 0.5, viewDir.y);
+      if (rdR > 0.35 && uRipple.z > 0.001 && perfil > 0.001) {
         vec2 dirR = (vWorld.xz - uRipple.xy) / rdR;
-        offset += dirR * cos(rdR * 3.4 - uWbTime * 2.6) * atenR * 0.16;
+        offset += dirR * cos(rdR * 2.1 - uWbTime * 2.2) * atenR * 0.07 * perfil;
       }
       vec3 bottom = vec3(0.15, 0.16, 0.09);
       if (uGrab > 0.5) {
@@ -162,12 +172,13 @@ try { WaterBodies = (() => {
         bottom = texture2D(uScene, uvr).rgb;
       }
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
-      vec3 sigmaA = mix(vec3(0.05, 0.032, 0.15), vec3(0.10, 0.075, 0.12), river);
+      vec3 sigmaA = vec3(0.05, 0.032, 0.15) * max(vOpt.z, 0.0);
       vec3 T = exp(-sigmaA * thick);
       vec3 leito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
-      vec3 col = mix(leito * T, leito, 0.84);
-      vec3 milk = uLinear > 0.5 ? vec3(0.04, 0.037, 0.032) : vec3(0.32, 0.30, 0.26);
-      col += milk * (1.0 - exp(-0.5 * thick)) * river * (1.0 - fres);
+      float claro = clamp(vTint.r, 0.0, 1.0);
+      vec3 col = mix(leito * T, leito, claro);
+      vec3 milk = uLinear > 0.5 ? vec3(0.16, 0.15, 0.125) : vec3(0.62, 0.58, 0.5);
+      col += milk * (1.0 - exp(-0.7 * thick)) * vOpt.w * (1.0 - fres);
       vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
       float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river);
@@ -236,9 +247,22 @@ try { WaterBodies = (() => {
     polygonOffsetUnits: -8
   });
 
-  function tintDe(body) {
-    if (Array.isArray(body.tint) && body.tint.length >= 3) return body.tint;
-    return body.kind === 'river' ? [0.07, 0.38, 0.34] : [0.09, 0.40, 0.50];
+  function numOpt(v, d) {
+    return typeof v === 'number' && isFinite(v) ? v : d;
+  }
+  function optDe(body) {
+    const p = body.preset && typeof body.preset === 'object' ? body.preset : {};
+    const rio = body.kind === 'river';
+    const o = {
+      wave: numOpt(p.wave, rio ? 0.28 : 0.7),
+      length: numOpt(p.length, rio ? 1.05 : 1.8),
+      turbidity: numOpt(p.turbidity, rio ? 0.95 : 0.28),
+      milk: numOpt(p.milk, rio ? 1 : 0),
+      clarity: numOpt(p.clarity, rio ? 0.34 : 0.9),
+      flow: numOpt(p.flow, rio ? 1 : 0.16)
+    };
+    body.opt = o;
+    return o;
   }
   function excluido(x, z, body) {
     const lista = body.exclusions || [];
@@ -457,32 +481,35 @@ try { WaterBodies = (() => {
       const a = j * gw + i;
       celula(grid[a], grid[a + 1], grid[a + 1 + gw], grid[a + gw], body, body.level, out);
     }
-    const tint = tintDe(body);
+    const opt = optDe(body);
     for (let t = 0; t < out.length; t += 3) {
       const A = out[t], B = out[t + 1], C = out[t + 2];
       const key = body.id;
       let slot = bucket.get(key);
-      if (!slot) bucket.set(key, slot = { id: body.id, tint, verts: [] });
+      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [] });
       slot.verts.push(A, B, C);
     }
     body.tris = out.length / 3;
     body.step = step;
     body.band = banda;
   }
-  function geoDe(verts, tint) {
+  function geoDe(verts, opt) {
     const n = verts.length;
-    const pos = new Float32Array(n * 3), depth = new Float32Array(n), flow = new Float32Array(n * 2), col = new Float32Array(n * 3);
+    const pos = new Float32Array(n * 3), depth = new Float32Array(n), flow = new Float32Array(n * 2), col = new Float32Array(n * 3), o = new Float32Array(n * 4);
+    const fw = opt.flow;
     for (let i = 0; i < n; i++) {
       const v = verts[i];
       pos[i * 3] = v.x; pos[i * 3 + 1] = v.y; pos[i * 3 + 2] = v.z;
-      depth[i] = v.depth; flow[i * 2] = v.fx; flow[i * 2 + 1] = v.fz;
-      col[i * 3] = tint[0]; col[i * 3 + 1] = tint[1]; col[i * 3 + 2] = tint[2];
+      depth[i] = v.depth; flow[i * 2] = v.fx * fw; flow[i * 2 + 1] = v.fz * fw;
+      col[i * 3] = opt.clarity; col[i * 3 + 1] = 0; col[i * 3 + 2] = 0;
+      o[i * 4] = opt.wave; o[i * 4 + 1] = opt.length; o[i * 4 + 2] = opt.turbidity; o[i * 4 + 3] = opt.milk;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
     g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 2));
     g.setAttribute('aTint', new THREE.BufferAttribute(col, 3));
+    g.setAttribute('aOpt', new THREE.BufferAttribute(o, 4));
     g.computeBoundingSphere();
     return g;
   }
@@ -498,7 +525,7 @@ try { WaterBodies = (() => {
     limparMalhas();
     for (const slot of bucket.values()) {
       if (!slot.verts.length) continue;
-      const mesh = new THREE.Mesh(geoDe(slot.verts, slot.tint), mat);
+      const mesh = new THREE.Mesh(geoDe(slot.verts, slot.opt), mat);
       mesh.name = 'wb:' + slot.id;
       mesh.userData.bodyId = slot.id;
       mesh.renderOrder = 4;
@@ -821,6 +848,7 @@ try { WaterBodies = (() => {
       const body = defs[i];
       if (!body || !body.id) continue;
       if (!body.kind) body.kind = body.spline && !body.center ? 'river' : 'lake';
+      optDe(body);
       resolverNivel(body);
       if (body.band == null) body.band = 0;
       body.anchor = ancora(body);
@@ -911,19 +939,21 @@ try { WaterBodies = (() => {
     ripple.x = player.x;
     ripple.z = player.z;
     const v = Math.hypot(player.vx || 0, player.vz || 0);
-    ripple.amp = Math.min(0.38, 0.34 + v * 0.004);
+    ripple.amp = Math.min(0.08, 0.06 + v * 0.003);
   }
   function rippleY(x, z) {
     if (ripple.amp < 0.001) return 0;
     const dx = x - ripple.x, dz = z - ripple.z, rd = Math.hypot(dx, dz);
-    const aten = degrau(0.35, 0.75, rd) * (1 - degrau(2.4, Math.max(ripple.raio, 1.2), rd));
+    const aten = degrau(0.45, 1.05, rd) * (1 - degrau(2.6, Math.max(ripple.raio, 1.2), rd));
     const t = mat.uniforms.uWbTime.value;
-    return Math.sin(rd * 3.4 - t * 2.6) * ripple.amp * aten;
+    return Math.sin(rd * 2.1 - t * 2.2) * ripple.amp * aten;
   }
   function superficie(x, z) {
     const body = corpoEm(x, z);
     if (!body) return null;
     const flow = fluxo(x, z, body);
+    const fw = body.opt ? body.opt.flow : (body.kind === 'river' ? 1 : 0.16);
+    flow[0] *= fw; flow[1] *= fw;
     const fl = Math.hypot(flow[0], flow[1]);
     const river = Math.max(0, Math.min(1, fl * 3));
     const wind = mat.uniforms.uWind.value;
@@ -949,8 +979,10 @@ try { WaterBodies = (() => {
     const ld2 = Math.hypot(d2x, d2z) || 1;
     const gust = Math.max(0.4, Math.min(1.25, wsp / 5.5));
     const pace = 0.9 + (1.35 - 0.9) * Math.max(0, Math.min(1, wsp / 9));
-    const ampK = (1 + (0.38 - 1) * river) * gust;
-    const k0 = 1.12, k1 = 2.05, k2 = 3.35;
+    const wave = body.opt ? body.opt.wave : 1;
+    const kS = body.opt ? body.opt.length : 1;
+    const ampK = (1 + (0.38 - 1) * river) * gust * wave;
+    const k0 = 1.12 * kS, k1 = 2.05 * kS, k2 = 3.35 * kS;
     const A0 = 0.09 * ampK, A1 = 0.048 * ampK, A2 = 0.022 * ampK;
     const t = mat.uniforms.uWbTime.value;
     const w0 = Math.sqrt(9.81 * k0) * pace;

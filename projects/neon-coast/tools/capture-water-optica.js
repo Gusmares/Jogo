@@ -148,17 +148,17 @@ app.whenReady().then(async () => {
         const L = WaterBodies.lakes[0];
         player.car = null;
         player.dead = false;
-        player.x = L.x;
-        player.z = L.z + 6;
+        player.x = L.x + 6;
+        player.z = L.z - 8;
         player.vx = player.vz = player.vy = 0;
         if (player.mesh) player.mesh.visible = true;
         const margem = (typeof cars !== 'undefined' && cars[0]) ? cars[0] : null;
         window.__carroMargem = margem;
         if (margem) { margem.ai = false; margem.speed = 0; }
         window.__camHook = () => {
-          player.x = L.x;
-          player.z = L.z + 6;
-          player.vx = player.vz = 0;
+          player.x = L.x + 6;
+          player.z = L.z - 8;
+          player.vx = player.vz = player.vy = 0;
           const s = WaterBodies.superficie(player.x, player.z);
           const y = s ? s.y : L.waterY;
           if (margem) {
@@ -178,7 +178,7 @@ app.whenReady().then(async () => {
           camera.lookAt(player.x, y + 0.12, player.z);
           if (typeof camTarget !== 'undefined') camTarget.set(player.x, y + 0.12, player.z);
         };
-      `), 48);
+      `), 80);
       const corpo = await win.webContents.executeJavaScript(`(() => {
         const s = WaterBodies.superficie(player.x, player.z);
         const fora = WaterBodies.superficie(player.x, player.z + 40);
@@ -186,25 +186,40 @@ app.whenReady().then(async () => {
         return JSON.stringify({ pe: player.y, superficie: s && s.y, fundo: s && (s.y - s.depth), imerso: s ? +(s.y - player.y).toFixed(2) : null, fora: fora, carroY: c && c.y, carroChao: c && Hq(c.x, c.z), ripple: WaterBodies.estado && null });
       })()`);
       console.log('CORPO ' + corpo);
-      await png('corpo-na-agua.png');
+      await png('corpo-limpo.png');
 
       await pose(aim(`
         const L = WaterBodies.lakes[0];
         window.__camHook = () => {
-          player.x = L.x;
-          player.z = L.z + 6;
-          player.vx = player.vz = 0;
-          const s = WaterBodies.superficie(player.x, player.z);
-          const y = s ? s.y : L.waterY;
-          camera.near = 0.15;
-          camera.fov = 46;
+          const y = L.waterY;
+          camera.near = 0.25;
+          camera.fov = 40;
           camera.updateProjectionMatrix();
-          camera.position.set(player.x + 3.4, y + 1.7, player.z + 2.6);
-          camera.lookAt(player.x, y - 0.15, player.z);
-          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y - 0.15, player.z);
+          camera.position.set(L.x + 12, y + 4.2, L.z + 16);
+          camera.lookAt(L.x - 4, y - 0.35, L.z - 6);
+          if (typeof camTarget !== 'undefined') camTarget.set(L.x - 4, y - 0.35, L.z - 6);
         };
-      `), 28);
-      await png('ripple-corpo.png');
+      `), 24);
+      await png('preset-lago.png');
+
+      await pose(aim(`
+        const R = WaterBodies.rivers[0];
+        window.__camHook = () => {
+          const y = R.waterY;
+          camera.near = 0.25;
+          camera.fov = 38;
+          camera.updateProjectionMatrix();
+          camera.position.set(R.x + 11, y + 2.6, R.z + 5);
+          camera.lookAt(R.x - 4, y - 0.2, R.z - 10);
+          if (typeof camTarget !== 'undefined') camTarget.set(R.x - 4, y - 0.2, R.z - 10);
+        };
+      `), 24);
+      const presets = await win.webContents.executeJavaScript(`(() => {
+        const wb = (typeof MAPDATA !== 'undefined' && MAPDATA.waterBodies) || [];
+        return JSON.stringify(wb.map(b => ({ id: b.id, preset: b.preset })));
+      })()`);
+      console.log('PRESETS ' + presets);
+      await png('preset-corrego.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -255,7 +270,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['corpo-na-agua.png', 'ripple-corpo.png'];
+      const names = ['corpo-limpo.png', 'preset-lago.png', 'preset-corrego.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
