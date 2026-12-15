@@ -148,20 +148,13 @@ app.whenReady().then(async () => {
         const L = WaterBodies.lakes[0];
         if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
         const c = window.__wbCentro('lago');
-        const sx = typeof sunDir !== 'undefined' ? sunDir.x : -0.3;
-        const sy = typeof sunDir !== 'undefined' ? Math.abs(sunDir.y) : 0.84;
-        const sz = typeof sunDir !== 'undefined' ? sunDir.z : 0.45;
-        const len = Math.hypot(sx, sy * 0.62, sz) || 1;
-        const vx = sx / len, vy = -(sy * 0.62) / len, vz = sz / len;
         window.__camHook = () => {
-          const fx = c.x, fy = c.y, fz = c.maxZ - 2.4;
-          const dist = 4.4;
-          camera.position.set(fx - vx * dist, fy - vy * dist, fz - vz * dist);
-          camera.lookAt(fx, fy - 0.2, fz);
-          if (typeof camTarget !== 'undefined') camTarget.set(fx, fy, fz);
+          camera.position.set(c.x - 0.15, c.y + 2.15, c.maxZ - 0.25);
+          camera.lookAt(c.x + 0.35, c.y - 0.45, c.maxZ - 2.35);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 1.4);
         };
       `), 70);
-      await png('volume-raso.png');
+      await png('volume-cristal.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
@@ -203,12 +196,90 @@ app.whenReady().then(async () => {
       await pose(aim(`
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x + 0.5, c.y + 1.4, c.maxZ - 1.3);
-          camera.lookAt(c.x + 1.6, c.y - 0.7, c.maxZ - 3.5);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 1, c.y, c.maxZ - 2.5);
+          camera.position.set(c.x + 1.2, c.y + 0.95, c.maxZ - 0.55);
+          camera.lookAt(c.x + 1.7, c.y - 0.95, c.maxZ - 2.7);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 1.4, c.y, c.maxZ - 1.6);
         };
       `));
-      await png('caustica-sol.png');
+      await png('caustica-rede.png');
+
+      await pose(aim(`
+        const step = 8;
+        let spot = null;
+        for (let iz = 4; iz < NZ && !spot; iz += step) {
+          for (let ix = 4; ix < NX; ix += step) {
+            const h = HG[iz * W1 + ix];
+            if (h < WL + 0.25 || h > WL + 2.4) continue;
+            const x = X0 + ix * CS, z = Z0 + iz * CS;
+            if (WaterBodies.levelAt(x, z) != null) continue;
+            let seco = 0;
+            for (let k = 0; k < 4; k++) {
+              const a = k * 1.57;
+              if (Hq(x + Math.cos(a) * 10, z + Math.sin(a) * 10) > WL + 0.2) seco++;
+            }
+            if (seco < 3) continue;
+            spot = { x: x, z: z, h: h };
+          }
+        }
+        if (!spot) throw new Error('sem praia acima do mar');
+        const lista = (MAPDATA.waterBodies || []).slice();
+        lista.push({ id: 'lago-baixo', kind: 'lake', name: 'Abaixo do mar', center: [spot.x, spot.z], rx: 11, rz: 8, level: Math.round((WL - 0.62) * 100) / 100, depth: 1.25 });
+        WaterBodies.aplicar(lista, { recavar: true });
+        const lago0 = WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {};
+        const wetAntes = lago0.wetCells || 0;
+        const rix = Math.round((spot.x + 6 - X0) / CS), riz = Math.round((spot.z - Z0) / CS);
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const i = (riz + dz) * W1 + (rix + dx);
+          if (i >= 0 && i < HG.length) HG[i] = WL + 1.35;
+        }
+        terrenoAtualizarRegiao(rix - 2, rix + 2, riz - 2, riz + 2);
+        const wetMeio = (WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {}).wetCells || 0;
+        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          const i = (riz + dz) * W1 + (rix + dx);
+          if (i >= 0 && i < HG.length) HG[i] = WL - 1.7;
+        }
+        terrenoAtualizarRegiao(rix - 2, rix + 2, riz - 2, riz + 2);
+        let buraco = null;
+        for (let iz = 8; iz < NZ && !buraco; iz += 14) for (let ix = 8; ix < NX; ix += 14) {
+          const h = HG[iz * W1 + ix];
+          if (h < WL + 8) continue;
+          const x = X0 + ix * CS, z = Z0 + iz * CS;
+          if (Math.hypot(x - spot.x, z - spot.z) < 40) continue;
+          if (WaterBodies.levelAt(x, z) != null) continue;
+          buraco = { ix: ix, iz: iz, x: x, z: z, h: h };
+        }
+        if (buraco) {
+          for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+            const i = (buraco.iz + dz) * W1 + (buraco.ix + dx);
+            if (i >= 0 && i < HG.length) HG[i] = WL - 1.4;
+          }
+          terrenoAtualizarRegiao(buraco.ix - 3, buraco.ix + 3, buraco.iz - 3, buraco.iz + 3);
+        }
+        const lago = WaterBodies.lakes.find(l => l.id === 'lago-baixo');
+        window.__prova = {
+          WL: WL,
+          spot: spot,
+          waterY: lago && lago.waterY,
+          wetAntes: wetAntes,
+          wetMeio: wetMeio,
+          wetDepois: (WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {}).wetCells || 0,
+          buraco: buraco && {
+            h0: buraco.h,
+            levelAt: WaterBodies.levelAt(buraco.x, buraco.z),
+            ocean: typeof oceanBilinear === 'function' ? oceanBilinear(waterBodyData, buraco.x, buraco.z) : null,
+            swim: waterLevelAt(buraco.x, buraco.z)
+          }
+        };
+        const c = window.__wbCentro('baixo');
+        window.__prova.centro = c;
+        window.__prova.bed = Hq(lago.x, lago.z);
+        window.__camHook = () => {
+          camera.position.set(c.x + 0.3, c.y + 1.45, c.maxZ - 1.5);
+          camera.lookAt(c.x, c.y - 0.75, c.z - 0.4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z);
+        };
+      `), 36);
+      await png('lago-abaixo-mar.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -255,10 +326,11 @@ app.whenReady().then(async () => {
           visibleMeshes: meshes.length,
           currentProgram: !!cur,
           waterProgram: water,
-          shaderErr
+          shaderErr,
+          prova: window.__prova || null
         };
       })()`);
-      const names = ['volume-raso.png', 'refracao-poste.png', 'fresnel-ceu-2.png', 'caustica-sol.png'];
+      const names = ['volume-cristal.png', 'caustica-rede.png', 'lago-abaixo-mar.png', 'refracao-poste.png', 'fresnel-ceu-2.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
@@ -267,7 +339,7 @@ app.whenReady().then(async () => {
       const waterOk = info && info.waterProgram && info.waterProgram.length > 0 && info.waterProgram.every(p => p.link === true && !/error/i.test((p.programLog || '') + (p.vertexLog || '') + (p.fragmentLog || '')));
       const payload = { info, files, waterOk, errors: errors.filter(e => /shader|uTime|water-body|1282/i.test(e)).slice(0, 12) };
       fs.writeFileSync(shot('optica-report.json'), JSON.stringify(payload, null, 2));
-      console.log('INFO ' + JSON.stringify({ waterOk, waterProgram: info && info.waterProgram, shaderErr: info && info.shaderErr, files: files.map(f => f.ok + ' ' + f.bytes + ' ' + f.name) }));
+      console.log('INFO ' + JSON.stringify({ waterOk, waterProgram: info && info.waterProgram, shaderErr: info && info.shaderErr, prova: info && info.prova, files: files.map(f => f.ok + ' ' + f.bytes + ' ' + f.name) }));
       clearTimeout(timer);
       app.exit(waterOk && files.every(f => f.ok) ? 0 : 2);
       return;

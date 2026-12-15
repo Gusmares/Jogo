@@ -81,10 +81,12 @@ try { WaterBodies = (() => {
       return uLinear > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
     }
     float wbCaustic(vec2 p) {
-      vec2 q = p + vec2(sin(p.y * 0.35 + uWbTime * 0.16), cos(p.x * 0.3 - uWbTime * 0.12)) * 0.22;
-      float a = pow(0.5 + 0.5 * sin(dot(q, vec2(1.25, 0.42)) + uWbTime * 0.22), 1.35);
-      float b = pow(0.5 + 0.5 * sin(dot(q, vec2(-0.36, 1.3)) - uWbTime * 0.18), 1.35);
-      return a * b;
+      vec2 q = p + vec2(sin(p.y * 1.35 + uWbTime * 0.33), cos(p.x * 1.1 - uWbTime * 0.27)) * 0.48;
+      float a = sin(q.x * 1.85 + q.y * 0.7 + uWbTime * 0.4);
+      float b = sin(-q.x * 0.85 + q.y * 1.7 - uWbTime * 0.31);
+      float ra = pow(max(0.0, 1.0 - abs(a)), 1.85);
+      float rb = pow(max(0.0, 1.0 - abs(b)), 1.85);
+      return clamp(ra * 0.62 + rb * 0.62, 0.0, 1.0);
     }
     void main() {
       vec3 n = normalize(vec3(-vGrad.x, 1.0, -vGrad.y));
@@ -122,11 +124,11 @@ try { WaterBodies = (() => {
       vec3 col = bottom * T;
       vec3 milk = uLinear > 0.5 ? vec3(0.04, 0.037, 0.032) : vec3(0.32, 0.30, 0.26);
       col += milk * (1.0 - exp(-0.5 * thick)) * river * (1.0 - fres);
-      vec2 cp = vWorld.xz * 1.15;
+      vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
-      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.06) * mix(1.0, 0.65, river);
-      vec3 cauLight = uLinear > 0.5 ? vec3(1.05, 0.86, 0.46) : vec3(0.9, 0.76, 0.48);
-      col += cauLight * cau * cauMask;
+      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river);
+      vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
+      col += cauLight * cau * cauMask * 0.92;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
       vec2 skyUv = clamp(vec2(uv.x + vGrad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
       vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : vec3(0.42, 0.4, 0.36);
@@ -319,7 +321,9 @@ try { WaterBodies = (() => {
       const i = iz * W1 + ix;
       if (!baseHG.has(i)) baseHG.set(i, HG[i]);
       const y0 = baseHG.get(i);
-      if (!(y0 > WL + 0.35) || y0 > level + 3.6) continue;
+      const abaixoMar = level < WL - 0.02;
+      if (y0 > level + 3.6) continue;
+      if (!abaixoMar && !(y0 > WL + 0.35)) continue;
       HG[i] = lerp(y0, Math.min(y0, alvo), w);
       if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
       if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
@@ -544,6 +548,21 @@ try { WaterBodies = (() => {
     publicarMalhas(bucket);
     conectar();
   }
+  let ignorarSync = false;
+  function sincronizarLimites(ix0, ix1, iz0, iz1) {
+    if (!state.ready || !state.bodies.length) return false;
+    const x0 = X0 + ix0 * CS, x1 = X0 + ix1 * CS, z0 = Z0 + iz0 * CS, z1 = Z0 + iz1 * CS;
+    let mexe = false;
+    for (let i = 0; i < state.bodies.length; i++) {
+      const box = limites(state.bodies[i], CS);
+      if (box.x1 < x0 || box.x0 > x1 || box.z1 < z0 || box.z0 > z1) continue;
+      mexe = true;
+      break;
+    }
+    if (!mexe) return false;
+    malhar();
+    return true;
+  }
   function atualizarTerreno(regs) {
     if (typeof terrenoAtualizarRegiao !== 'function' || !regs.length) return;
     let ix0 = 1e9, ix1 = -1e9, iz0 = 1e9, iz1 = -1e9;
@@ -554,7 +573,9 @@ try { WaterBodies = (() => {
       iz0 = Math.min(iz0, r.iz0); iz1 = Math.max(iz1, r.iz1);
     }
     if (ix1 < ix0) return;
-    terrenoAtualizarRegiao(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1);
+    ignorarSync = true;
+    try { terrenoAtualizarRegiao(ix0 - 1, ix1 + 1, iz0 - 1, iz1 + 1); }
+    finally { ignorarSync = false; }
   }
   function garantirNiveisDistintos() {
     const rios = state.bodies.filter(b => b.kind === 'river' && typeof b.levelOffset === 'number');
@@ -854,7 +875,22 @@ try { WaterBodies = (() => {
     waterLevelAt = function (x, z) {
       const w = levelAt(x, z);
       if (w != null) return w;
+      if (typeof OCEAN2_ON !== 'undefined' && OCEAN2_ON && typeof oceanBilinear === 'function' && typeof waterBodyData !== 'undefined') {
+        const b = oceanBilinear(waterBodyData, x, z);
+        if (b >= 0 && b < 0.35) return Hq(x, z) - 8;
+      }
       return prevLvl(x, z);
+    };
+  }
+  if (typeof terrenoAtualizarRegiao === 'function') {
+    const prevTerreno = terrenoAtualizarRegiao;
+    terrenoAtualizarRegiao = function (ix0, ix1, iz0, iz1) {
+      const r = prevTerreno.apply(this, arguments);
+      if (!ignorarSync) {
+        try { sincronizarLimites(ix0, ix1, iz0, iz1); }
+        catch (e) { console.warn('WaterBodies limites', e); }
+      }
+      return r;
     };
   }
 

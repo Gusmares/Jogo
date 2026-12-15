@@ -67,11 +67,11 @@ function oceanGanho(x0,x1,z0,z1){
   }
   waterGain.needsUpdate=true;
 }
-/* editor/terreno editado: célula que virou água sem corpo vira lago; célula que secou perde o corpo */
+/* editor/terreno editado: célula que secou perde o corpo. Buraco novo abaixo do mar não vira lago — água inland só nasce de um waterBody. */
 function oceanAtualizarCelulas(x0,x1,z0,z1){
   for(let z=Math.max(0,z0);z<=Math.min(NZ,z1);z++)for(let x=Math.max(0,x0);x<=Math.min(NX,x1);x++){
     const i=z*W1+x;
-    if(HG[i]<WL){if(!waterBodyData[i])waterBodyData[i]=Ocean.BODY.LAKE;}else waterBodyData[i]=0;
+    if(HG[i]>=WL) waterBodyData[i]=0;
   }
   oceanGanho(x0-1,x1+1,z0-1,z1+1);
 }
