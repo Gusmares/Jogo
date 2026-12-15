@@ -1,7 +1,9 @@
 /* NEON COAST — Water Body System (corpos d'água da ilha).
    Malha local, recorte de margem, exclusão, splines, nível independente, LOD e descarte de tiles.
+   Óptica: transmissão da cena, absorção (Beer-Lambert), cáustica, refração, Fresnel, turbidez e glitter.
+   A cena é desenhada sem a água; um blit copia cor+profundidade e só a malha da água entra de novo.
    Não altera o shader/material do solo. ?nowaterbodies=1 desliga.
-   Próxima leva: ver docs no store do projeto (nível em declive, espuma de fluxo, reflexão de cena). */
+   Próxima leva: nível em declive, espuma de fluxo, reflexo da cena (espelho), sombra projetada na água. */
 'use strict';
 var WaterBodies = { lakes: [], rivers: [], ready: false, mount() { return this; }, estado() { return { ready: false, lakes: [], rivers: [], connectivity: [], triangles: 0, tiles: 0, tilesVisible: 0, levels: [] }; }, malhas() { return []; } };
 try { WaterBodies = (() => {
@@ -15,6 +17,7 @@ try { WaterBodies = (() => {
   scene.add(root);
 
   const state = { bodies: [], tiles: [], connectivity: [], components: {}, band: {}, ready: false };
+  const optica = { modo: '', erro: '', grab: null, copyScene: null, copyMat: null, copyCam: null };
   const _fr = new THREE.Frustum();
   const _pm = new THREE.Matrix4();
   const TILE = 32;
@@ -25,7 +28,7 @@ try { WaterBodies = (() => {
     attribute float aDepth;
     attribute vec2 aFlow;
     attribute vec3 aTint;
-    uniform float uTime;
+    uniform float uWbTime;
     varying float vDepth;
     varying vec2 vFlow;
     varying vec3 vTint;
@@ -35,14 +38,14 @@ try { WaterBodies = (() => {
       vFlow = aFlow;
       vTint = aTint;
       vec3 p = position;
-      float amp = mix(0.012, 0.055, clamp(aDepth / 1.35, 0.0, 1.0));
+      float amp = mix(0.012, 0.05, clamp(aDepth / 1.35, 0.0, 1.0));
       float spd = length(aFlow);
       vec2 dir = spd > 0.05 ? aFlow : vec2(0.72, 0.28);
       vec2 side = vec2(-dir.y, dir.x);
       float along = dot(p.xz, dir);
       float crossw = dot(p.xz, side);
-      p.y += sin(along * 0.62 + uTime * (0.85 + spd * 1.8)) * amp;
-      p.y += sin(crossw * 0.91 - uTime * 0.62 + along * 0.17) * amp * 0.48;
+      p.y += sin(along * 0.62 + uWbTime * (0.85 + spd * 1.8)) * amp;
+      p.y += sin(crossw * 0.91 - uWbTime * 0.62 + along * 0.17) * amp * 0.48;
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
@@ -58,41 +61,128 @@ try { WaterBodies = (() => {
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
     uniform vec3 uCameraPos;
-    uniform float uTime;
+    uniform float uWbTime;
+    uniform sampler2D uScene;
+    uniform sampler2D uDepth;
+    uniform vec2 uResolution;
+    uniform float uNear;
+    uniform float uFar;
+    uniform float uGrab;
+    uniform float uDepthOk;
+    uniform float uLinear;
+    uniform float uDebug;
+    float wbViewZ(float z) {
+      return (uNear * uFar) / ((uFar - uNear) * z - uFar);
+    }
+    vec3 wbLin(vec3 c) {
+      return uLinear > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
+    }
+    float wbCaustic(vec2 p) {
+      vec2 q = p;
+      q.x += sin(q.y * 2.7 + uWbTime * 0.55) * 0.32;
+      q.y += cos(q.x * 2.2 - uWbTime * 0.42) * 0.32;
+      float v = sin(q.x * 5.1) * sin(q.y * 4.7);
+      return pow(1.0 - abs(v), 7.0);
+    }
     void main() {
-      if (vDepth < 0.012) discard;
-      vec3 n = normalize(cross(dFdx(vWorld), dFdy(vWorld)));
+      vec3 nGeo = cross(dFdx(vWorld), dFdy(vWorld));
+      float nLen = length(nGeo);
+      vec3 n = nLen > 1e-5 ? nGeo / nLen : vec3(0.0, 1.0, 0.0);
       if (n.y < 0.0) n = -n;
+      float hx = sin(vWorld.x * 5.6 + uWbTime * 1.7) * cos(vWorld.z * 4.3 - uWbTime * 0.85);
+      float hz = cos(vWorld.x * 4.2 - uWbTime * 1.25) * sin(vWorld.z * 5.7 + uWbTime * 0.55);
+      n = normalize(n + vec3(hx, 0.0, hz) * 0.38);
+      if (vDepth < 0.012) discard;
       vec3 viewDir = normalize(uCameraPos - vWorld);
       float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
-      float fres = pow(1.0 - ndv, 4.0);
-      float deep = smoothstep(0.18, 2.6, vDepth);
-      vec3 shallowCol = vTint * vec3(1.45, 1.62, 1.28);
-      vec3 deepCol = vTint * vec3(0.18, 0.32, 0.38);
-      vec3 col = mix(shallowCol, deepCol, deep);
-      float band = 1.0 - smoothstep(0.04, 0.72, vDepth);
-      float rip = 0.5 + 0.5 * sin(vWorld.x * 1.85 + vWorld.z * 1.35 + uTime * 1.35);
-      col = mix(col, vec3(0.86, 0.91, 0.88), band * rip * 0.82);
+      float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
       vec3 L = normalize(uSunDir);
-      float spec = pow(max(dot(reflect(-L, n), viewDir), 0.0), 90.0);
-      col += spec * uSunColor * (0.35 + 0.65 * fres);
-      vec3 sky = uFogColor * vec3(0.72, 0.84, 1.02) + vec3(0.03, 0.05, 0.07);
-      col = mix(col, mix(uFogColor, sky, 0.55), fres * 0.58);
-      float alpha = mix(0.46, 0.92, smoothstep(0.04, 1.15, vDepth));
-      alpha = mix(alpha, min(alpha + 0.08, 0.96), fres);
+      float sunUp = smoothstep(0.0, 0.16, L.y);
+      float river = clamp(length(vFlow) * 3.0, 0.0, 1.0);
+      float geoThick = max(vDepth, 0.02) / max(ndv, 0.32);
+      float thick = geoThick;
+      vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
+      vec3 viewN = normalize(mat3(viewMatrix) * n);
+      vec2 offset = clamp(viewN.xy * 0.018 * clamp(thick, 0.0, 1.3) * (0.3 + 0.7 * (1.0 - F)), vec2(-0.02), vec2(0.02));
+      vec3 shallowCol = vTint * vec3(1.35, 1.55, 1.22);
+      vec3 deepCol = vTint * vec3(0.16, 0.30, 0.36);
+      vec3 bottom = mix(shallowCol, deepCol, smoothstep(0.15, 2.5, vDepth));
+      if (uGrab > 0.5) {
+        vec2 uvr = clamp(uv + offset, vec2(0.002), vec2(0.998));
+        if (uDepthOk > 0.5) {
+          float sz = texture2D(uDepth, uvr).r;
+          if (sz > 0.998) { uvr = clamp(uv, vec2(0.002), vec2(0.998)); sz = texture2D(uDepth, uvr).r; }
+          if (sz > 0.0015 && sz < 0.998) {
+            float sceneView = wbViewZ(sz);
+            float waterView = wbViewZ(gl_FragCoord.z);
+            float optical = max(waterView - sceneView, 0.0);
+            if (optical > 0.05) thick = min(optical, geoThick * 1.35 + 0.3);
+          }
+        }
+        bottom = texture2D(uScene, uvr).rgb;
+      }
+      thick = clamp(thick, 0.0, 8.0);
+      vec3 sigmaA = mix(vec3(0.85, 0.26, 0.11), vec3(1.2, 0.62, 0.32), river);
+      vec3 T = exp(-sigmaA * thick);
+      float scatK = mix(0.08, 0.28, river);
+      float scatAmt = 1.0 - exp(-scatK * thick);
+      vec3 deepAbs = wbLin(mix(vec3(0.10, 0.40, 0.62), vec3(0.42, 0.34, 0.16), river));
+      vec3 scatCol = wbLin(mix(vec3(0.22, 0.58, 0.55), vec3(0.58, 0.44, 0.24), river));
+      float phase = 0.55 + 0.45 * max(dot(viewDir, L), 0.0);
+      float cover = clamp(1.0 - (T.r * 0.2 + T.g * 0.55 + T.b * 0.25), 0.0, 1.0);
+      vec3 col = mix(bottom * T, deepAbs, smoothstep(0.22, 0.78, cover));
+      col += scatCol * scatAmt * 0.28 * phase * (0.35 + 0.65 * sunUp);
+      vec3 film = wbLin(mix(vec3(0.18, 0.50, 0.72), vec3(0.48, 0.40, 0.20), river));
+      col = mix(col, col * vec3(0.55, 0.78, 0.92) + film * 0.7, 0.72 * (1.0 - F));
+      vec2 cp = vWorld.xz * 0.28 + offset * 10.0;
+      float cau = clamp(wbCaustic(cp) * 0.65 + wbCaustic(cp * 1.7 + 3.0) * 0.55, 0.0, 1.0);
+      float cauMask = sunUp * (1.0 - F) * exp(-thick * 0.1);
+      col *= mix(1.0, mix(0.32, 2.7, cau), cauMask);
+      float mote = fract(sin(dot(floor(vWorld.xz * 5.5 + vec2(uWbTime * 0.15, -uWbTime * 0.22)), vec2(127.1, 311.7))) * 43758.5453);
+      mote = smoothstep(0.88, 0.99, mote);
+      col += scatCol * mote * (0.08 + 0.42 * river) * (1.0 - exp(-thick * 0.9)) * (1.0 - F);
+      float shore = 1.0 - smoothstep(0.03, 0.55, vDepth);
+      float rip = 0.55 + 0.45 * sin(vWorld.x * 1.7 + vWorld.z * 1.25 + uWbTime * 1.35);
+      col = mix(col, wbLin(vec3(0.86, 0.92, 0.88)), shore * rip * 0.72 * (uGrab > 0.5 ? (1.0 - smoothstep(0.15, 0.7, thick)) : 1.0));
+      vec3 sky = wbLin(uFogColor * vec3(0.72, 0.84, 1.02) + vec3(0.12, 0.18, 0.28));
+      float ndh = max(dot(reflect(-L, n), viewDir), 0.0);
+      float spec = pow(ndh, 32.0);
+      float cell = fract(sin(dot(floor(vWorld.xz * 7.0 + uWbTime * vec2(0.35, -0.2)), vec2(12.9898, 78.233))) * 43758.5453);
+      float glint = smoothstep(0.72, 0.96, cell) * pow(ndh, 48.0);
+      float glitter = (spec * 0.9 + glint * 2.4) * sunUp;
+      vec3 sunC = wbLin(clamp(uSunColor, vec3(0.0), vec3(1.25)));
+      vec3 outc = mix(col, sky * (0.42 + 0.58 * F), F);
+      outc += sunC * glitter * (uLinear > 0.5 ? 3.4 : 1.35);
       float dist = length(uCameraPos - vWorld);
-      float fogF = clamp((dist - 90.0) / 780.0, 0.0, 1.0);
-      col = mix(col, uFogColor, fogF);
-      gl_FragColor = vec4(col, alpha);
+      float fogF = clamp((dist - 50.0) / 640.0, 0.0, 1.0);
+      outc = mix(outc, wbLin(uFogColor), fogF * (uGrab > 0.5 ? 0.42 : 1.0));
+      float alpha = uGrab > 0.5 ? 1.0 : mix(0.42, 0.9, smoothstep(0.05, 1.2, vDepth));
+      if (uDebug > 0.5) { gl_FragColor = vec4(0.05, 0.42, 0.92, 1.0); return; }
+      gl_FragColor = vec4(outc, alpha);
     }
   `;
+  const dummyPx = new Uint8Array([8, 24, 28, 255]);
+  const dummyScene = new THREE.DataTexture(dummyPx, 1, 1, THREE.RGBAFormat);
+  dummyScene.needsUpdate = true;
+  const dummyDepth = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  dummyDepth.needsUpdate = true;
   const mat = new THREE.ShaderMaterial({
+    name: 'water-body-optica',
     uniforms: {
-      uTime: { value: 0 },
+      uWbTime: { value: 0 },
       uSunDir: { value: new THREE.Vector3(0.35, 0.85, 0.25) },
       uSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
       uFogColor: { value: new THREE.Color(0.55, 0.72, 0.82) },
-      uCameraPos: { value: new THREE.Vector3() }
+      uCameraPos: { value: new THREE.Vector3() },
+      uScene: { value: dummyScene },
+      uDepth: { value: dummyDepth },
+      uResolution: { value: new THREE.Vector2(1, 1) },
+      uNear: { value: 0.5 },
+      uFar: { value: 7000 },
+      uGrab: { value: 0 },
+      uDepthOk: { value: 0 },
+      uLinear: { value: 0 },
+      uDebug: { value: 0 }
     },
     vertexShader: vert,
     fragmentShader: frag,
@@ -556,7 +646,8 @@ try { WaterBodies = (() => {
       tiles: state.tiles.length,
       tilesVisible: vis,
       triangles: tris,
-      levels: state.bodies.map(b => ({ id: b.id, level: b.level }))
+      levels: state.bodies.map(b => ({ id: b.id, level: b.level })),
+      optica: { modo: optica.modo || 'off', grab: mat.uniforms.uGrab.value, depth: mat.uniforms.uDepthOk.value, erro: optica.erro }
     };
   }
   function levelAt(x, z) {
@@ -594,8 +685,12 @@ try { WaterBodies = (() => {
     }
     state.tilesVisible = vis;
     const u = mat.uniforms;
-    u.uTime.value = typeof Env !== 'undefined' ? Env.t : performance.now() * 0.001;
+    u.uWbTime.value = typeof Env !== 'undefined' ? Env.t : performance.now() * 0.001;
     u.uCameraPos.value.copy(cam.position);
+    u.uNear.value = cam.near;
+    u.uFar.value = cam.far;
+    if (typeof POST !== 'undefined') u.uLinear.value = POST.linear ? 1 : 0;
+    u.uDebug.value = typeof window !== 'undefined' && window.WB_DEBUG ? 1 : 0;
     if (typeof sunDir !== 'undefined') u.uSunDir.value.copy(sunDir);
     if (typeof sunLight !== 'undefined') {
       u.uSunColor.value.copy(sunLight.color);
@@ -623,6 +718,139 @@ try { WaterBodies = (() => {
   }
   function malhas() {
     return state.tiles.map(t => t.mesh);
+  }
+
+  function garantirGrab() {
+    const src = POST.rt;
+    const type = src.texture.type;
+    const g0 = optica.grab;
+    if (g0 && g0.width === src.width && g0.height === src.height && g0.texture.type === type) return g0;
+    if (g0) g0.dispose();
+    const g = new THREE.WebGLRenderTarget(src.width, src.height, {
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      format: THREE.RGBAFormat,
+      type: type,
+      depthBuffer: true,
+      stencilBuffer: false
+    });
+    g.texture.generateMipmaps = false;
+    if (src.depthTexture) g.depthTexture = new THREE.DepthTexture(src.width, src.height, THREE.UnsignedIntType);
+    optica.grab = g;
+    optica.modo = '';
+    return g;
+  }
+  function copiaCor() {
+    if (!optica.copyScene) {
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 2, 0, 0, 2], 2));
+      optica.copyMat = new THREE.ShaderMaterial({
+        uniforms: { tScene: { value: null } },
+        vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+        fragmentShader: 'precision highp float; varying vec2 vUv; uniform sampler2D tScene; void main(){ gl_FragColor = texture2D(tScene, vUv); }',
+        depthTest: false,
+        depthWrite: false
+      });
+      const mesh = new THREE.Mesh(geo, optica.copyMat);
+      mesh.frustumCulled = false;
+      optica.copyScene = new THREE.Scene();
+      optica.copyScene.add(mesh);
+      optica.copyCam = new THREE.Camera();
+    }
+    optica.copyMat.uniforms.tScene.value = POST.rt.texture;
+  }
+  function blitCena(src, dst) {
+    const gl = renderer.getContext();
+    if (!gl || !gl.blitFramebuffer || !src.depthTexture || !dst.depthTexture) return false;
+    renderer.setRenderTarget(dst);
+    renderer.setRenderTarget(src);
+    const ps = renderer.properties.get(src);
+    const pd = renderer.properties.get(dst);
+    if (!ps || !pd || !ps.__webglFramebuffer || !pd.__webglFramebuffer) return false;
+    const scissor = gl.isEnabled(gl.SCISSOR_TEST);
+    if (scissor) gl.disable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, ps.__webglFramebuffer);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, pd.__webglFramebuffer);
+    for (let i = 0; i < 8 && gl.getError() !== gl.NO_ERROR; i++) {}
+    gl.blitFramebuffer(0, 0, src.width, src.height, 0, 0, dst.width, dst.height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
+    const err = gl.getError();
+    if (scissor) gl.enable(gl.SCISSOR_TEST);
+    renderer.setRenderTarget(src);
+    return err === gl.NO_ERROR;
+  }
+  function comporAgua(render) {
+    const src = POST.rt;
+    const dst = garantirGrab();
+    const u = mat.uniforms;
+    u.uResolution.value.set(src.width, src.height);
+    u.uNear.value = camera.near;
+    u.uFar.value = camera.far;
+    u.uLinear.value = POST.linear ? 1 : 0;
+    let depthOk = false;
+    if (optica.modo !== 'cor' && src.depthTexture && renderer.capabilities.isWebGL2) depthOk = blitCena(src, dst);
+    if (!depthOk) {
+      copiaCor();
+      const prevClear = renderer.autoClear;
+      renderer.autoClear = true;
+      renderer.setRenderTarget(dst);
+      render(optica.copyScene, optica.copyCam);
+      renderer.autoClear = prevClear;
+      renderer.setRenderTarget(src);
+      if (optica.modo !== 'cor') optica.erro = optica.erro || 'blit';
+      optica.modo = 'cor';
+    } else optica.modo = 'blit';
+    u.uScene.value = dst.texture;
+    u.uDepth.value = depthOk && dst.depthTexture ? dst.depthTexture : dummyDepth;
+    u.uGrab.value = 1;
+    u.uDepthOk.value = depthOk ? 1 : 0;
+    root.visible = true;
+    root.updateMatrixWorld(true);
+    const prevClear = renderer.autoClear;
+    renderer.autoClear = false;
+    render(root, camera);
+    renderer.autoClear = prevClear;
+    root.visible = false;
+  }
+  if (typeof postRender === 'function' && typeof renderer !== 'undefined' && typeof POST !== 'undefined') {
+    const prevPost = postRender;
+    postRender = function (aim) {
+      const usar = optica.modo !== 'falhou' && state.tilesVisible > 0 && POST.enabled && POST.rt && POST.rt.texture;
+      if (!usar) {
+        mat.uniforms.uGrab.value = 0;
+        mat.uniforms.uDepthOk.value = 0;
+        return prevPost.apply(this, arguments);
+      }
+      const visivel = root.visible;
+      root.visible = false;
+      const render = renderer.render.bind(renderer);
+      let dentro = false;
+      let feito = false;
+      renderer.render = function (s, c) {
+        if (dentro) return render(s, c);
+        const alvo = renderer.getRenderTarget();
+        const out = render(s, c);
+        if (!feito && s === scene && alvo === POST.rt) {
+          feito = true;
+          dentro = true;
+          try { comporAgua(render); }
+          catch (e) {
+            optica.modo = 'falhou';
+            optica.erro = String(e && e.message || e);
+            mat.uniforms.uGrab.value = 0;
+            root.visible = false;
+            console.warn('WaterBodies optica', e);
+          }
+          finally { dentro = false; }
+        }
+        return out;
+      };
+      try { return prevPost.apply(this, arguments); }
+      finally {
+        renderer.render = render;
+        root.visible = visivel;
+      }
+    };
   }
 
   if (typeof updateWaterVisual === 'function') {
