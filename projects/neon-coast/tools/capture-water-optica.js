@@ -149,147 +149,36 @@ app.whenReady().then(async () => {
         if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x - 1.2, c.y + 1.05, c.maxZ - 1.6);
-          camera.lookAt(c.x + 2.4, c.y - 0.15, c.maxZ - 9);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 8);
-        };
-      `), 48);
-      await png('gerstner-lago.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('corrego');
-        window.__camHook = () => {
-          camera.position.set(c.x + 0.6, c.y + 0.95, c.z + 0.4);
-          camera.lookAt(c.x + 3.2, c.y - 0.1, c.z - 6);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z - 3);
-        };
-      `), 36);
-      await png('gerstner-corrego.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('lago');
-        window.__camHook = () => {
           camera.position.set(c.x + 6, c.y + 0.48, c.maxZ + 0.15);
           camera.lookAt(c.x - 2, c.y - 0.08, c.maxZ - 2.8);
           if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 2);
         };
-      `), 28);
-      await png('espuma-margem.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('lago');
-        const L = WaterBodies.lakes[0];
-        const posts = (typeof StreetLights !== 'undefined' && StreetLights.fixas) ? StreetLights.fixas : [];
-        let pole = null, best = 1e9;
-        for (let i = 0; i < posts.length; i++) {
-          const p = posts[i];
-          if (!p || p[3]) continue;
-          const ex = (p[0] - L.x) / L.rx, ez = (p[2] - L.z) / L.rz;
-          const e = ex * ex + ez * ez;
-          if (e < 0.35 || e > 1.15 || p[2] < L.z) continue;
-          const d = Math.abs(e - 0.82) + Math.abs(p[2] - (L.z + L.rz * 0.75)) * 0.02;
-          if (d < best) { best = d; pole = p; }
-        }
-        window.__pole = pole;
-        const px = pole ? pole[0] : c.x + 8;
-        const pz = pole ? pole[2] : c.maxZ - 1.5;
-        const dx = L.x - px, dz = L.z - pz;
-        const dl = Math.hypot(dx, dz) || 1;
-        window.__camHook = () => {
-          camera.position.set(px + dx / dl * 3.4, c.y + 0.9, pz + dz / dl * 3.4);
-          camera.lookAt(px, c.y + 0.05, pz);
-          if (typeof camTarget !== 'undefined') camTarget.set(px, c.y + 0.4, pz);
-        };
-      `));
-      await png('refracao-poste.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('lago');
-        window.__camHook = () => {
-          camera.position.set(c.x, c.y + 0.55, c.maxZ - 7);
-          camera.lookAt(c.x, c.y + 0.4, c.z - 18);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z - 8);
-        };
-      `));
-      await png('fresnel-ceu-2.png');
-
-      await pose(aim(`
-        const step = 8;
-        let spot = null;
-        for (let iz = 4; iz < NZ && !spot; iz += step) {
-          for (let ix = 4; ix < NX; ix += step) {
-            const h = HG[iz * W1 + ix];
-            if (h < WL + 0.25 || h > WL + 2.4) continue;
-            const x = X0 + ix * CS, z = Z0 + iz * CS;
-            if (WaterBodies.levelAt(x, z) != null) continue;
-            let seco = 0;
-            for (let k = 0; k < 4; k++) {
-              const a = k * 1.57;
-              if (Hq(x + Math.cos(a) * 10, z + Math.sin(a) * 10) > WL + 0.2) seco++;
-            }
-            if (seco < 3) continue;
-            spot = { x: x, z: z, h: h };
-          }
-        }
-        if (!spot) throw new Error('sem praia acima do mar');
-        const lista = (MAPDATA.waterBodies || []).slice();
-        lista.push({ id: 'lago-baixo', kind: 'lake', name: 'Abaixo do mar', center: [spot.x, spot.z], rx: 11, rz: 8, level: Math.round((WL - 0.62) * 100) / 100, depth: 1.25 });
-        WaterBodies.aplicar(lista, { recavar: true });
-        const lago0 = WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {};
-        const wetAntes = lago0.wetCells || 0;
-        const rix = Math.round((spot.x + 6 - X0) / CS), riz = Math.round((spot.z - Z0) / CS);
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const i = (riz + dz) * W1 + (rix + dx);
-          if (i >= 0 && i < HG.length) HG[i] = WL + 1.35;
-        }
-        terrenoAtualizarRegiao(rix - 2, rix + 2, riz - 2, riz + 2);
-        const wetMeio = (WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {}).wetCells || 0;
-        for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-          const i = (riz + dz) * W1 + (rix + dx);
-          if (i >= 0 && i < HG.length) HG[i] = WL - 1.7;
-        }
-        terrenoAtualizarRegiao(rix - 2, rix + 2, riz - 2, riz + 2);
-        let buraco = null;
-        for (let iz = 8; iz < NZ && !buraco; iz += 14) for (let ix = 8; ix < NX; ix += 14) {
-          const h = HG[iz * W1 + ix];
-          if (h < WL + 8) continue;
-          const x = X0 + ix * CS, z = Z0 + iz * CS;
-          if (Math.hypot(x - spot.x, z - spot.z) < 40) continue;
-          if (WaterBodies.levelAt(x, z) != null) continue;
-          buraco = { ix: ix, iz: iz, x: x, z: z, h: h };
-        }
-        if (buraco) {
-          for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
-            const i = (buraco.iz + dz) * W1 + (buraco.ix + dx);
-            if (i >= 0 && i < HG.length) HG[i] = WL - 1.4;
-          }
-          terrenoAtualizarRegiao(buraco.ix - 3, buraco.ix + 3, buraco.iz - 3, buraco.iz + 3);
-        }
-        const lago = WaterBodies.lakes.find(l => l.id === 'lago-baixo');
-        window.__prova = {
-          WL: WL,
-          spot: spot,
-          waterY: lago && lago.waterY,
-          wetAntes: wetAntes,
-          wetMeio: wetMeio,
-          wetDepois: (WaterBodies.estado().lakes.find(l => l.id === 'lago-baixo') || {}).wetCells || 0,
-          buraco: buraco && {
-            h0: buraco.h,
-            levelAt: WaterBodies.levelAt(buraco.x, buraco.z),
-            ocean: typeof oceanBilinear === 'function' ? oceanBilinear(waterBodyData, buraco.x, buraco.z) : null,
-            swim: waterLevelAt(buraco.x, buraco.z)
-          }
-        };
-        const c = window.__wbCentro('baixo');
-        window.__prova.centro = c;
-        window.__prova.bed = Hq(lago.x, lago.z);
-        window.__camHook = () => {
-          camera.position.set(c.x, c.y + 1.25, c.maxZ - 1.1);
-          camera.lookAt(c.x, c.y - 0.45, c.z);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z);
-        };
       `), 36);
-      await png('malha-continua.png');
+      await png('espuma-branca.png');
+
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
+        window.__camHook = () => {
+          camera.near = 0.08;
+          camera.updateProjectionMatrix();
+          camera.position.set(c.x + 2, c.y - 0.95, c.z + 6);
+          camera.lookAt(c.x + 1, c.y - 1.7, c.z - 4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y - 1.4, c.z);
+        };
+      `), 40);
+      await png('submerso.png');
+
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
+        window.__camHook = () => {
+          camera.near = 0.08;
+          camera.updateProjectionMatrix();
+          camera.position.set(c.x, c.y - 0.12, c.maxZ - 5);
+          camera.lookAt(c.x + 1, c.y + 0.35, c.maxZ - 22);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 12);
+        };
+      `), 28);
+      await png('travessia.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -340,7 +229,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['malha-continua.png', 'gerstner-lago.png', 'gerstner-corrego.png', 'espuma-margem.png', 'refracao-poste.png', 'fresnel-ceu-2.png'];
+      const names = ['espuma-branca.png', 'submerso.png', 'travessia.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
