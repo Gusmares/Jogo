@@ -81,11 +81,10 @@ try { WaterBodies = (() => {
       return uLinear > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
     }
     float wbCaustic(vec2 p) {
-      vec2 q = p + vec2(sin(p.y * 0.45 + uWbTime * 0.2), cos(p.x * 0.38 - uWbTime * 0.15)) * 0.35;
-      float a = sin(dot(q, vec2(1.05, 0.32)) + uWbTime * 0.24);
-      float b = sin(dot(q, vec2(-0.28, 0.95)) - uWbTime * 0.18);
-      float blob = 0.5 + 0.5 * (a * 0.7 + b * 0.45);
-      return smoothstep(0.38, 0.88, blob);
+      vec2 q = p + vec2(sin(p.y * 0.35 + uWbTime * 0.16), cos(p.x * 0.3 - uWbTime * 0.12)) * 0.22;
+      float a = pow(0.5 + 0.5 * sin(dot(q, vec2(1.25, 0.42)) + uWbTime * 0.22), 1.35);
+      float b = pow(0.5 + 0.5 * sin(dot(q, vec2(-0.36, 1.3)) - uWbTime * 0.18), 1.35);
+      return a * b;
     }
     void main() {
       vec3 n = normalize(vec3(-vGrad.x, 1.0, -vGrad.y));
@@ -123,28 +122,28 @@ try { WaterBodies = (() => {
       vec3 col = bottom * T;
       vec3 milk = uLinear > 0.5 ? vec3(0.04, 0.037, 0.032) : vec3(0.32, 0.30, 0.26);
       col += milk * (1.0 - exp(-0.5 * thick)) * river * (1.0 - fres);
-      vec2 cp = vWorld.xz * 0.72;
+      vec2 cp = vWorld.xz * 1.15;
       float cau = wbCaustic(cp);
-      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.1) * mix(1.0, 0.6, river);
-      vec3 cauLight = uLinear > 0.5 ? vec3(0.95, 0.78, 0.48) : vec3(0.85, 0.72, 0.5);
+      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.06) * mix(1.0, 0.65, river);
+      vec3 cauLight = uLinear > 0.5 ? vec3(1.05, 0.86, 0.46) : vec3(0.9, 0.76, 0.48);
       col += cauLight * cau * cauMask;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
       vec2 skyUv = clamp(vec2(uv.x + vGrad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
       vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : vec3(0.42, 0.4, 0.36);
       float peak = max(reflected.r, max(reflected.g, reflected.b));
       reflected *= 1.0 / (1.0 + peak);
-      float rx = sin(vWorld.x * 1.55 + uWbTime * 0.85) * 0.14;
-      float rz = sin(vWorld.z * 1.25 - uWbTime * 0.6 + vWorld.x * 0.18) * 0.14;
+      float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32;
+      float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32;
       vec3 nWet = normalize(vec3(-vGrad.x - rx, 1.0, -vGrad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
-      vec3 sunC = uLinear > 0.5 ? vec3(0.9, 0.76, 0.5) : vec3(0.9, 0.78, 0.55);
+      vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
       vec3 outc = mix(col, reflected, fres);
-      outc += sunC * pow(ndh, 14.0) * sunUp * 0.62;
-      vec2 gv = vWorld.xz * 14.0 + uWbTime * vec2(0.08, -0.05);
+      outc += sunC * pow(ndh, 48.0) * sunUp * 0.14;
+      vec2 gv = vWorld.xz * 18.0 + uWbTime * vec2(0.06, -0.04);
       vec2 f = fract(gv) - 0.5;
       float hsh = fract(sin(dot(floor(gv), vec2(127.1, 311.7))) * 43758.5453);
-      float spark = smoothstep(0.1, 0.0, length(f)) * step(0.978, hsh) * pow(ndh, 56.0);
-      outc += sunC * spark * sunUp * 2.6;
+      float spark = smoothstep(0.07, 0.0, length(f)) * step(0.993, hsh) * smoothstep(0.975, 0.998, ndh);
+      outc += sunC * spark * sunUp * 0.85;
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
