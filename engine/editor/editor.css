@@ -1156,3 +1156,7 @@ button.on, button.toggle.on {
 .ed-view-badge i { background: var(--acc); box-shadow: 0 0 8px rgba(82, 224, 192, .55); }
 .ed-panel-icon, .ed-sec-icon { color: var(--acc); background: var(--acc-soft); }
 #edStatus { border-top-color: #343941; }
+#edInspector .wb-optica .ed-field { grid-template-columns: 128px 1fr; }
+#edInspector .wb-optica .ed-lab { font-size: 13px; color: #d7e6ec; }
+#edInspector .wb-optica select,
+#edInspector .wb-optica .ed-num input { font-size: 16px; min-height: 36px; color: #f4fbff; width: 100%; }

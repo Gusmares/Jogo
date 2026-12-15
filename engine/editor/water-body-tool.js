@@ -67,6 +67,32 @@ function wbSetOn(v) {
   wbHandles(WB.on);
   if (typeof renderInspector === 'function') renderInspector();
 }
+const WB_PACOTE = {
+  lago: { id: 'lago', clarity: 0.9, turbidity: 0.28, milk: 0, wave: 0.7, length: 1.8, flow: 0.16 },
+  corrego: { id: 'corrego', clarity: 0.34, turbidity: 0.95, milk: 1, wave: 0.24, length: 1.05, flow: 1 }
+};
+function wbPresetId(body) {
+  const p = body && body.preset;
+  if (p && (p.id === 'lago' || p.id === 'corrego')) return p.id;
+  return body && body.kind === 'river' ? 'corrego' : 'lago';
+}
+function wbNumPreset(body, chave, reserva) {
+  const p = body && body.preset;
+  return p && typeof p[chave] === 'number' && isFinite(p[chave]) ? p[chave] : reserva;
+}
+function wbGravarOpt(body, chave, v) {
+  if (!body.preset || typeof body.preset !== 'object') body.preset = { id: wbPresetId(body) };
+  body.preset[chave] = Math.round(v * 1000) / 1000;
+  wbAplicar(false);
+}
+function wbTrocarPreset(body, id) {
+  const pacote = WB_PACOTE[id];
+  if (!pacote || !body) return;
+  const atual = body.preset && typeof body.preset === 'object' ? body.preset : {};
+  if (atual.id === id) return;
+  body.preset = Object.assign({}, pacote);
+  wbAplicar(true);
+}
 function wbFocar(body) {
   if (!body || typeof edLookAtPoint !== 'function') return;
   const x = body.center ? body.center[0] : (body.spline && body.spline[0] ? body.spline[0][0] : 0);
@@ -87,6 +113,25 @@ function wbPainel(box) {
   }, (b.kind === 'river' ? 'Rio · ' : 'Lago · ') + (b.name || b.id)))));
   const body = wbBody();
   if (!body) return;
+  const presetId = wbPresetId(body);
+  const pacote = WB_PACOTE[presetId];
+  const optica = el('div', { class: 'wb-optica' });
+  const presetSel = selectInput([['lago', 'Lago'], ['corrego', 'Córrego']], presetId, id => wbTrocarPreset(body, id));
+  presetSel.dataset.wb = 'preset';
+  optica.append(field('Preset', presetSel));
+  const turb = numField('0–2', wbNumPreset(body, 'turbidity', pacote.turbidity), v => wbGravarOpt(body, 'turbidity', v), { step: 0.01, min: 0, max: 2 });
+  turb.querySelector('input').dataset.wb = 'turbidity';
+  optica.append(field('Turbidez', turb));
+  const onda = numField('0–2', wbNumPreset(body, 'wave', pacote.wave), v => wbGravarOpt(body, 'wave', v), { step: 0.01, min: 0, max: 2 });
+  onda.querySelector('input').dataset.wb = 'wave';
+  optica.append(field('Altura da onda', onda));
+  if (presetId === 'corrego') {
+    const fluxo = numField('0–3', wbNumPreset(body, 'flow', pacote.flow), v => wbGravarOpt(body, 'flow', v), { step: 0.01, min: 0, max: 3 });
+    fluxo.querySelector('input').dataset.wb = 'flow';
+    optica.append(field('Fluxo', fluxo));
+  }
+  box.append(optica);
+  box.append(el('p', { class: 'ed-hint' }, 'Salvar grava o preset em waterBodies. Trocar Lago/Córrego repõe os números desse tipo.'));
   box.append(field('Nível (m)', numField('Y', body.level || 0, v => {
     body.level = Math.round(v * 100) / 100;
     delete body.levelOffset;
