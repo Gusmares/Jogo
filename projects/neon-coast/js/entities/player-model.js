@@ -16,6 +16,31 @@ let emoteIdx = -1, emoteOn = null;
 player.actor = null; player.outfit = 0;
 let outfitRequest = 0;
 
+/* herói CC0: Grab3D (realista) preferido; MH modular com ?heroi=mh */
+function loadHumanoOutfit(announce) {
+  const request = ++outfitRequest;
+  const finish = (ok, nome) => {
+    if (!ok || request !== outfitRequest) return false;
+    player.outfit = 0;
+    if (announce && typeof toast === 'function') toast('Visual: ' + nome, 1600);
+    return true;
+  };
+  const tryGrab = () => {
+    if (typeof HumanoGrab === 'undefined' || !HumanoGrab.preferred()) return Promise.resolve(false);
+    return HumanoGrab.ready.then(ok => ok ? HumanoGrab.attachPlayer() : false)
+      .then(ok => finish(ok, HumanoGrab.META.nome))
+      .catch(e => { console.warn('humano grab3d não carregou', e); return false; });
+  };
+  const tryMh = () => {
+    if (typeof Humano === 'undefined') return Promise.resolve(false);
+    return Humano.attachPlayer(Humano.PRESET_JOGADOR).then(ok => {
+      if (!ok || request !== outfitRequest) return false;
+      if (typeof economy !== 'undefined') economy.equipped = Humano.PRESET_JOGADOR.id;
+      return finish(true, Humano.PRESET_JOGADOR.nome);
+    }).catch(e => { console.warn('humano modular não carregou', e); return false; });
+  };
+  return tryGrab().then(ok => ok ? true : tryMh());
+}
 function loadPlayerOutfit(i, announce) {
   if(!Number.isInteger(i)||i<0||i>=PLAYER_SKINS.length) return Promise.resolve(false);
   const request = ++outfitRequest;
@@ -32,8 +57,25 @@ function loadPlayerOutfit(i, announce) {
     player.mesh.traverse(o => { if (o.isMesh) o.visible = false; });         // o boneco de blocos some; a posição continua vindo dele
     if (announce) toast('Roupa ' + (((i % PLAYER_SKINS.length) + PLAYER_SKINS.length) % PLAYER_SKINS.length + 1) + '/' + PLAYER_SKINS.length + ': ' + type.man.name, 1600);
     return true;
-  }).catch(e => { console.warn('skin do jogador não carregou', e); return false; });
+  }).catch(e => {
+    console.warn('skin do jogador não carregou', e);
+    /* sem pack SA: sobe o modular CC0 em vez de deixar o boneco de cubos */
+    return loadHumanoOutfit(announce);
+  });
 }
+/* boot: se o catálogo SA falhar, ainda assim monta o herói modular */
+const humanoBoot = Promise.resolve().then(async () => {
+  if (window.NEON_EDITOR) return false;
+  const grabOk = typeof HumanoGrab !== 'undefined' && await HumanoGrab.ready.catch(() => false);
+  const mhOk = typeof Humano !== 'undefined' && await Humano.ready.catch(() => false);
+  if (!grabOk && !mhOk) return false;
+  try {
+    const r = await fetch('assets/models/skins/catalog.json', { cache: 'no-store' });
+    if (r.ok) return false;                                   // SA disponível: economy/loadPlayerOutfit cuidam
+  } catch (e) { /* sem catálogo */ }
+  if (player.actor && !player.actor.humano) return false;
+  return loadHumanoOutfit(false);
+});
 /* todas as roupas civis do catálogo (packs de skins) entram na troca de roupa (O = próxima, Shift+O = anterior) */
 const outfitCatalogReady = fetch('assets/models/skins/catalog.json').then(r => { if (!r.ok) throw Error('Catálogo de skins ausente'); return r.json(); }).then(async list => {
   /* registro de personagens (character-defs.js): roupa aposentada, ou fora do uso "jogador", não entra na troca de roupa nem na loja (as roupas-padrão ficam sempre) */
@@ -109,6 +151,18 @@ function updatePlayerActor(dt, spd, onGround, gy, moved) {
   a.group.visible = player.mesh.visible && !player.car;
   const p = player.mesh.position;
   a.group.position.set(p.x, (player.dead ? player.y : p.y) + a.footOffset, p.z); a.group.rotation.y = player.mesh.rotation.y;
+  /* caminho modular / Grab3D: presença visual sem IFP SA (Fase 7) */
+  if (a.humano) {
+    const mode = player.dead ? 'idle' : !onGround ? 'idle' : spd > 2.8 ? 'run' : spd > 0.5 ? 'walk' : 'idle';
+    if (a.grab3d && typeof HumanoGrab !== 'undefined') HumanoGrab.animate(a, dt, mode, spd);
+    else if (typeof Humano !== 'undefined') Humano.animate(a, dt, mode, spd);
+    a.group.rotation.order = 'YXZ';
+    a.group.rotation.z = (!player.dead && onGround) ? (player.lean || 0) : 0;
+    a.group.rotation.x = (!player.dead && onGround) ? (player.pitchLean || 0) : 0;
+    if (typeof plantActor === 'function') plantActor(a, player.dead ? player.y : p.y);
+    if (crt) { crt.enter('targets'); crt.enter('pose'); }
+    return;
+  }
   const air = player.y > gy + 0.2, IA = player.ia && !player.dead ? player.ia : null;      // IA: interação contextual em curso (interactions.js): clipe/pelve/olhar vêm dela
   if (spd > 0.5 || air || player.stun > 0 || player.dead || IA) emoteOn = null;
   let clip, loop = true, rate = 1, restart = false, overlay = null, ovT = 0, hold = false, restHold = false, iaFit = null;

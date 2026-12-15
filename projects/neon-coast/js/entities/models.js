@@ -1,15 +1,35 @@
 /* NEON COAST — Modelos procedurais: pessoas e carros genéricos */
 'use strict';
 /* ============================ MODELOS ============================ */
-const skinMats=[0xf1c8a0,0xd8a47a,0xa8714a,0x6e4630].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8}));
-const shirtMats=[0xd94141,0x3b82d9,0x44b86b,0xe8b93a,0x9b59d6,0xeeeeee,0x222222,0xe86fa8].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8}));
-const pantsMats=[0x2b3a55,0x333333,0x6b5a3e,0x4a6b52].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.8}));
-const pg={torso:new THREE.BoxGeometry(0.5,0.65,0.28),head:new THREE.BoxGeometry(0.26,0.28,0.26),leg:new THREE.BoxGeometry(0.2,0.8,0.22).translate(0,-0.4,0),arm:new THREE.BoxGeometry(0.14,0.6,0.16).translate(0,-0.3,0)};
+/* Fallback de blocos (só se o herói modular / skins SA não montarem). Proporções um pouco mais humanas + materiais Standard. */
+const skinMats=[0xe2b48a,0xc48a62,0x8d5a3c,0x5a3a28].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.78,metalness:0.02}));
+const shirtMats=[0xc94a4a,0x3a78c4,0x3fa86a,0xd6a83a,0x7a5ab8,0xe8e8e8,0x222222,0xd46a98].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.82,metalness:0.04}));
+const pantsMats=[0x2a3850,0x2e2e2e,0x5c4c36,0x3f5a46].map(c=>new THREE.MeshStandardMaterial({color:c,roughness:0.88,metalness:0.02}));
+const hairMat=new THREE.MeshStandardMaterial({color:0x2a1c14,roughness:0.7,metalness:0.05});
+/* r128 não tem CapsuleGeometry: cilindro + esferas nos tipós */
+function neonLimbGeo(r, len, segs) {
+  const g = new THREE.CylinderGeometry(r, r * 0.92, len, segs || 8);
+  return g;
+}
+const pg={
+  torso:new THREE.CylinderGeometry(0.2,0.22,0.55,10),
+  head:new THREE.SphereGeometry(0.125,10,8),
+  neck:new THREE.CylinderGeometry(0.05,0.06,0.08,8),
+  hip:new THREE.CylinderGeometry(0.2,0.18,0.22,10),
+  leg:neonLimbGeo(0.075,0.72,8).translate(0,-0.36,0),
+  arm:neonLimbGeo(0.055,0.55,8).translate(0,-0.28,0),
+  hair:new THREE.SphereGeometry(0.13,10,6,0,Math.PI*2,0,Math.PI*0.55)
+};
 function makePerson(shirt,pants,skin){
   const g=new THREE.Group(),u={};
-  const t=new THREE.Mesh(pg.torso,shirt);t.position.y=1.15;const h=new THREE.Mesh(pg.head,skin);h.position.y=1.66;g.add(t,h);t.castShadow=h.castShadow=true;
+  const hip=new THREE.Mesh(pg.hip,pants);hip.position.y=0.95;hip.castShadow=true;
+  const t=new THREE.Mesh(pg.torso,shirt);t.position.y=1.28;t.castShadow=true;
+  const neck=new THREE.Mesh(pg.neck,skin);neck.position.y=1.58;
+  const h=new THREE.Mesh(pg.head,skin);h.position.y=1.7;h.castShadow=true;
+  const hair=new THREE.Mesh(pg.hair,hairMat);hair.position.set(0,1.74,-0.01);hair.castShadow=true;
+  g.add(hip,t,neck,h,hair);
   const mk=(geo,mat,x,y)=>{const p=new THREE.Group();p.position.set(x,y,0);const m=new THREE.Mesh(geo,mat);m.castShadow=true;p.add(m);g.add(p);return p;};
-  u.legL=mk(pg.leg,pants,-0.13,0.82);u.legR=mk(pg.leg,pants,0.13,0.82);u.armL=mk(pg.arm,shirt,-0.33,1.42);u.armR=mk(pg.arm,shirt,0.33,1.42);
+  u.legL=mk(pg.leg,pants,-0.1,0.88);u.legR=mk(pg.leg,pants,0.1,0.88);u.armL=mk(pg.arm,shirt,-0.28,1.45);u.armR=mk(pg.arm,shirt,0.28,1.45);
   g.userData=u;return g;
 }
 function animPerson(g,phase,amp){const u=g.userData,s=Math.sin(phase)*amp;u.legL.rotation.x=s;u.legR.rotation.x=-s;u.armL.rotation.x=-s*0.8;u.armR.rotation.x=s*0.8;}
