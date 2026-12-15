@@ -16,17 +16,30 @@ let emoteIdx = -1, emoteOn = null;
 player.actor = null; player.outfit = 0;
 let outfitRequest = 0;
 
-/* herói modular MakeHuman (CC0): caminho preferido na ilha quando skins SA não existem */
+/* herói CC0: Grab3D (realista) preferido; MH modular com ?heroi=mh */
 function loadHumanoOutfit(announce) {
-  if (typeof Humano === 'undefined') return Promise.resolve(false);
   const request = ++outfitRequest;
-  return Humano.attachPlayer(Humano.PRESET_JOGADOR).then(ok => {
+  const finish = (ok, nome) => {
     if (!ok || request !== outfitRequest) return false;
     player.outfit = 0;
-    if (typeof economy !== 'undefined') { economy.equipped = Humano.PRESET_JOGADOR.id; }
-    if (announce && typeof toast === 'function') toast('Visual: ' + Humano.PRESET_JOGADOR.nome, 1600);
+    if (announce && typeof toast === 'function') toast('Visual: ' + nome, 1600);
     return true;
-  }).catch(e => { console.warn('humano modular não carregou', e); return false; });
+  };
+  const tryGrab = () => {
+    if (typeof HumanoGrab === 'undefined' || !HumanoGrab.preferred()) return Promise.resolve(false);
+    return HumanoGrab.ready.then(ok => ok ? HumanoGrab.attachPlayer() : false)
+      .then(ok => finish(ok, HumanoGrab.META.nome))
+      .catch(e => { console.warn('humano grab3d não carregou', e); return false; });
+  };
+  const tryMh = () => {
+    if (typeof Humano === 'undefined') return Promise.resolve(false);
+    return Humano.attachPlayer(Humano.PRESET_JOGADOR).then(ok => {
+      if (!ok || request !== outfitRequest) return false;
+      if (typeof economy !== 'undefined') economy.equipped = Humano.PRESET_JOGADOR.id;
+      return finish(true, Humano.PRESET_JOGADOR.nome);
+    }).catch(e => { console.warn('humano modular não carregou', e); return false; });
+  };
+  return tryGrab().then(ok => ok ? true : tryMh());
 }
 function loadPlayerOutfit(i, announce) {
   if(!Number.isInteger(i)||i<0||i>=PLAYER_SKINS.length) return Promise.resolve(false);
@@ -51,8 +64,11 @@ function loadPlayerOutfit(i, announce) {
   });
 }
 /* boot: se o catálogo SA falhar, ainda assim monta o herói modular */
-const humanoBoot = (typeof Humano !== 'undefined' ? Humano.ready : Promise.resolve(false)).then(async ok => {
-  if (!ok || window.NEON_EDITOR) return false;
+const humanoBoot = Promise.resolve().then(async () => {
+  if (window.NEON_EDITOR) return false;
+  const grabOk = typeof HumanoGrab !== 'undefined' && await HumanoGrab.ready.catch(() => false);
+  const mhOk = typeof Humano !== 'undefined' && await Humano.ready.catch(() => false);
+  if (!grabOk && !mhOk) return false;
   try {
     const r = await fetch('assets/models/skins/catalog.json', { cache: 'no-store' });
     if (r.ok) return false;                                   // SA disponível: economy/loadPlayerOutfit cuidam
@@ -135,10 +151,11 @@ function updatePlayerActor(dt, spd, onGround, gy, moved) {
   a.group.visible = player.mesh.visible && !player.car;
   const p = player.mesh.position;
   a.group.position.set(p.x, (player.dead ? player.y : p.y) + a.footOffset, p.z); a.group.rotation.y = player.mesh.rotation.y;
-  /* caminho modular: presença visual sem IFP/IK profundo (Fase 7 parcial) */
-  if (a.humano && typeof Humano !== 'undefined') {
+  /* caminho modular / Grab3D: presença visual sem IFP SA (Fase 7) */
+  if (a.humano) {
     const mode = player.dead ? 'idle' : !onGround ? 'idle' : spd > 2.8 ? 'run' : spd > 0.5 ? 'walk' : 'idle';
-    Humano.animate(a, dt, mode, spd);
+    if (a.grab3d && typeof HumanoGrab !== 'undefined') HumanoGrab.animate(a, dt, mode, spd);
+    else if (typeof Humano !== 'undefined') Humano.animate(a, dt, mode, spd);
     a.group.rotation.order = 'YXZ';
     a.group.rotation.z = (!player.dead && onGround) ? (player.lean || 0) : 0;
     a.group.rotation.x = (!player.dead && onGround) ? (player.pitchLean || 0) : 0;
