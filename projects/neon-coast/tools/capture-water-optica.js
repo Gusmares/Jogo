@@ -188,7 +188,7 @@ app.whenReady().then(async () => {
           const flog = d && d.fragmentShader ? String(d.fragmentShader.log || '') : '';
           const plog = d ? String(d.programLog || '') : '';
           const bad = /error/i.test(vlog) || /error/i.test(flog) || /error/i.test(plog) || (d && d.runnable === false);
-          if (key.indexOf('uWbTime') >= 0 || key.indexOf('wbCaustic') >= 0 || key.indexOf('margem-borda2') >= 0) {
+          if (key.indexOf('uWbTime') >= 0 || key.indexOf('wbCaustic') >= 0 || key.indexOf('margem-borda2') >= 0 || key.indexOf('margem-capim') >= 0) {
             let link = null, infoLog = '';
             try {
               if (p.program) {

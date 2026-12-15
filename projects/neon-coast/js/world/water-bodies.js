@@ -147,14 +147,15 @@ try { WaterBodies = (() => {
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
       vec3 sigmaA = mix(vec3(0.05, 0.032, 0.15), vec3(0.10, 0.075, 0.12), river);
       vec3 T = exp(-sigmaA * thick);
-      vec3 col = bottom * T;
+      vec3 leito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
+      vec3 col = mix(leito * T, leito, 0.84);
       vec3 milk = uLinear > 0.5 ? vec3(0.04, 0.037, 0.032) : vec3(0.32, 0.30, 0.26);
       col += milk * (1.0 - exp(-0.5 * thick)) * river * (1.0 - fres);
       vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
       float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river);
       vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
-      col += cauLight * cau * cauMask * 0.92;
+      col += cauLight * cau * cauMask * 0.34;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
       vec2 skyUv = clamp(vec2(uv.x + vGrad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
       vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : vec3(0.42, 0.4, 0.36);
@@ -653,6 +654,84 @@ try { WaterBodies = (() => {
       }
     }
     ligarUmidade();
+    ligarCapim();
+  }
+  function ligarCapim() {
+    if (optica.capimOk || typeof scene === 'undefined' || !optica.margemEl) return;
+    let material = null;
+    scene.traverse(obj => {
+      if (material || obj.name !== 'capim rasteiro' || !obj.material) return;
+      material = obj.material;
+    });
+    if (!material || material.userData.margemCapim) return;
+    const anterior = material.onBeforeCompile;
+    const chave = material.customProgramCacheKey ? material.customProgramCacheKey() : 'capim';
+    material.customProgramCacheKey = () => chave + ':margem-capim';
+    material.onBeforeCompile = function (shader, renderizador) {
+      if (anterior) anterior.call(this, shader, renderizador);
+      const marca = 'diffuseColor.a*=1.0-smoothstep(faixaCapim.x,faixaCapim.y,distanciaCapim);';
+      let gancho = marca;
+      if (shader.fragmentShader.indexOf(marca) < 0) {
+        gancho = '#include <alphatest_fragment>';
+        if (shader.fragmentShader.indexOf(gancho) < 0) return;
+      }
+      shader.uniforms.uMargaEl = { value: optica.margemEl };
+      shader.uniforms.uMargaEx = { value: optica.margemEx };
+      shader.uniforms.uMargaSp = { value: optica.margemSp };
+      shader.uniforms.uMargaHalf = optica.margemHalf;
+      shader.uniforms.uMargaSpN = optica.margemSpN;
+      shader.vertexShader = 'varying vec2 wbCapimXZ;\n' + shader.vertexShader.replace('#include <project_vertex>', `
+        #ifdef USE_INSTANCING
+          wbCapimXZ = instanceMatrix[3].xz;
+        #else
+          wbCapimXZ = vec2(0.0);
+        #endif
+        #include <project_vertex>`);
+      shader.fragmentShader = `
+        varying vec2 wbCapimXZ;
+        uniform vec4 uMargaEl[3];
+        uniform vec4 uMargaEx[3];
+        uniform vec2 uMargaSp[6];
+        uniform float uMargaHalf;
+        uniform float uMargaSpN;
+        float wbSeg(vec2 p, vec2 a, vec2 b) {
+          vec2 pa = p - a, ba = b - a;
+          float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+          return length(pa - ba * h);
+        }
+        float wbMargem(vec2 p) {
+          float d = 80.0;
+          for (int i = 0; i < 3; i++) {
+            if (uMargaEl[i].z > 0.5) {
+              vec2 q = (p - uMargaEl[i].xy) / uMargaEl[i].zw;
+              float ed = (length(q) - 1.0) * min(uMargaEl[i].z, uMargaEl[i].w);
+              if (uMargaEx[i].z > 0.5) {
+                vec2 qx = (p - uMargaEx[i].xy) / max(uMargaEx[i].zw, vec2(0.5));
+                if (dot(qx, qx) < 1.0) ed = (1.0 - length(qx)) * min(uMargaEx[i].z, uMargaEx[i].w);
+              }
+              d = min(d, ed);
+            }
+          }
+          if (uMargaHalf > 0.5 && uMargaSpN > 1.0) {
+            float rd = 80.0;
+            rd = min(rd, wbSeg(p, uMargaSp[0], uMargaSp[1]));
+            if (uMargaSpN > 2.0) rd = min(rd, wbSeg(p, uMargaSp[1], uMargaSp[2]));
+            if (uMargaSpN > 3.0) rd = min(rd, wbSeg(p, uMargaSp[2], uMargaSp[3]));
+            if (uMargaSpN > 4.0) rd = min(rd, wbSeg(p, uMargaSp[3], uMargaSp[4]));
+            if (uMargaSpN > 5.0) rd = min(rd, wbSeg(p, uMargaSp[4], uMargaSp[5]));
+            d = min(d, rd - uMargaHalf);
+          }
+          return d;
+        }
+      ` + shader.fragmentShader.replace(gancho, gancho + `
+        float md = wbMargem(wbCapimXZ);
+        float um = step(0.0, md) * (1.0 - smoothstep(0.05, 2.0, md));
+        if (um > 0.12) diffuseColor.a = 0.0;
+        diffuseColor.rgb *= mix(1.0, 0.4, um);`);
+    };
+    material.userData.margemCapim = true;
+    material.needsUpdate = true;
+    optica.capimOk = true;
   }
   function ligarUmidade() {
     if (typeof TERRAIN === 'undefined' || !TERRAIN.tiles || !TERRAIN.tiles.length) return;
@@ -706,9 +785,9 @@ try { WaterBodies = (() => {
       ` + shader.fragmentShader;
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_physical_fragment>', `
         float md = wbMargem(sandWorld.xz);
-        float um = step(0.0, md) * smoothstep(2.7, 0.05, md);
-        diffuseColor.rgb *= mix(1.0, 0.56, um);
-        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.38), um);
+        float um = step(0.0, md) * (1.0 - smoothstep(0.05, 2.0, md));
+        diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.22, 0.26, 0.16), um);
+        roughnessFactor = mix(roughnessFactor, min(roughnessFactor, 0.16), um);
         #include <lights_physical_fragment>`);
     };
     material.userData.margemBorda = true;
@@ -825,6 +904,7 @@ try { WaterBodies = (() => {
     const u = mat.uniforms;
     u.uWbTime.value = typeof Env !== 'undefined' ? Env.t : performance.now() * 0.001;
     if (mergulho() > 0.02 && typeof setCameraNear === 'function') setCameraNear(0.08);
+    if (!optica.capimOk) ligarCapim();
     if (typeof Env !== 'undefined' && Env.windMean) {
       const w = Env.windMean();
       u.uWind.value.set(w.x || 0, w.z || 0);
@@ -1102,7 +1182,7 @@ try { WaterBodies = (() => {
               underLen = rayLen;
             }
             float parte = clamp(underLen / max(rayLen, 0.4), 0.0, 1.0);
-            wet = smoothstep(0.05, -0.2, pitch) * smoothstep(0.0, 0.35, parte);
+            wet = smoothstep(0.06, -0.18, pitch) * smoothstep(0.0, 0.22, parte);
             absorb = min(clamp(underLen, 0.0, 6.0), mix(0.3, 4.2, smoothstep(0.05, -0.2, pitch)));
           }
           if (wet < 0.001) { gl_FragColor = vec4(plain, 1.0); return; }
@@ -1110,14 +1190,17 @@ try { WaterBodies = (() => {
           vec3 acima = texture2D(uComp, clamp(uv + vec2(0.0, sobe), vec2(0.002), vec2(0.998))).rgb;
           vec2 wob = vec2(sin(uv.y * 46.0 + uWbTime * 1.3), cos(uv.x * 40.0 - uWbTime * 1.1)) * 0.006 * wet;
           vec3 base = fundo ? texture2D(uComp, clamp(uv + wob, vec2(0.002), vec2(0.998))).rgb : texture2D(uBed, clamp(uv + wob, vec2(0.002), vec2(0.998))).rgb;
-          vec3 T = exp(-vec3(0.055, 0.038, 0.16) * absorb);
-          vec3 fogC = fundo ? vec3(0.025, 0.04, 0.02) : vec3(0.05, 0.13, 0.045);
-          vec3 col = mix(base, base * T + fogC * (1.0 - T), fundo ? wet : 1.0);
+          vec3 T = exp(-(fundo ? vec3(0.055, 0.038, 0.16) : vec3(0.035, 0.025, 0.07)) * absorb);
+          vec3 fogC = fundo ? vec3(0.025, 0.04, 0.02) : vec3(0.06, 0.13, 0.045);
+          vec3 leito = max(base * 1.2 + vec3(0.06, 0.09, 0.025), vec3(0.18, 0.26, 0.09));
+          vec3 veiled = leito * T + fogC * (1.0 - T);
+          vec3 col = mix(leito, veiled, fundo ? wet : 0.32);
           if (z < 0.998 && world.y < uWaterY + 0.05) {
             float sunUp = smoothstep(0.0, 0.16, uSunDir.y);
             float cau = wbCaustic(world.xz * 2.35);
             vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
-            col += cauLight * cau * sunUp * exp(-(fundo ? path : absorb) * 0.1) * (fundo ? wet : 1.0) * 0.85;
+            float ganhoCau = fundo ? 0.85 : 0.08;
+            col += cauLight * cau * sunUp * exp(-(fundo ? path : absorb) * 0.1) * (fundo ? wet : 1.0) * ganhoCau;
           }
           if (!fundo) col = mix(acima, col, wet);
           gl_FragColor = vec4(col, 1.0);
