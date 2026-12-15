@@ -478,10 +478,37 @@ try { WaterBodies = (() => {
       const t = dist[i] / encaixe, s = t * t * (3 - 2 * t);
       ys[i] = Math.round((boca + (ys[i] - boca) * s) * 100) / 100;
     }
-    declive.set(body.id, { ys, boca, lagoId: lago ? lago.id : null });
+    const s = new Array(n);
+    s[0] = 0;
+    for (let i = 1; i < n; i++) s[i] = s[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    const m = tangentesMonotonas(s, ys);
+    declive.set(body.id, { ys, boca, lagoId: lago ? lago.id : null, s, m });
     body.level = Math.round(boca * 100) / 100;
     body.h0 = terra[n - 1];
     return body.level;
+  }
+  function tangentesMonotonas(s, y) {
+    const n = y.length;
+    const d = [];
+    for (let i = 0; i < n - 1; i++) d.push((y[i + 1] - y[i]) / ((s[i + 1] - s[i]) || 1));
+    const m = new Array(n);
+    m[0] = d[0];
+    m[n - 1] = d[n - 2];
+    for (let i = 1; i < n - 1; i++) m[i] = d[i - 1] * d[i] <= 0 ? 0 : (d[i - 1] + d[i]) * 0.5;
+    for (let i = 0; i < n - 1; i++) {
+      if (Math.abs(d[i]) < 1e-6) { m[i] = 0; m[i + 1] = 0; continue; }
+      const a = m[i] / d[i], b = m[i + 1] / d[i], h = a * a + b * b;
+      if (h > 9) {
+        const t = 3 / Math.sqrt(h);
+        m[i] = t * a * d[i];
+        m[i + 1] = t * b * d[i];
+      }
+    }
+    return m;
+  }
+  function hermiteCota(y0, y1, m0, m1, dt, t) {
+    const t2 = t * t, t3 = t2 * t;
+    return (2 * t3 - 3 * t2 + 1) * y0 + (t3 - 2 * t2 + t) * dt * m0 + (-2 * t3 + 3 * t2) * y1 + (t3 - t2) * dt * m1;
   }
   function cota(x, z, body) {
     if (!body) return 0;
@@ -492,14 +519,21 @@ try { WaterBodies = (() => {
       for (let i = 0; i < state.bodies.length; i++) if (state.bodies[i].id === p.lagoId) lago = state.bodies[i];
       if (lago) {
         if (dentro(x, z, lago)) return lago.level;
-        if (lago.center && body.spline && body.spline.length > 1) {
+        if (lago.center && body.spline && body.spline.length > 1 && p.m && p.s) {
           const e = Math.hypot((x - lago.center[0]) / (lago.rx || 20), (z - lago.center[1]) / (lago.rz || lago.rx || 20));
-          if (e < 1.08 && distSpline(x, z, body.spline, p.ys).seg >= body.spline.length - 2) return lago.level;
+          const hit = distSpline(x, z, body.spline, p.ys);
+          if (e < 1.15 && hit.seg >= body.spline.length - 2) {
+            const y = hermiteCota(p.ys[hit.seg], p.ys[hit.seg + 1], p.m[hit.seg], p.m[hit.seg + 1], (p.s[hit.seg + 1] - p.s[hit.seg]) || 1, hit.t);
+            const u = Math.max(0, Math.min(1, (e - 1) / 0.15));
+            const k = u * u * (3 - 2 * u);
+            return lago.level + (y - lago.level) * k;
+          }
         }
       }
     }
     const hit = distSpline(x, z, body.spline, p.ys);
-    return hit.y == null ? p.boca : hit.y;
+    if (hit.y == null || !p.m || !p.s) return hit.y == null ? p.boca : hit.y;
+    return hermiteCota(p.ys[hit.seg], p.ys[hit.seg + 1], p.m[hit.seg], p.m[hit.seg + 1], (p.s[hit.seg + 1] - p.s[hit.seg]) || 1, hit.t);
   }
   function cavar(body) {
     const perfil = declive.get(body.id);
@@ -542,7 +576,7 @@ try { WaterBodies = (() => {
   function passoMalha(body, banda) {
     const rio = body.kind === 'river';
     const mul = banda <= 0 ? 1 : banda === 1 ? 2.4 : 4.6;
-    let s = (rio ? 0.58 : 0.36) * mul;
+    let s = (rio ? 0.32 : 0.36) * mul;
     if (rio) s = Math.min(s, Math.max(0.42, (body.halfW || 6) * 0.2));
     return s;
   }
@@ -597,7 +631,7 @@ try { WaterBodies = (() => {
     const box = limites(body, step);
     let cols = Math.max(1, Math.ceil((box.x1 - box.x0) / step));
     let rows = Math.max(1, Math.ceil((box.z1 - box.z0) / step));
-    while (cols * rows > 42000 && step < 6) {
+    while (cols * rows > (body.kind === 'river' ? 110000 : 42000) && step < 6) {
       step *= 1.35;
       cols = Math.max(1, Math.ceil((box.x1 - box.x0) / step));
       rows = Math.max(1, Math.ceil((box.z1 - box.z0) / step));

@@ -53,6 +53,44 @@ app.whenReady().then(async () => {
   async function png(name) {
     const raw = await win.webContents.executeJavaScript(`(() => {
       if (typeof frame === 'function') frame((typeof last !== 'undefined' ? last : performance.now()) + 16);
+      if (player && player.mesh) player.mesh.visible = false;
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      const cam = camera.position;
+      const m = new THREE.Matrix4(), p = new THREE.Vector3(), q = new THREE.Quaternion(), s = new THREE.Vector3();
+      scene.traverse(o => {
+        if (o.name === 'capim rasteiro') o.visible = false;
+        if (!o.isInstancedMesh) return;
+        let mudou = false;
+        for (let i = 0; i < o.count; i++) {
+          o.getMatrixAt(i, m);
+          m.decompose(p, q, s);
+          if (s.x < 0.02 && s.y < 0.02) continue;
+          const vx = p.x - cam.x, vy = p.y - cam.y, vz = p.z - cam.z;
+          const along = vx * dir.x + vy * dir.y + vz * dir.z;
+          if (along < 0.3 || along > 70) continue;
+          const lat = Math.hypot(vx - dir.x * along, vy - dir.y * along, vz - dir.z * along);
+          const raio = window.__esconderRaio || 3.6;
+          if (lat < raio) {
+            m.compose(p, q, new THREE.Vector3(0, 0, 0));
+            o.setMatrixAt(i, m);
+            mudou = true;
+          }
+        }
+        if (mudou) o.instanceMatrix.needsUpdate = true;
+        if (window.__boca && o.geometry && o.geometry.type === 'CylinderGeometry') {
+          for (let i = 0; i < o.count; i++) {
+            o.getMatrixAt(i, m);
+            m.decompose(p, q, s);
+            if (Math.hypot(p.x - window.__boca[0], p.z - window.__boca[1]) < 55) {
+              m.compose(p, q, new THREE.Vector3(0, 0, 0));
+              o.setMatrixAt(i, m);
+              o.instanceMatrix.needsUpdate = true;
+            }
+          }
+        }
+      });
+      if (typeof frame === 'function') frame((typeof last !== 'undefined' ? last : performance.now()) + 16);
       const gl = renderer.getContext();
       gl.finish();
       const c = renderer.domElement;
@@ -68,7 +106,6 @@ app.whenReady().then(async () => {
       const img = ctx.createImageData(w, h);
       for (let y = 0; y < h; y++) img.data.set(pix.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
       ctx.putImageData(img, 0, 0);
-      const dir = new THREE.Vector3();
       camera.getWorldDirection(dir);
       return JSON.stringify({ png: out.toDataURL('image/png'), cam: [camera.position.x, camera.position.y, camera.position.z], dir: [dir.x, dir.y, dir.z], sum, w, h });
     })()`);
@@ -161,15 +198,16 @@ app.whenReady().then(async () => {
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.15;
-          camera.fov = 48;
+          window.__boca = null;
+          camera.near = 0.08;
+          camera.fov = 16;
           camera.updateProjectionMatrix();
-          const u = 0.16;
+          const u = 0.9;
           const cx = ax + tx * len * u, cz = az + tz * len * u;
           const cy = ys[0] + (ys[ys.length - 1] - ys[0]) * u;
-          camera.position.set(cx + nx * 6.5, cy + 0.85, cz + nz * 6.5);
-          const lx = ax + tx * len * 0.82, lz = az + tz * len * 0.82;
-          const ly = ys[0] + (ys[ys.length - 1] - ys[0]) * 0.82;
+          camera.position.set(cx + nx * 2.4, cy + 0.34, cz + nz * 2.4);
+          const lx = ax + tx * len * 0.22, lz = az + tz * len * 0.22;
+          const ly = ys[0] + (ys[ys.length - 1] - ys[0]) * 0.22;
           camera.lookAt(lx, ly, lz);
           if (typeof camTarget !== 'undefined') camTarget.set(lx, ly, lz);
         };
@@ -187,12 +225,27 @@ app.whenReady().then(async () => {
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.12;
-          camera.fov = 38;
+          camera.near = 0.08;
+          camera.fov = 54;
           camera.updateProjectionMatrix();
-          camera.position.set(bx - tx * 7 + nx * 3.2, y + 0.48, bz - tz * 7 + nz * 3.2);
-          camera.lookAt(bx + tx * 12, y + 0.02, bz + tz * 12);
-          if (typeof camTarget !== 'undefined') camTarget.set(bx + tx * 12, y + 0.02, bz + tz * 12);
+          window.__esconderRaio = 8;
+          window.__boca = [bx, bz];
+          const margem = (s, dist) => {
+            const ex = bx + nx * dist * s, ez = bz + nz * dist * s;
+            return { ex, ez, h: Hq(ex, ez) };
+          };
+          let lado = 1, dist = 18;
+          const a = margem(1, dist), b = margem(-1, dist);
+          lado = b.h < a.h ? -1 : 1;
+          let posto = margem(lado, dist);
+          if (posto.h > y + 6) {
+            dist = 11;
+            posto = margem(lado, dist);
+          }
+          const eye = Math.max(posto.h + 1.15, y + 1.35);
+          camera.position.set(posto.ex, eye, posto.ez);
+          camera.lookAt(bx, y + 0.06, bz);
+          if (typeof camTarget !== 'undefined') camTarget.set(bx, y + 0.06, bz);
         };
       `, 24);
       await png('corrego-juncao.png');
