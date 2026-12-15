@@ -106,7 +106,12 @@ const POST = {
   gain: 1.0, lightGamma: 2.2, spotBoost: 1.0, lightDay: 0.7, lightNight: 1.0, sunTintGamma: 1.21,   // linear: ganho de exposição da cena antes do ACES; expoente que traduz as luzes legadas (display) para linear; reforço de luzes pontuais/spot
   ambDay: 2.5, ambNight: 6, pretos: 1,            // linear: reforço da luz do céu (sombra) de dia/noite; pretos: 1 = o contraste final preserva os tons escuros
   bloomKnee: [1.1, 3.6],                        // linear: limiar (luma linear exposta) do bloom: começa em [0] e vai a 100% em [1]
-  aeKeyLin: 0.09, aeBandLin: 1.4                // linear: centro e meia-largura (ln) da zona morta da auto-exposição, em luminância LINEAR exposta média: equivale à zona de exibição 0,054..0,73 do modo antigo
+  aeKeyLin: 0.09, aeBandLin: 1.4,               // linear: centro e meia-largura (ln) da zona morta da auto-exposição, em luminância LINEAR exposta média: equivale à zona de exibição 0,054..0,73 do modo antigo
+  /* Fase 5 — SAO barato + contato de tela (depth→mundo via uWorldFromClip; `?nossao=1` desliga).
+     Raio/bias/fall em METROS (far=7000 mata Δz cru no buffer). 8+4 amostras, sem RT/noise asset. */
+  ssao: !/[?&]nossao=1/.test(location.search),
+  ssaoIntensity: 0.85, ssaoRadius: 0.65, ssaoBias: 0.04, ssaoFall: 0.85, ssaoFloor: 0.32,
+  contact: true, contactRadius: 0.22, contactIntensity: 0.95, contactBias: 0.02, contactFall: 0.35
 };
 const POST_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 POST.mFinal = new THREE.ShaderMaterial({
@@ -159,7 +164,11 @@ POST.mFinal = new THREE.ShaderMaterial({
 Object.assign(POST.mFinal.uniforms, {
   tDepth: { value: null }, uWorldFromClip: { value: new THREE.Matrix4() },
   uEye: { value: new THREE.Vector3() }, uMist: { value: 0 }, uMistBase: { value: 0 },
-  uMistColor: { value: new THREE.Color() }
+  uMistColor: { value: new THREE.Color() },
+  uSSAO: { value: 0 }, uSaoIntensity: { value: 0.85 }, uSaoRadius: { value: 0.65 },
+  uSaoBias: { value: 0.04 }, uSaoFall: { value: 0.85 }, uSaoFloor: { value: 0.32 },
+  uContact: { value: 0 }, uContactRadius: { value: 0.22 }, uContactIntensity: { value: 0.95 },
+  uContactBias: { value: 0.02 }, uContactFall: { value: 0.35 }
 });
 POST.mFinal.fragmentShader = POST.mFinal.fragmentShader
   .replace('    float luma', `    ${FD_GLSL}
@@ -167,6 +176,8 @@ POST.mFinal.fragmentShader = POST.mFinal.fragmentShader
     uniform mat4 uWorldFromClip;
     uniform vec3 uEye, uMistColor;
     uniform float uMist, uMistBase;
+    uniform float uSSAO, uSaoIntensity, uSaoRadius, uSaoBias, uSaoFall, uSaoFloor;
+    uniform float uContact, uContactRadius, uContactIntensity, uContactBias, uContactFall;
     float lowMist(vec2 uv){
       float z=texture2D(tDepth,uv).r;
       vec4 world=uWorldFromClip*vec4(uv*2.0-1.0,z*2.0-1.0,1.0);
@@ -182,8 +193,50 @@ POST.mFinal.fragmentShader = POST.mFinal.fragmentShader
       }
       return 1.0-exp(-uMist*distance*density*.20);
     }
+    /* SAO em metros: reconstrói mundo do depth (far alto mata Δz cru). Sem textura de noise — hash procedural. */
+    vec3 worldFromDepth(vec2 uv, float z){
+      vec4 w=uWorldFromClip*vec4(uv*2.0-1.0,z*2.0-1.0,1.0);
+      return w.xyz/max(w.w,1e-5);
+    }
+    float hash21(vec2 p){ return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453); }
+    float worldAO(vec2 uv, vec3 pos, float eyeDist, float radiusM, float biasM, float fallM, float nInv, int nMax){
+      float sum=0.0;
+      float px=max(60.0, 180.0/max(eyeDist,1.0));
+      float dither=hash21(uv*vec2(1024.0,768.0)+uTime)*6.2831853;
+      for(int i=0;i<12;i++){
+        if(i>=nMax) break;
+        float a=(float(i)+0.5)*2.39996322972+dither;
+        float r=sqrt((float(i)+0.5)*nInv);
+        vec2 o=vec2(cos(a),sin(a))*r*radiusM*px*uTexel;
+        vec2 suv=clamp(uv+o, vec2(0.002), vec2(0.998));
+        float zs=texture2D(tDepth,suv).r;
+        if(zs>=0.9995) continue;
+        vec3 sp=worldFromDepth(suv,zs);
+        float dist=distance(pos,sp);
+        float closer=dot(pos-uEye,pos-uEye)-dot(sp-uEye,sp-uEye);
+        float hit=smoothstep(biasM, biasM+fallM*0.45, closer);
+        hit*=1.0-smoothstep(radiusM*0.35, max(fallM,radiusM), dist);
+        sum+=hit;
+      }
+      return sum*nInv;
+    }
+    float screenAO(vec2 uv){
+      float z=texture2D(tDepth,uv).r;
+      if(z>=0.9995) return 1.0;
+      vec3 pos=worldFromDepth(uv,z);
+      float eyeDist=length(pos-uEye);
+      if(eyeDist>48.0) return 1.0;
+      float nearBoost=1.0-smoothstep(2.5, 18.0, eyeDist);
+      float ao=worldAO(uv,pos,eyeDist,uSaoRadius,uSaoBias,uSaoFall,0.125,8);
+      float contact=0.0;
+      if(uContact>0.5) contact=worldAO(uv,pos,eyeDist,uContactRadius*(0.75+0.6*nearBoost),uContactBias,uContactFall,0.25,4);
+      float dark=ao*uSaoIntensity + contact*uContactIntensity*mix(0.7, 1.35, nearBoost);
+      return clamp(1.0-dark, uSaoFloor, 1.0);
+    }
     float luma`)
-  .replace('      // exposição', '      if(uMist>0.0)c=mix(c,uLinear>0.5?fdUnDisp(uMistColor):uMistColor,lowMist(uv));\n      // exposição');
+  .replace('      // exposição', `      if(uSSAO>0.5){ float ao=screenAO(uv); c*=ao; }
+      if(uMist>0.0)c=mix(c,uLinear>0.5?fdUnDisp(uMistColor):uMistColor,lowMist(uv));
+      // exposição`);
 POST.mBright = new THREE.ShaderMaterial({
   uniforms: { tScene: { value: null }, uTexel: { value: new THREE.Vector2(1, 1) }, uHdr: { value: 0 }, uLinear: { value: 0 }, uKnee: { value: new THREE.Vector2(1.1, 3.6) } }, vertexShader: POST_VERT,
   fragmentShader: `precision highp float; varying vec2 vUv; uniform sampler2D tScene; uniform vec2 uTexel; uniform float uHdr, uLinear; uniform vec2 uKnee;
@@ -351,13 +404,24 @@ function postRender(aim) {
   postMeasure();
   u.uHdr.value = POST.hdr ? 1 : 0; POST.mBright.uniforms.uHdr.value = u.uHdr.value;
   u.uLinear.value = POST.mBright.uniforms.uLinear.value = POST.linear ? 1 : 0; u.uGain.value = POST.gain; u.uPretos.value = POST.pretos; POST.mBright.uniforms.uKnee.value.set(POST.bloomKnee[0], POST.bloomKnee[1]);
-  u.uMist.value=POST.rt.depthTexture ? (mist?.densidade || 0) : 0;
-  if(u.uMist.value>0){
-    u.tDepth.value=POST.rt.depthTexture;
-    u.uWorldFromClip.value.multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse);
+  const wantDepth = !!(POST.rt.depthTexture && (POST.ssao || (mist && mist.densidade)));
+  u.uMist.value = POST.rt.depthTexture ? (mist?.densidade || 0) : 0;
+  u.uSSAO.value = (POST.ssao && POST.rt.depthTexture) ? 1 : 0;
+  u.uContact.value = (POST.ssao && POST.contact && POST.rt.depthTexture) ? 1 : 0;
+  if (wantDepth) {
+    u.tDepth.value = POST.rt.depthTexture;
+    u.uWorldFromClip.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse);
     u.uEye.value.copy(camera.position);
-    u.uMistBase.value=mist.altura;
-    u.uMistColor.value.copy(mist.cor);
+    if (u.uMist.value > 0) {
+      u.uMistBase.value = mist.altura;
+      u.uMistColor.value.copy(mist.cor);
+    }
+  }
+  if (u.uSSAO.value > 0) {
+    u.uSaoIntensity.value = POST.ssaoIntensity; u.uSaoRadius.value = POST.ssaoRadius;
+    u.uSaoBias.value = POST.ssaoBias; u.uSaoFall.value = POST.ssaoFall; u.uSaoFloor.value = POST.ssaoFloor;
+    u.uContactRadius.value = POST.contactRadius; u.uContactIntensity.value = POST.contactIntensity;
+    u.uContactBias.value = POST.contactBias; u.uContactFall.value = POST.contactFall;
   }
   const doBloom = POST.bloom && POST.scale > 0.62;
   if (doBloom) {
