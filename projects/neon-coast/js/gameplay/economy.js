@@ -137,7 +137,11 @@ const economyReady = Promise.all([
   if(window.NEON_EDITOR&&available(projectDefault)) economy.equipped=projectDefault;
   else if(!careerOutfitLoaded&&available(projectDefault)&&ownsOutfit(projectDefault)) economy.equipped=projectDefault;
   if(!available(economy.equipped)) economy.equipped=DEFAULT_OUTFITS.find(s=>available(s.id))?.id||DEFAULT_OUTFITS[0].id;
-  await loadPlayerOutfit(PLAYER_SKINS.indexOf(economy.equipped),false);
+  const outfitIdx = PLAYER_SKINS.indexOf(economy.equipped);
+  let ok = false;
+  if (outfitIdx >= 0) ok = await loadPlayerOutfit(outfitIdx, false);
+  if (!ok && typeof loadHumanoOutfit === 'function') ok = await loadHumanoOutfit(false);
+  if (!ok && typeof humanoBoot !== 'undefined') await humanoBoot;
   $('money').textContent=cash(money);
   return economy;
 });
