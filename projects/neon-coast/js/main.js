@@ -46,6 +46,7 @@ function frame(now){
     window.vehicleAccess.update(Math.min(.05,elapsed));
     const fx=camTarget.x,fz=camTarget.z;
     sunLight.target.position.set(fx,0,fz);sunLight.position.set(fx+sunDir.x*160,Math.max(sunDir.y,0.15)*160,fz+sunDir.z*160);
+    if(typeof updateNeonCSM==='function')updateNeonCSM();
     if(player.car){const c=player.car,sx=Math.sin(c.h),sz=Math.cos(c.h),gy=c.physics?c.physics.y-c.physics.cfg.cg:Hq(c.x,c.z);carSpot.intensity=vehicleCabinHeadlightIntensity(c,nightF)*2.6;carSpot.position.set(c.x+sx*2,gy+1,c.z+sz*2);carSpot.target.position.set(c.x+sx*22,gy,c.z+sz*22);}else carSpot.intensity=0;
     sunMesh.position.copy(camera.position).addScaledVector(sunDir,2000);moonMesh.position.copy(camera.position).addScaledVector(moonDir,2000);stars.position.copy(camera.position);
     updateWaterVisual(now,player,cars);

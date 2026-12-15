@@ -14,6 +14,7 @@ addEventListener('resize',resize);resize();
 
 const hemi=new THREE.HemisphereLight(0xbfd8ff,0x5a5a48,0.6);scene.add(hemi);
 const sunLight=new THREE.DirectionalLight(0xffffff,1);
+/* Sombra única (legado / ?nocsm=1). Com CSM (js/core/csm.js) o sol fica invisível e as cascatas iluminam. */
 sunLight.castShadow=true;
 sunLight.shadow.mapSize.set(1024,1024);
 Object.assign(sunLight.shadow.camera,{left:-58,right:58,top:58,bottom:-58,near:1,far:520});
