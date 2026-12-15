@@ -197,11 +197,11 @@ app.whenReady().then(async () => {
           const s = WaterBodies.superficie(player.x, player.z);
           const y = s ? s.y : L.waterY;
           camera.near = 0.15;
-          camera.fov = 42;
+          camera.fov = 46;
           camera.updateProjectionMatrix();
-          camera.position.set(player.x + 2.4, y + 0.55, player.z + 1.7);
-          camera.lookAt(player.x + 0.55, y - 0.04, player.z - 0.2);
-          if (typeof camTarget !== 'undefined') camTarget.set(player.x + 0.55, y - 0.04, player.z - 0.2);
+          camera.position.set(player.x + 3.4, y + 1.7, player.z + 2.6);
+          camera.lookAt(player.x, y - 0.15, player.z);
+          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y - 0.15, player.z);
         };
       `), 28);
       await png('ripple-corpo.png');

@@ -75,16 +75,14 @@ try { WaterBodies = (() => {
       float damp = smoothstep(0.02, 0.38, aDepth);
       p += disp * damp;
       float rd = length(p.xz - uRipple.xy);
-      float aten = 1.0 - smoothstep(0.45, max(uRipple.w, 0.5), rd);
-      float aten2 = 1.0 - smoothstep(0.3, max(uRipple.w, 0.5) * 0.62, rd);
-      float onda = sin(rd * 4.2 - uWbTime * 5.4) * uRipple.z * aten;
-      onda += sin(rd * 9.2 - uWbTime * 8.1) * uRipple.z * 0.42 * aten2;
+      float aten = smoothstep(0.35, 0.75, rd) * (1.0 - smoothstep(3.0, max(uRipple.w, 1.2), rd));
+      float onda = sin(rd * 2.8 - uWbTime * 3.0) * uRipple.z * aten;
       p.y += onda;
       vEta = s0;
       vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
-      if (rd > 0.08 && uRipple.z > 0.001) {
-        float cs = cos(rd * 4.2 - uWbTime * 5.4) * 4.2 * uRipple.z * aten;
-        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 0.35;
+      if (rd > 0.3 && uRipple.z > 0.001) {
+        float cs = cos(rd * 2.8 - uWbTime * 3.0) * 2.8 * uRipple.z * aten;
+        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 0.65;
       }
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
@@ -106,6 +104,7 @@ try { WaterBodies = (() => {
     uniform float uWbTime;
     uniform sampler2D uScene;
     uniform sampler2D uDepth;
+    uniform vec4 uRipple;
     uniform vec2 uResolution;
     uniform float uNear;
     uniform float uFar;
@@ -190,6 +189,10 @@ try { WaterBodies = (() => {
       float arrive = smoothstep(0.0, 0.85, vEta);
       float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2);
       outc = mix(outc, vec3(0.84, 0.84, 0.84), clamp(foam * 0.82, 0.0, 0.78));
+      float rdR = length(vWorld.xz - uRipple.xy);
+      float anel = smoothstep(0.35, 0.75, rdR) * (1.0 - smoothstep(3.0, max(uRipple.w, 1.2), rdR));
+      float crista = smoothstep(0.9, 0.99, sin(rdR * 2.8 - uWbTime * 3.0));
+      outc += vec3(0.36) * crista * anel * smoothstep(0.02, 0.08, uRipple.z);
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
@@ -204,7 +207,7 @@ try { WaterBodies = (() => {
     uniforms: {
       uWbTime: { value: 0 },
       uWind: { value: new THREE.Vector2(3.9, -1.7) },
-      uRipple: { value: new THREE.Vector4(0, 0, 0, 5.4) },
+      uRipple: { value: new THREE.Vector4(0, 0, 0, 4.2) },
       uSunDir: { value: new THREE.Vector3(0.35, 0.85, 0.25) },
       uSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
       uFogColor: { value: new THREE.Color(0.55, 0.72, 0.82) },
@@ -898,7 +901,7 @@ try { WaterBodies = (() => {
     const t = Math.max(0, Math.min(1, (x - a) / (b - a || 1e-4)));
     return t * t * (3 - 2 * t);
   }
-  const ripple = { x: 0, z: 0, amp: 0, raio: 5.4 };
+  const ripple = { x: 0, z: 0, amp: 0, raio: 4.2 };
   function atualizarRipple() {
     ripple.amp = 0;
     if (typeof player === 'undefined' || !player || player.car) return;
@@ -906,15 +909,14 @@ try { WaterBodies = (() => {
     ripple.x = player.x;
     ripple.z = player.z;
     const v = Math.hypot(player.vx || 0, player.vz || 0);
-    ripple.amp = Math.min(0.12, 0.09 + v * 0.01);
+    ripple.amp = Math.min(0.24, 0.2 + v * 0.008);
   }
   function rippleY(x, z) {
     if (ripple.amp < 0.001) return 0;
     const dx = x - ripple.x, dz = z - ripple.z, rd = Math.hypot(dx, dz);
-    const aten = 1 - degrau(0.45, Math.max(ripple.raio, 0.5), rd);
-    const aten2 = 1 - degrau(0.3, Math.max(ripple.raio, 0.5) * 0.62, rd);
+    const aten = degrau(0.35, 0.75, rd) * (1 - degrau(3.0, Math.max(ripple.raio, 1.2), rd));
     const t = mat.uniforms.uWbTime.value;
-    return Math.sin(rd * 4.2 - t * 5.4) * ripple.amp * aten + Math.sin(rd * 9.2 - t * 8.1) * ripple.amp * 0.42 * aten2;
+    return Math.sin(rd * 2.8 - t * 3.0) * ripple.amp * aten;
   }
   function superficie(x, z) {
     const body = corpoEm(x, z);
@@ -1080,6 +1082,37 @@ try { WaterBodies = (() => {
     }
     optica.copyMat.uniforms.tScene.value = POST.rt.texture;
   }
+  function objetosDoCorpo() {
+    const lista = [];
+    if (typeof player === 'undefined' || !player) return lista;
+    if (player.mesh) lista.push(player.mesh);
+    if (player.actor && player.actor.group) lista.push(player.actor.group);
+    return lista;
+  }
+  function esconderCorpo() {
+    const objs = objetosDoCorpo();
+    const vis = [];
+    for (let i = 0; i < objs.length; i++) { vis.push(objs[i].visible); objs[i].visible = false; }
+    return { objs: objs, vis: vis };
+  }
+  function mostrarCorpo(corpo) {
+    if (!corpo) return;
+    for (let i = 0; i < corpo.objs.length; i++) corpo.objs[i].visible = corpo.vis[i];
+  }
+  function desenharCorpo(render, corpo) {
+    if (!corpo) return;
+    mostrarCorpo(corpo);
+    const prevClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(POST.rt);
+    for (let i = 0; i < corpo.objs.length; i++) {
+      const o = corpo.objs[i];
+      if (!o.visible) continue;
+      o.updateMatrixWorld(true);
+      render(o, camera);
+    }
+    renderer.autoClear = prevClear;
+  }
   function blitCena(src, dst) {
     const gl = renderer.getContext();
     if (!gl || !gl.blitFramebuffer || !src.depthTexture || !dst.depthTexture) return false;
@@ -1101,7 +1134,7 @@ try { WaterBodies = (() => {
     renderer.setRenderTarget(src);
     return err === gl.NO_ERROR;
   }
-  function comporAgua(render) {
+  function comporAgua(render, corpo) {
     const src = POST.rt;
     const dst = garantirGrab();
     const u = mat.uniforms;
@@ -1126,6 +1159,7 @@ try { WaterBodies = (() => {
     u.uDepth.value = depthOk && dst.depthTexture ? dst.depthTexture : dummyDepth;
     u.uGrab.value = 1;
     u.uDepthOk.value = depthOk ? 1 : 0;
+    desenharCorpo(render, corpo);
     root.visible = true;
     for (let i = 0; i < state.tiles.length; i++) state.tiles[i].mesh.visible = true;
     root.updateMatrixWorld(true);
@@ -1359,21 +1393,28 @@ try { WaterBodies = (() => {
       renderer.render = function (s, c) {
         if (dentro) return render(s, c);
         const alvo = renderer.getRenderTarget();
-        const out = render(s, c);
-        if (!feito && s === scene && alvo === POST.rt) {
-          feito = true;
-          dentro = true;
-          try { comporAgua(render); }
-          catch (e) {
-            optica.modo = 'falhou';
-            optica.erro = String(e && e.message || e);
-            mat.uniforms.uGrab.value = 0;
-            root.visible = false;
-            console.warn('WaterBodies optica', e);
+        const esconder = !feito && s === scene && alvo === POST.rt;
+        const corpo = esconder ? esconderCorpo() : null;
+        let out;
+        try {
+          out = render(s, c);
+          if (esconder) {
+            feito = true;
+            dentro = true;
+            try { comporAgua(render, corpo); }
+            catch (e) {
+              optica.modo = 'falhou';
+              optica.erro = String(e && e.message || e);
+              mat.uniforms.uGrab.value = 0;
+              root.visible = false;
+              console.warn('WaterBodies optica', e);
+            }
+            finally { dentro = false; }
           }
-          finally { dentro = false; }
+          return out;
+        } finally {
+          mostrarCorpo(corpo);
         }
-        return out;
       };
       try { return prevPost.apply(this, arguments); }
       finally {
