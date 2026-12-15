@@ -149,12 +149,32 @@ app.whenReady().then(async () => {
         if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x - 0.15, c.y + 2.15, c.maxZ - 0.25);
-          camera.lookAt(c.x + 0.35, c.y - 0.45, c.maxZ - 2.35);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 1.4);
+          camera.position.set(c.x - 1.2, c.y + 1.05, c.maxZ - 1.6);
+          camera.lookAt(c.x + 2.4, c.y - 0.15, c.maxZ - 9);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 8);
         };
-      `), 70);
-      await png('volume-cristal.png');
+      `), 48);
+      await png('gerstner-lago.png');
+
+      await pose(aim(`
+        const c = window.__wbCentro('corrego');
+        window.__camHook = () => {
+          camera.position.set(c.x + 0.6, c.y + 0.95, c.z + 0.4);
+          camera.lookAt(c.x + 3.2, c.y - 0.1, c.z - 6);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z - 3);
+        };
+      `), 36);
+      await png('gerstner-corrego.png');
+
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
+        window.__camHook = () => {
+          camera.position.set(c.x + 6, c.y + 0.48, c.maxZ + 0.15);
+          camera.lookAt(c.x - 2, c.y - 0.08, c.maxZ - 2.8);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 2);
+        };
+      `), 28);
+      await png('espuma-margem.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
@@ -192,16 +212,6 @@ app.whenReady().then(async () => {
         };
       `));
       await png('fresnel-ceu-2.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('lago');
-        window.__camHook = () => {
-          camera.position.set(c.x + 1.2, c.y + 0.95, c.maxZ - 0.55);
-          camera.lookAt(c.x + 1.7, c.y - 0.95, c.maxZ - 2.7);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 1.4, c.y, c.maxZ - 1.6);
-        };
-      `));
-      await png('caustica-rede.png');
 
       await pose(aim(`
         const step = 8;
@@ -274,12 +284,12 @@ app.whenReady().then(async () => {
         window.__prova.centro = c;
         window.__prova.bed = Hq(lago.x, lago.z);
         window.__camHook = () => {
-          camera.position.set(c.x + 0.3, c.y + 1.45, c.maxZ - 1.5);
-          camera.lookAt(c.x, c.y - 0.75, c.z - 0.4);
+          camera.position.set(c.x, c.y + 1.25, c.maxZ - 1.1);
+          camera.lookAt(c.x, c.y - 0.45, c.z);
           if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z);
         };
       `), 36);
-      await png('lago-abaixo-mar.png');
+      await png('malha-continua.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -330,7 +340,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['volume-cristal.png', 'caustica-rede.png', 'lago-abaixo-mar.png', 'refracao-poste.png', 'fresnel-ceu-2.png'];
+      const names = ['malha-continua.png', 'gerstner-lago.png', 'gerstner-corrego.png', 'espuma-margem.png', 'refracao-poste.png', 'fresnel-ceu-2.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;

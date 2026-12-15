@@ -29,26 +29,51 @@ try { WaterBodies = (() => {
     attribute vec2 aFlow;
     attribute vec3 aTint;
     uniform float uWbTime;
+    uniform vec2 uWind;
     varying float vDepth;
     varying vec2 vFlow;
     varying vec3 vTint;
     varying vec3 vWorld;
     varying vec2 vGrad;
+    varying float vEta;
     void main() {
       vDepth = aDepth;
       vFlow = aFlow;
       vTint = aTint;
       vec3 p = position;
-      float amp = mix(0.05, 0.13, clamp(aDepth / 1.2, 0.0, 1.0));
-      float spd = length(aFlow);
-      vec2 dir = spd > 0.05 ? aFlow : vec2(0.72, 0.28);
-      vec2 side = vec2(-dir.y, dir.x);
-      float along = dot(p.xz, dir);
-      float crossw = dot(p.xz, side);
-      float w1 = along * 0.58 + uWbTime * (0.65 + spd * 1.1);
-      float w2 = crossw * 0.86 - uWbTime * 0.5 + along * 0.12;
-      p.y += sin(w1) * amp + sin(w2) * amp * 0.55;
-      vGrad = cos(w1) * amp * dir * 0.58 + cos(w2) * amp * 0.55 * (side * 0.86 + dir * 0.12);
+      float river = clamp(length(aFlow) * 3.0, 0.0, 1.0);
+      float wsp = length(uWind);
+      vec2 wind = wsp > 0.15 ? uWind / wsp : vec2(0.86, -0.37);
+      vec2 flow = length(aFlow) > 0.04 ? normalize(aFlow) : wind;
+      vec2 travel = normalize(mix(wind, flow, river));
+      vec2 side = vec2(-travel.y, travel.x);
+      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.72));
+      vec2 d2 = normalize(mix(normalize(travel * 0.78 - side * 0.42), travel, river * 0.72));
+      float gust = clamp(wsp / 5.5, 0.4, 1.25);
+      float pace = mix(0.9, 1.35, clamp(wsp / 9.0, 0.0, 1.0));
+      float ampK = mix(1.0, 0.38, river) * gust;
+      float steep = mix(0.48, 0.18, river);
+      float k0 = 1.12;
+      float k1 = 2.05;
+      float k2 = 3.35;
+      float A0 = 0.09 * ampK;
+      float A1 = 0.048 * ampK;
+      float A2 = 0.022 * ampK;
+      float w0 = sqrt(9.81 * k0) * pace;
+      float w1 = sqrt(9.81 * k1) * pace;
+      float w2 = sqrt(9.81 * k2) * pace;
+      float ph0 = k0 * dot(travel, p.xz) - w0 * uWbTime;
+      float ph1 = k1 * dot(d1, p.xz) - w1 * uWbTime;
+      float ph2 = k2 * dot(d2, p.xz) - w2 * uWbTime;
+      float s0 = sin(ph0), c0 = cos(ph0);
+      float s1 = sin(ph1), c1 = cos(ph1);
+      float s2 = sin(ph2), c2 = cos(ph2);
+      vec3 disp = vec3(steep * A0 * travel.x * c0, A0 * s0, steep * A0 * travel.y * c0);
+      disp += vec3(steep * A1 * d1.x * c1, A1 * s1, steep * A1 * d1.y * c1);
+      disp += vec3(steep * A2 * d2.x * c2, A2 * s2, steep * A2 * d2.y * c2);
+      p += disp * smoothstep(0.02, 0.38, aDepth);
+      vEta = s0;
+      vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
@@ -61,6 +86,7 @@ try { WaterBodies = (() => {
     varying vec3 vTint;
     varying vec3 vWorld;
     varying vec2 vGrad;
+    varying float vEta;
     uniform vec3 uSunDir;
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
@@ -146,6 +172,12 @@ try { WaterBodies = (() => {
       float hsh = fract(sin(dot(floor(gv), vec2(127.1, 311.7))) * 43758.5453);
       float spark = smoothstep(0.07, 0.0, length(f)) * step(0.993, hsh) * smoothstep(0.975, 0.998, ndh);
       outc += sunC * spark * sunUp * 0.85;
+      float shore = smoothstep(0.48, 0.03, vDepth);
+      float arrive = smoothstep(0.05, 0.82, vEta);
+      float foam = shore * mix(0.05, 1.0, arrive) * (1.0 - fres * 0.25);
+      vec3 foamC = uLinear > 0.5 ? vec3(0.74, 0.7, 0.58) : vec3(0.93, 0.94, 0.88);
+      outc += foamC * foam;
+      outc += sunC * smoothstep(0.12, 0.9, vEta) * sunUp * (1.0 - fres) * 0.22;
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
@@ -159,6 +191,7 @@ try { WaterBodies = (() => {
     name: 'water-body-optica',
     uniforms: {
       uWbTime: { value: 0 },
+      uWind: { value: new THREE.Vector2(3.9, -1.7) },
       uSunDir: { value: new THREE.Vector3(0.35, 0.85, 0.25) },
       uSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
       uFogColor: { value: new THREE.Color(0.55, 0.72, 0.82) },
@@ -336,8 +369,9 @@ try { WaterBodies = (() => {
   }
   function passoMalha(body, banda) {
     const rio = body.kind === 'river';
-    let s = (rio ? 1.65 : 2.05) * (banda <= 0 ? 1 : banda === 1 ? 2 : 3.15);
-    if (rio) s = Math.min(s, Math.max(1.4, (body.halfW || 6) * 0.52));
+    const mul = banda <= 0 ? 1 : banda === 1 ? 2.4 : 4.6;
+    let s = (rio ? 0.58 : 0.36) * mul;
+    if (rio) s = Math.min(s, Math.max(0.42, (body.halfW || 6) * 0.2));
     return s;
   }
   function canto(x, z, body, level) {
@@ -390,7 +424,7 @@ try { WaterBodies = (() => {
     const box = limites(body, step);
     let cols = Math.max(1, Math.ceil((box.x1 - box.x0) / step));
     let rows = Math.max(1, Math.ceil((box.z1 - box.z0) / step));
-    while (cols * rows > 11000 && step < 8) {
+    while (cols * rows > 42000 && step < 6) {
       step *= 1.35;
       cols = Math.max(1, Math.ceil((box.x1 - box.x0) / step));
       rows = Math.max(1, Math.ceil((box.z1 - box.z0) / step));
@@ -408,8 +442,7 @@ try { WaterBodies = (() => {
     const tint = tintDe(body);
     for (let t = 0; t < out.length; t += 3) {
       const A = out[t], B = out[t + 1], C = out[t + 2];
-      const cx = (A.x + B.x + C.x) / 3, cz = (A.z + B.z + C.z) / 3;
-      const key = body.id + ':' + Math.floor(cx / TILE) + ':' + Math.floor(cz / TILE);
+      const key = body.id;
       let slot = bucket.get(key);
       if (!slot) bucket.set(key, slot = { id: body.id, tint, verts: [] });
       slot.verts.push(A, B, C);
@@ -693,6 +726,10 @@ try { WaterBodies = (() => {
     state.tilesVisible = vis;
     const u = mat.uniforms;
     u.uWbTime.value = typeof Env !== 'undefined' ? Env.t : performance.now() * 0.001;
+    if (typeof Env !== 'undefined' && Env.windMean) {
+      const w = Env.windMean();
+      u.uWind.value.set(w.x || 0, w.z || 0);
+    }
     u.uCameraPos.value.copy(cam.position);
     u.uNear.value = cam.near;
     u.uFar.value = cam.far;
