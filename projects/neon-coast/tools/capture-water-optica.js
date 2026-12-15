@@ -149,36 +149,30 @@ app.whenReady().then(async () => {
         if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x + 6, c.y + 0.48, c.maxZ + 0.15);
-          camera.lookAt(c.x - 2, c.y - 0.08, c.maxZ - 2.8);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 2);
+          camera.near = 0.06;
+          camera.fov = 65;
+          camera.updateProjectionMatrix();
+          const y = c.y + 0.06;
+          const z = c.maxZ - 6;
+          camera.position.set(c.x, y, z);
+          camera.lookAt(c.x, y - 1.15, z - 24);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, y, z - 24);
         };
       `), 36);
-      await png('espuma-branca.png');
+      await png('travessia-linha.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.near = 0.08;
+          camera.near = 0.5;
+          camera.fov = 50;
           camera.updateProjectionMatrix();
-          camera.position.set(c.x + 2, c.y - 0.95, c.z + 6);
-          camera.lookAt(c.x + 1, c.y - 1.7, c.z - 4);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y - 1.4, c.z);
-        };
-      `), 40);
-      await png('submerso.png');
-
-      await pose(aim(`
-        const c = window.__wbCentro('lago');
-        window.__camHook = () => {
-          camera.near = 0.08;
-          camera.updateProjectionMatrix();
-          camera.position.set(c.x, c.y - 0.12, c.maxZ - 5);
-          camera.lookAt(c.x + 1, c.y + 0.35, c.maxZ - 22);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 12);
+          camera.position.set(c.x + 6, c.y + 7.5, c.maxZ + 18);
+          camera.lookAt(c.x - 6, c.y + 0.25, c.maxZ - 4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 1);
         };
       `), 28);
-      await png('travessia.png');
+      await png('margem-molhada.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -194,7 +188,7 @@ app.whenReady().then(async () => {
           const flog = d && d.fragmentShader ? String(d.fragmentShader.log || '') : '';
           const plog = d ? String(d.programLog || '') : '';
           const bad = /error/i.test(vlog) || /error/i.test(flog) || /error/i.test(plog) || (d && d.runnable === false);
-          if (key.indexOf('uWbTime') >= 0 || key.indexOf('wbCaustic') >= 0) {
+          if (key.indexOf('uWbTime') >= 0 || key.indexOf('wbCaustic') >= 0 || key.indexOf('margem-borda2') >= 0) {
             let link = null, infoLog = '';
             try {
               if (p.program) {
@@ -229,7 +223,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['espuma-branca.png', 'submerso.png', 'travessia.png'];
+      const names = ['travessia-linha.png', 'margem-molhada.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
