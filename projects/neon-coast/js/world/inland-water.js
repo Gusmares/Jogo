@@ -1,6 +1,6 @@
-/* NEON COAST — Rios e lagos inland na ILHA (heightfield).
-   O oceano já cobre o mar (WL). Aqui: bacias escavadas no relevo + lâmina local + margens/clutter.
-   Roda depois de placements (vias modulares) para não furar asfalto. */
+/* NEON COAST — margem e mato dos corpos d'água.
+   A lâmina, o recorte e o nível ficam no Water Body System (water-bodies.js).
+   Roda depois das vias para o mato não nascer no asfalto. */
 'use strict';
 const InlandWater = (() => {
   if (!SceneRuntime.city || typeof WORLD_HEIGHTFIELD === 'undefined' || !WORLD_HEIGHTFIELD) {
@@ -8,163 +8,11 @@ const InlandWater = (() => {
   }
   if (/[?&]noinland=1(?:&|$)/.test(location.search)) return { lakes: [], rivers: [], ready: false };
 
-  /* sítios da Ilha do Vale do Sul — flat perto de Mandirituba / Curitiba (amostrado no heightfield) */
-  const LAGOS = [
-    { id: 'lago-mandirituba', x: 104, z: 2010, rx: 48, rz: 32, depth: 2.6, name: 'Lago Mandirituba' },
-    { id: 'lago-curitiba', x: 344, z: 680, rx: 56, rz: 38, depth: 2.4, name: 'Lago Curitiba' }
-  ];
-  const RIOS = [
-    {
-      id: 'rio-mandiri',
-      name: 'Córrego Mandiri',
-      halfW: 7.5,
-      depth: 1.9,
-      path: [
-        [40, 2088], [55, 2060], [72, 2036], [88, 2020], [104, 2010]
-      ]
-    }
-  ];
-
-  const lakes = [], rivers = [];
-  const matLago = (() => {
-    const m = (typeof waterMat !== 'undefined' ? waterMat.clone() : new THREE.MeshStandardMaterial({
-      color: 0x2a6f84, roughness: 0.22, metalness: 0.06, transparent: true, opacity: 0.9, depthWrite: false
-    }));
-    m.color.setHex(0x2a7086);
-    m.opacity = 0.9;
-    m.transparent = true;
-    m.depthWrite = false;
-    if (m.normalScale) m.normalScale.set(0.42, 0.42);
-    m.onBeforeCompile = () => {};
-    m.customProgramCacheKey = () => 'inland-lago-v1';
-    return m;
-  })();
-  const matRio = matLago.clone();
-  matRio.color.setHex(0x356a5e);
-  matRio.customProgramCacheKey = () => 'inland-rio-v1';
+  const built = (typeof WaterBodies !== 'undefined' && WaterBodies.mount) ? WaterBodies.mount() : { lakes: [], rivers: [], ready: false, stats: {} };
+  const lakes = built.lakes || [], rivers = built.rivers || [];
 
   function naVia(x, z) {
     try { return typeof roadSurfaceAt === 'function' && !!roadSurfaceAt(x, z); } catch (e) { return false; }
-  }
-  function elipse(dx, dz, rx, rz) {
-    const u = dx / rx, v = dz / rz;
-    return Math.hypot(u, v);
-  }
-  function carveCell(ix, iz, targetY, weight) {
-    if (weight <= 0) return;
-    const i = iz * W1 + ix;
-    const y = HG[i];
-    if (!(y > WL + 0.4)) return;
-    const x = X0 + ix * CS, z = Z0 + iz * CS;
-    if (naVia(x, z)) return;
-    HG[i] = lerp(y, targetY, clamp(weight, 0, 1));
-  }
-  function bboxAtualizar(x0, z0, x1, z1, acc) {
-    acc.x0 = Math.min(acc.x0, x0); acc.z0 = Math.min(acc.z0, z0);
-    acc.x1 = Math.max(acc.x1, x1); acc.z1 = Math.max(acc.z1, z1);
-  }
-
-  function escavarLago(site) {
-    const { x: cx, z: cz, rx, rz, depth } = site;
-    const h0 = Hq(cx, cz);
-    if (!(h0 > WL + 3)) return null;
-    const waterY = h0 - depth * 0.55;
-    const bedY = waterY - depth * 0.55;
-    const acc = { x0: cx, z0: cz, x1: cx, z1: cz };
-    const ix0 = Math.max(1, Math.floor((cx - rx * 1.35 - X0) / CS));
-    const ix1 = Math.min(NX - 1, Math.ceil((cx + rx * 1.35 - X0) / CS));
-    const iz0 = Math.max(1, Math.floor((cz - rz * 1.35 - Z0) / CS));
-    const iz1 = Math.min(NZ - 1, Math.ceil((cz + rz * 1.35 - Z0) / CS));
-    for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-      const x = X0 + ix * CS, z = Z0 + iz * CS;
-      const e = elipse(x - cx, z - cz, rx, rz);
-      if (e > 1.32) continue;
-      const w = e < 1 ? 1 - e * e : 1 - smooth(1, 1.32, e);
-      const target = e < 0.92 ? bedY : lerp(h0, waterY + 0.15, 1 - (e - 0.92) / 0.4);
-      carveCell(ix, iz, target, w);
-      bboxAtualizar(x, z, x, z, acc);
-    }
-    if (typeof terrenoAtualizarRegiao === 'function') {
-      terrenoAtualizarRegiao(ix0, ix1, iz0, iz1);
-    }
-    const g = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2);
-    const mesh = new THREE.Mesh(g, matLago);
-    mesh.scale.set(rx * 0.96, 1, rz * 0.96);
-    mesh.position.set(cx, waterY, cz);
-    mesh.renderOrder = 1;
-    mesh.name = site.id;
-    scene.add(mesh);
-    const rec = { ...site, waterY, bedY, mesh, h0 };
-    lakes.push(rec);
-    return rec;
-  }
-
-  function escavarRio(rio) {
-    const pts = rio.path;
-    if (!pts || pts.length < 2) return null;
-    const acc = { x0: 1e9, z0: 1e9, x1: -1e9, z1: -1e9 };
-    let waterY = 0, nY = 0;
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [x0, z0] = pts[s], [x1, z1] = pts[s + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0) || 1;
-      const steps = Math.max(4, Math.ceil(len / (CS * 0.55)));
-      const nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps, cx = lerp(x0, x1, t), cz = lerp(z0, z1, t);
-        const h = Hq(cx, cz);
-        if (!(h > WL + 2)) continue;
-        const localWater = h - rio.depth * 0.5;
-        waterY += localWater; nY++;
-        const bed = localWater - rio.depth * 0.45;
-        const half = rio.halfW;
-        const ix0 = Math.max(1, Math.floor((cx - half * 1.5 - X0) / CS));
-        const ix1 = Math.min(NX - 1, Math.ceil((cx + half * 1.5 - X0) / CS));
-        const iz0 = Math.max(1, Math.floor((cz - half * 1.5 - Z0) / CS));
-        const iz1 = Math.min(NZ - 1, Math.ceil((cz + half * 1.5 - Z0) / CS));
-        for (let iz = iz0; iz <= iz1; iz++) for (let ix = ix0; ix <= ix1; ix++) {
-          const x = X0 + ix * CS, z = Z0 + iz * CS;
-          const along = (x - cx) * ((x1 - x0) / len) + (z - cz) * ((z1 - z0) / len);
-          if (Math.abs(along) > CS * 0.7) continue;
-          const lat = (x - cx) * nx + (z - cz) * nz;
-          const e = Math.abs(lat) / half;
-          if (e > 1.35) continue;
-          const w = e < 1 ? 1 - e * e : 1 - smooth(1, 1.35, e);
-          carveCell(ix, iz, e < 0.85 ? bed : lerp(h, localWater + 0.1, 0.7), w);
-          bboxAtualizar(x, z, x, z, acc);
-        }
-      }
-    }
-    if (acc.x0 > acc.x1) return null;
-    const ix0 = Math.max(0, Math.floor((acc.x0 - X0) / CS) - 1);
-    const ix1 = Math.min(NX, Math.ceil((acc.x1 - X0) / CS) + 1);
-    const iz0 = Math.max(0, Math.floor((acc.z0 - Z0) / CS) - 1);
-    const iz1 = Math.min(NZ, Math.ceil((acc.z1 - Z0) / CS) + 1);
-    if (typeof terrenoAtualizarRegiao === 'function') terrenoAtualizarRegiao(ix0, ix1, iz0, iz1);
-    waterY = nY ? waterY / nY : Hq(pts[0][0], pts[0][1]) - 1;
-    /* malha em faixa: quads ao longo do path */
-    const pos = [], idx = [], half = rio.halfW * 0.9;
-    let vi = 0;
-    for (let s = 0; s < pts.length - 1; s++) {
-      const [x0, z0] = pts[s], [x1, z1] = pts[s + 1];
-      const len = Math.hypot(x1 - x0, z1 - z0) || 1;
-      const nx = -(z1 - z0) / len, nz = (x1 - x0) / len;
-      const y0 = Math.min(Hq(x0, z0), waterY) + 0.02, y1 = Math.min(Hq(x1, z1), waterY) + 0.02;
-      pos.push(x0 + nx * half, y0, z0 + nz * half, x0 - nx * half, y0, z0 - nz * half,
-        x1 + nx * half, y1, z1 + nz * half, x1 - nx * half, y1, z1 - nz * half);
-      idx.push(vi, vi + 1, vi + 2, vi + 1, vi + 3, vi + 2);
-      vi += 4;
-    }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    const mesh = new THREE.Mesh(g, matRio);
-    mesh.renderOrder = 1;
-    mesh.name = rio.id;
-    scene.add(mesh);
-    const rec = { ...rio, waterY, mesh };
-    rivers.push(rec);
-    return rec;
   }
 
   function clutterMargem(lake) {
@@ -273,19 +121,20 @@ const InlandWater = (() => {
     return { n };
   }
 
-  const stats = { lakes: 0, rivers: 0, clutter: [], roadside: null };
-  for (const L of LAGOS) {
-    const rec = escavarLago(L);
-    if (rec) {
-      stats.lakes++;
-      stats.clutter.push({ id: L.id, ...clutterMargem(rec) });
-    }
-  }
-  for (const R of RIOS) {
-    if (escavarRio(R)) stats.rivers++;
+  const stats = {
+    lakes: lakes.length,
+    rivers: rivers.length,
+    clutter: [],
+    roadside: null,
+    water: built.stats || null,
+    connectivity: built.connectivity || []
+  };
+  for (const L of lakes) {
+    if (!(L.rx > 4)) continue;
+    stats.clutter.push({ id: L.id, ...clutterMargem(L) });
   }
   stats.roadside = matoBeiraVia();
 
   window.INLAND_WATER_STAT = stats;
-  return { lakes, rivers, ready: true, stats };
+  return { lakes, rivers, ready: !!built.ready, stats, connectivity: built.connectivity || [] };
 })();
