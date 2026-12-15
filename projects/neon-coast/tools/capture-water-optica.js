@@ -149,59 +149,59 @@ app.whenReady().then(async () => {
         if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x, c.y + 1.35, c.maxZ - 1.1);
-          camera.lookAt(c.x, c.y - 0.45, c.maxZ - 4.4);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 3);
+          camera.position.set(c.x - 2, c.y + 1.55, c.maxZ - 1.2);
+          camera.lookAt(c.x + 1.5, c.y - 0.75, c.maxZ - 3.5);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 2.4);
         };
       `), 70);
-      await png('raso-fundo.png');
+      await png('cristal-raso.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x + 3, c.y + 1.2, c.maxZ - 1.6);
-          camera.lookAt(c.x + 4, c.y - 0.55, c.maxZ - 4.6);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 3.5, c.y, c.maxZ - 3.2);
+          camera.position.set(c.x + 2, c.y + 1.7, c.maxZ - 1.0);
+          camera.lookAt(c.x + 6, c.y - 1.15, c.maxZ - 4.2);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 4, c.y, c.maxZ - 2.6);
         };
       `));
-      await png('causticas-perto.png');
+      await png('refracao-fundo.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x, c.y + 0.9, c.z + 2);
-          camera.lookAt(c.x, c.y - 0.35, c.z - 1.2);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z);
+          camera.position.set(c.x, c.y + 0.42, c.maxZ - 8);
+          camera.lookAt(c.x, c.y + 0.36, c.z - 20);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z - 6);
         };
       `));
-      await png('fresnel-baixo.png');
+      await png('fresnel-ceu.png');
 
       await pose(aim(`
         const c = window.__wbCentro('lago');
-        const L = { x: c.x, waterY: c.y, z: c.z };
+        const L = { x: c.x, waterY: c.y, z: c.maxZ - 3.2 };
         const sx = typeof sunDir !== 'undefined' ? sunDir.x : -0.3;
         const sy = typeof sunDir !== 'undefined' ? Math.abs(sunDir.y) : 0.84;
         const sz = typeof sunDir !== 'undefined' ? sunDir.z : 0.45;
         const len = Math.hypot(sx, sy, sz) || 1;
         const vx = sx / len, vy = -sy / len, vz = sz / len;
         window.__camHook = () => {
-          const dist = 8;
+          const dist = 5.4;
           camera.position.set(L.x - vx * dist, L.waterY - vy * dist, L.z - vz * dist);
           camera.lookAt(L.x, L.waterY, L.z);
           if (typeof camTarget !== 'undefined') camTarget.set(L.x, L.waterY, L.z);
         };
       `));
-      await png('glitter-sol.png');
+      await png('glitter-fino.png');
 
       await pose(aim(`
-        const c = window.__wbCentro('corrego');
+        const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(c.x, c.y + 1.35, c.z + 1.2);
-          camera.lookAt(c.x + 0.8, c.y - 0.4, c.z - 1.4);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 0.4, c.y, c.z);
+          camera.position.set(c.x + 1, c.y + 1.25, c.maxZ - 1.7);
+          camera.lookAt(c.x + 3, c.y - 0.55, c.maxZ - 3.4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 2, c.y, c.maxZ - 2.6);
         };
-      `), 36);
-      await png('corrego-perto.png');
+      `));
+      await png('caustica-luz.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -251,7 +251,7 @@ app.whenReady().then(async () => {
           shaderErr
         };
       })()`);
-      const names = ['raso-fundo.png', 'causticas-perto.png', 'fresnel-baixo.png', 'glitter-sol.png', 'corrego-perto.png'];
+      const names = ['cristal-raso.png', 'refracao-fundo.png', 'fresnel-ceu.png', 'caustica-luz.png', 'glitter-fino.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;

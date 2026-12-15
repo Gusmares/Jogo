@@ -1,6 +1,6 @@
 /* NEON COAST — Water Body System (corpos d'água da ilha).
    Malha local, recorte de margem, exclusão, splines, nível independente, LOD e descarte de tiles.
-   Óptica: transmissão da cena, absorção (Beer-Lambert), cáustica, refração, Fresnel, turbidez e glitter.
+   Óptica: transmissão, absorção fraca (âmbar/verde), refração, Fresnel do céu da cena, cáustica e glitter. Sem albedo azul.
    A cena é desenhada sem a água; um blit copia cor+profundidade e só a malha da água entra de novo.
    Não altera o shader/material do solo. ?nowaterbodies=1 desliga.
    Próxima leva: nível em declive, espuma de fluxo, reflexo da cena (espelho), sombra projetada na água. */
@@ -33,19 +33,22 @@ try { WaterBodies = (() => {
     varying vec2 vFlow;
     varying vec3 vTint;
     varying vec3 vWorld;
+    varying vec2 vGrad;
     void main() {
       vDepth = aDepth;
       vFlow = aFlow;
       vTint = aTint;
       vec3 p = position;
-      float amp = mix(0.02, 0.07, clamp(aDepth / 1.35, 0.0, 1.0));
+      float amp = mix(0.06, 0.16, clamp(aDepth / 1.2, 0.0, 1.0));
       float spd = length(aFlow);
       vec2 dir = spd > 0.05 ? aFlow : vec2(0.72, 0.28);
       vec2 side = vec2(-dir.y, dir.x);
       float along = dot(p.xz, dir);
       float crossw = dot(p.xz, side);
-      p.y += sin(along * 0.62 + uWbTime * (0.85 + spd * 1.8)) * amp;
-      p.y += sin(crossw * 0.91 - uWbTime * 0.62 + along * 0.17) * amp * 0.48;
+      float w1 = along * 0.9 + uWbTime * (0.9 + spd * 1.6);
+      float w2 = crossw * 1.35 - uWbTime * 0.75 + along * 0.22;
+      p.y += sin(w1) * amp + sin(w2) * amp * 0.62;
+      vGrad = cos(w1) * amp * dir * 0.9 + cos(w2) * amp * 0.62 * (side * 1.35 + dir * 0.22);
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
@@ -57,6 +60,7 @@ try { WaterBodies = (() => {
     varying vec2 vFlow;
     varying vec3 vTint;
     varying vec3 vWorld;
+    varying vec2 vGrad;
     uniform vec3 uSunDir;
     uniform vec3 uSunColor;
     uniform vec3 uFogColor;
@@ -77,30 +81,30 @@ try { WaterBodies = (() => {
       return uLinear > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
     }
     float wbCaustic(vec2 p) {
-      vec2 q = p + vec2(sin(p.y * 1.6 + uWbTime * 0.65), cos(p.x * 1.4 - uWbTime * 0.5)) * 0.4;
-      float a = sin(q.x * 3.1) * sin(q.y * 2.7);
-      float b = sin((q.x + q.y) * 4.6 + uWbTime * 0.8);
-      return clamp(pow(1.0 - abs(a), 4.0) * 0.75 + pow(1.0 - abs(b), 7.0), 0.0, 1.0);
+      vec2 q = p + vec2(sin(p.y * 0.85 + uWbTime * 0.32), cos(p.x * 0.7 - uWbTime * 0.26)) * 0.4;
+      float n1 = sin(dot(q, vec2(1.55, 0.48)) + uWbTime * 0.4);
+      float n2 = sin(dot(q, vec2(-0.42, 1.62)) - uWbTime * 0.3);
+      float web = smoothstep(0.2, 0.0, abs(n1 + n2 * 0.62));
+      float web2 = smoothstep(0.16, 0.0, abs(n1 * 0.75 - n2));
+      return clamp(max(web, web2 * 0.8), 0.0, 1.0);
     }
     void main() {
-      float hx = cos(vWorld.x * 1.6 + uWbTime * 1.25) * 0.055 + cos(vWorld.z * 0.7 - uWbTime * 0.4) * 0.03;
-      float hz = cos(vWorld.z * 1.45 - uWbTime * 1.05) * 0.055 + sin(vWorld.x * 0.55 + uWbTime * 0.55) * 0.03;
-      vec3 n = normalize(vec3(-hx, 1.0, -hz));
+      vec3 n = normalize(vec3(-vGrad.x, 1.0, -vGrad.y));
       if (vDepth < 0.012) discard;
       vec3 viewDir = normalize(uCameraPos - vWorld);
       float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
-      float F = 0.02 + 0.98 * pow(1.0 - ndv, 5.0);
+      float F = 0.02 + 0.98 * pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 5.0);
       vec3 L = normalize(uSunDir);
       float sunUp = smoothstep(0.0, 0.16, L.y);
       float river = clamp(length(vFlow) * 3.0, 0.0, 1.0);
-      float geoThick = max(vDepth, 0.02) / max(ndv, 0.32);
+      float geoThick = max(vDepth, 0.02) / max(ndv, 0.35);
       float thick = geoThick;
       vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
       vec3 viewN = normalize(mat3(viewMatrix) * n);
-      vec2 offset = clamp(viewN.xy * 0.05 * clamp(thick, 0.15, 1.6) * (0.25 + 0.75 * (1.0 - F)), vec2(-0.05), vec2(0.05));
-      vec3 shallowCol = vTint * vec3(1.35, 1.55, 1.22);
-      vec3 deepCol = vTint * vec3(0.16, 0.30, 0.36);
-      vec3 bottom = mix(shallowCol, deepCol, smoothstep(0.15, 2.5, vDepth));
+      float fres = smoothstep(0.42, 0.62, F);
+      vec2 offset = viewN.xy * (0.55 + 0.4 * clamp(thick, 0.0, 1.8)) * (0.4 + 0.6 * (1.0 - fres));
+      offset = clamp(offset, vec2(-0.11), vec2(0.11));
+      vec3 bottom = vec3(0.15, 0.16, 0.09);
       if (uGrab > 0.5) {
         vec2 uvr = clamp(uv + offset, vec2(0.002), vec2(0.998));
         if (uDepthOk > 0.5) {
@@ -110,45 +114,46 @@ try { WaterBodies = (() => {
             float sceneView = wbViewZ(sz);
             float waterView = wbViewZ(gl_FragCoord.z);
             float optical = max(waterView - sceneView, 0.0);
-            if (optical > 0.05) thick = min(optical, geoThick * 1.35 + 0.3);
+            if (optical > 0.04) thick = min(optical, geoThick * 1.35 + 0.2);
           }
         }
         bottom = texture2D(uScene, uvr).rgb;
       }
-      thick = clamp(thick, 0.0, 5.0);
-      vec3 sigmaA = mix(vec3(0.50, 0.11, 0.04), vec3(0.32, 0.16, 0.09), river);
+      thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
+      vec3 sigmaA = mix(vec3(0.08, 0.05, 0.18), vec3(0.14, 0.10, 0.12), river);
       vec3 T = exp(-sigmaA * thick);
-      vec3 veil = mix(vec3(0.84, 0.96, 1.06), vec3(0.97, 0.93, 0.80), river);
-      vec3 col = bottom * T * mix(vec3(1.0), veil, mix(0.32, 0.12, river) * (1.0 - F));
-      vec3 milk = uLinear > 0.5
-        ? mix(vec3(0.012, 0.055, 0.16), vec3(0.34, 0.28, 0.14), river)
-        : mix(vec3(0.10, 0.34, 0.58), vec3(0.64, 0.54, 0.34), river);
-      float scatK = mix(0.36, 2.1, river);
-      float scatAmt = 1.0 - exp(-scatK * thick);
-      col = mix(col, milk, scatAmt * (0.5 + 0.5 * sunUp) * (1.0 - F * 0.35));
-      vec2 cp = vWorld.xz * 0.62;
-      float cau = pow(clamp(wbCaustic(cp) * 0.7 + wbCaustic(cp * 1.8 + 0.8) * 0.55, 0.0, 1.0), 2.2);
-      float cauMask = sunUp * (1.0 - smoothstep(0.12, 0.7, F)) * exp(-thick * 0.55) * mix(1.0, 0.22, river);
-      vec3 cauLight = uLinear > 0.5 ? vec3(0.42, 0.5, 0.32) : vec3(0.7, 0.8, 0.5);
+      vec3 col = bottom * T;
+      vec3 haze = uLinear > 0.5 ? vec3(0.05, 0.042, 0.024) : vec3(0.30, 0.26, 0.18);
+      float scatK = mix(0.18, 0.7, river);
+      col += haze * (1.0 - exp(-scatK * thick)) * sunUp * (1.0 - fres);
+      vec2 cp = vWorld.xz * 1.7 + vGrad * 0.8;
+      float cau = wbCaustic(cp);
+      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.22) * mix(1.0, 0.5, river);
+      vec3 cauLight = uLinear > 0.5 ? vec3(0.85, 0.9, 0.55) : vec3(0.9, 0.95, 0.65);
+      col *= 1.0 + 1.8 * cau * cauMask;
       col += cauLight * cau * cauMask;
-      float mote = fract(sin(dot(floor(vWorld.xz * 3.2 + vec2(uWbTime * 0.18, -uWbTime * 0.12)), vec2(127.1, 311.7))) * 43758.5453);
-      col += milk * smoothstep(0.8, 0.97, mote) * river * 0.45 * (1.0 - F);
-      float shore = (1.0 - smoothstep(0.02, 0.18, vDepth)) * (0.5 + 0.5 * sin(vWorld.x * 2.4 + vWorld.z * 1.7 + uWbTime * 1.5));
-      vec3 foam = uLinear > 0.5 ? vec3(0.45, 0.52, 0.50) : vec3(0.9, 0.94, 0.92);
-      col = mix(col, foam, shore * 0.28 * (1.0 - F));
-      vec3 sky = uLinear > 0.5 ? vec3(0.26, 0.46, 0.82) : vec3(0.62, 0.78, 0.98);
-      float ndh = max(dot(reflect(-L, n), viewDir), 0.0);
-      float spec = pow(ndh, 56.0);
-      float cell = fract(sin(dot(floor(vWorld.xz * 8.0 + uWbTime * vec2(0.7, -0.4)), vec2(12.9898, 78.233))) * 43758.5453);
-      float glint = smoothstep(0.88, 0.985, cell) * pow(ndh, 18.0);
-      float glitter = (spec * 0.85 + glint * 1.8) * sunUp;
-      vec3 sunC = uLinear > 0.5 ? vec3(1.05, 0.88, 0.5) : vec3(1.05, 0.92, 0.62);
-      vec3 outc = mix(col, sky, smoothstep(0.06, 0.58, F));
-      outc += sunC * glitter;
-      float dist = length(uCameraPos - vWorld);
-      float fogF = clamp((dist - 120.0) / 800.0, 0.0, 1.0);
-      outc = mix(outc, uLinear > 0.5 ? sky * 0.8 : uFogColor, fogF * 0.25);
-      float alpha = uGrab > 0.5 ? 1.0 : mix(0.38, 0.78, smoothstep(0.05, 1.4, vDepth));
+      vec3 nRefl = normalize(n + vec3(
+        sin(vWorld.x * 1.25 + uWbTime * 0.7) * 0.16,
+        0.0,
+        sin(vWorld.z * 1.05 - uWbTime * 0.55) * 0.16
+      ));
+      vec3 refl = reflect(-viewDir, nRefl);
+      float mirrored = clamp(1.0 - uv.y, 0.55, 0.98);
+      vec2 skyUv = clamp(vec2(uv.x + refl.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
+      vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : uFogColor;
+      float mx = sin(vWorld.x * 9.0 + uWbTime * 1.6) * 0.045;
+      float mz = sin(vWorld.z * 8.2 - uWbTime * 1.3) * 0.045;
+      vec3 nSpec = normalize(vec3(-vGrad.x - mx, 1.0, -vGrad.y - mz));
+      float ndh = max(dot(reflect(-L, nSpec), viewDir), 0.0);
+      vec2 gv = vWorld.xz * 9.0 + uWbTime * vec2(0.12, -0.08);
+      vec2 fid = floor(gv);
+      vec2 f = fract(gv) - 0.5;
+      float hsh = fract(sin(dot(fid, vec2(127.1, 311.7))) * 43758.5453);
+      float spark = smoothstep(0.2, 0.02, length(f)) * step(0.94, hsh) * pow(ndh, 6.0);
+      vec3 sunC = uLinear > 0.5 ? vec3(1.45, 1.15, 0.62) : vec3(1.05, 0.92, 0.62);
+      vec3 outc = mix(col, reflected, fres);
+      outc += sunC * spark * sunUp * 4.0;
+      float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
   `;
