@@ -57,7 +57,8 @@ function updateFootBody(dt,rt){
   if(typeof Balance!=='undefined'&&Balance.playerTerrain(dt,spd))return;      // ladeira muito íngreme em velocidade: tropeça (balance.js)
   if(stunned&&player.grabbedBy)player.h=Locomotion.turnTo(player.h,Math.atan2(player.grabbedBy.x-player.x,player.grabbedBy.z-player.z),8,dt);
   player.phase+=spd*dt*2.4;animPerson(player.mesh,player.phase,Math.min(spd/6,1)*0.9);
-  const wy=(player.y<gy+0.3&&gy<wlP)?Math.min(0.55,0.15+(wlP-gy)*0.8):0;
+  const naAgua=typeof WaterBodies!=='undefined'&&WaterBodies.flutua&&WaterBodies.flutua(player,dt,gy);
+  const wy=naAgua?0:((player.y<gy+0.3&&gy<wlP)?Math.min(0.55,0.15+(wlP-gy)*0.8):0);
   const jit=stunned?(Math.random()-0.5)*0.18:0;
   player.mesh.rotation.x=0;player.mesh.position.set(player.x+jit,player.y-wy,player.z+jit);player.mesh.rotation.y=player.h;
   if(IA&&!IA.walking&&Interactions.game.session)Interactions.game.post(dt);          // objeto carregado acompanha a posição nova (interactions.js)

@@ -30,6 +30,7 @@ try { WaterBodies = (() => {
     attribute vec3 aTint;
     uniform float uWbTime;
     uniform vec2 uWind;
+    uniform vec4 uRipple;
     varying float vDepth;
     varying vec2 vFlow;
     varying vec3 vTint;
@@ -71,9 +72,20 @@ try { WaterBodies = (() => {
       vec3 disp = vec3(steep * A0 * travel.x * c0, A0 * s0, steep * A0 * travel.y * c0);
       disp += vec3(steep * A1 * d1.x * c1, A1 * s1, steep * A1 * d1.y * c1);
       disp += vec3(steep * A2 * d2.x * c2, A2 * s2, steep * A2 * d2.y * c2);
-      p += disp * smoothstep(0.02, 0.38, aDepth);
+      float damp = smoothstep(0.02, 0.38, aDepth);
+      p += disp * damp;
+      float rd = length(p.xz - uRipple.xy);
+      float aten = 1.0 - smoothstep(0.45, max(uRipple.w, 0.5), rd);
+      float aten2 = 1.0 - smoothstep(0.3, max(uRipple.w, 0.5) * 0.62, rd);
+      float onda = sin(rd * 4.2 - uWbTime * 5.4) * uRipple.z * aten;
+      onda += sin(rd * 9.2 - uWbTime * 8.1) * uRipple.z * 0.42 * aten2;
+      p.y += onda;
       vEta = s0;
       vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
+      if (rd > 0.08 && uRipple.z > 0.001) {
+        float cs = cos(rd * 4.2 - uWbTime * 5.4) * 4.2 * uRipple.z * aten;
+        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 0.35;
+      }
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
@@ -192,6 +204,7 @@ try { WaterBodies = (() => {
     uniforms: {
       uWbTime: { value: 0 },
       uWind: { value: new THREE.Vector2(3.9, -1.7) },
+      uRipple: { value: new THREE.Vector4(0, 0, 0, 5.4) },
       uSunDir: { value: new THREE.Vector3(0.35, 0.85, 0.25) },
       uSunColor: { value: new THREE.Color(1, 0.96, 0.88) },
       uFogColor: { value: new THREE.Color(0.55, 0.72, 0.82) },
@@ -868,14 +881,97 @@ try { WaterBodies = (() => {
     };
   }
   function levelAt(x, z) {
+    const b = corpoEm(x, z);
+    return b ? b.level : null;
+  }
+  function corpoEm(x, z) {
     let best = null;
     for (let i = 0; i < state.bodies.length; i++) {
       const b = state.bodies[i];
       if (excluido(x, z, b) || !dentro(x, z, b)) continue;
       if (Hq(x, z) >= b.level - 0.05) continue;
-      if (best == null || b.level > best) best = b.level;
+      if (!best || b.level > best.level) best = b;
     }
     return best;
+  }
+  function degrau(a, b, x) {
+    const t = Math.max(0, Math.min(1, (x - a) / (b - a || 1e-4)));
+    return t * t * (3 - 2 * t);
+  }
+  const ripple = { x: 0, z: 0, amp: 0, raio: 5.4 };
+  function atualizarRipple() {
+    ripple.amp = 0;
+    if (typeof player === 'undefined' || !player || player.car) return;
+    if (!corpoEm(player.x, player.z)) return;
+    ripple.x = player.x;
+    ripple.z = player.z;
+    const v = Math.hypot(player.vx || 0, player.vz || 0);
+    ripple.amp = Math.min(0.12, 0.09 + v * 0.01);
+  }
+  function rippleY(x, z) {
+    if (ripple.amp < 0.001) return 0;
+    const dx = x - ripple.x, dz = z - ripple.z, rd = Math.hypot(dx, dz);
+    const aten = 1 - degrau(0.45, Math.max(ripple.raio, 0.5), rd);
+    const aten2 = 1 - degrau(0.3, Math.max(ripple.raio, 0.5) * 0.62, rd);
+    const t = mat.uniforms.uWbTime.value;
+    return Math.sin(rd * 4.2 - t * 5.4) * ripple.amp * aten + Math.sin(rd * 9.2 - t * 8.1) * ripple.amp * 0.42 * aten2;
+  }
+  function superficie(x, z) {
+    const body = corpoEm(x, z);
+    if (!body) return null;
+    const flow = fluxo(x, z, body);
+    const fl = Math.hypot(flow[0], flow[1]);
+    const river = Math.max(0, Math.min(1, fl * 3));
+    const wind = mat.uniforms.uWind.value;
+    const wsp = Math.hypot(wind.x, wind.y);
+    let wx = 0.86, wz = -0.37;
+    if (wsp > 0.15) { wx = wind.x / wsp; wz = wind.y / wsp; }
+    const fx = fl > 0.04 ? flow[0] / fl : wx;
+    const fz = fl > 0.04 ? flow[1] / fl : wz;
+    let tx = wx * (1 - river) + fx * river;
+    let tz = wz * (1 - river) + fz * river;
+    const tl = Math.hypot(tx, tz) || 1;
+    tx /= tl; tz /= tl;
+    const sx = -tz, sz = tx;
+    const n1x = tx * 0.86 + sx * 0.5, n1z = tz * 0.86 + sz * 0.5;
+    const l1 = Math.hypot(n1x, n1z) || 1;
+    const d1x = (n1x / l1) * (1 - river * 0.72) + tx * river * 0.72;
+    const d1z = (n1z / l1) * (1 - river * 0.72) + tz * river * 0.72;
+    const ld1 = Math.hypot(d1x, d1z) || 1;
+    const n2x = tx * 0.78 - sx * 0.42, n2z = tz * 0.78 - sz * 0.42;
+    const l2 = Math.hypot(n2x, n2z) || 1;
+    const d2x = (n2x / l2) * (1 - river * 0.72) + tx * river * 0.72;
+    const d2z = (n2z / l2) * (1 - river * 0.72) + tz * river * 0.72;
+    const ld2 = Math.hypot(d2x, d2z) || 1;
+    const gust = Math.max(0.4, Math.min(1.25, wsp / 5.5));
+    const pace = 0.9 + (1.35 - 0.9) * Math.max(0, Math.min(1, wsp / 9));
+    const ampK = (1 + (0.38 - 1) * river) * gust;
+    const k0 = 1.12, k1 = 2.05, k2 = 3.35;
+    const A0 = 0.09 * ampK, A1 = 0.048 * ampK, A2 = 0.022 * ampK;
+    const t = mat.uniforms.uWbTime.value;
+    const w0 = Math.sqrt(9.81 * k0) * pace;
+    const w1 = Math.sqrt(9.81 * k1) * pace;
+    const w2 = Math.sqrt(9.81 * k2) * pace;
+    const ph0 = k0 * (tx * x + tz * z) - w0 * t;
+    const ph1 = k1 * (d1x / ld1 * x + d1z / ld1 * z) - w1 * t;
+    const ph2 = k2 * (d2x / ld2 * x + d2z / ld2 * z) - w2 * t;
+    const depth = Math.max(0, body.level - Hq(x, z));
+    const damp = degrau(0.02, 0.38, depth);
+    const y = body.level + (A0 * Math.sin(ph0) + A1 * Math.sin(ph1) + A2 * Math.sin(ph2)) * damp + rippleY(x, z);
+    return { y: y, level: body.level, depth: depth, id: body.id };
+  }
+  function flutua(quem, dt, chao) {
+    if (!quem || quem.car) return false;
+    atualizarRipple();
+    const s = superficie(quem.x, quem.z);
+    if (!s) return false;
+    const alvo = Math.max(chao, s.y - 1.18);
+    if (quem.y > alvo + 0.4 && (quem.vy || 0) > 0.4) return true;
+    const k = 1 - Math.exp(-Math.max(0.016, dt || 0.016) / 0.2);
+    quem.y += (alvo - quem.y) * k;
+    if (Math.abs(quem.y - alvo) < 0.08) quem.vy = 0;
+    else if ((quem.vy || 0) < 0) quem.vy *= 0.25;
+    return true;
   }
   function tick(cam) {
     if (!cam || !state.tiles.length) return;
@@ -903,6 +999,8 @@ try { WaterBodies = (() => {
     state.tilesVisible = vis;
     const u = mat.uniforms;
     u.uWbTime.value = typeof Env !== 'undefined' ? Env.t : performance.now() * 0.001;
+    atualizarRipple();
+    u.uRipple.value.set(ripple.x, ripple.z, ripple.amp, ripple.raio);
     if (mergulho() > 0.02 && typeof setCameraNear === 'function') setCameraNear(0.08);
     if (!optica.capimOk) ligarCapim();
     if (typeof Env !== 'undefined' && Env.windMean) {
@@ -1318,7 +1416,7 @@ try { WaterBodies = (() => {
   }
 
   return {
-    mount, aplicar, tick, levelAt, estado, malhas,
+    mount, aplicar, tick, levelAt, superficie, flutua, estado, malhas,
     get ready() { return state.ready; },
     get lakes() { return estado().lakes; },
     get rivers() { return estado().rivers; },

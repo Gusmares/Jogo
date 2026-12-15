@@ -146,33 +146,65 @@ app.whenReady().then(async () => {
       `;
       await pose(aim(`
         const L = WaterBodies.lakes[0];
-        if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
-        const c = window.__wbCentro('lago');
+        player.car = null;
+        player.dead = false;
+        player.x = L.x;
+        player.z = L.z + 6;
+        player.vx = player.vz = player.vy = 0;
+        if (player.mesh) player.mesh.visible = true;
+        const margem = (typeof cars !== 'undefined' && cars[0]) ? cars[0] : null;
+        window.__carroMargem = margem;
+        if (margem) { margem.ai = false; margem.speed = 0; }
         window.__camHook = () => {
-          camera.near = 0.06;
-          camera.fov = 65;
+          player.x = L.x;
+          player.z = L.z + 6;
+          player.vx = player.vz = 0;
+          const s = WaterBodies.superficie(player.x, player.z);
+          const y = s ? s.y : L.waterY;
+          if (margem) {
+            margem.ai = false;
+            margem.speed = 0;
+            margem.x = L.x - 14;
+            margem.z = L.z + (L.rz || 32) + 7;
+            const gy = Hq(margem.x, margem.z);
+            margem.y = gy;
+            if (margem.physics) { margem.physics.vy = 0; margem.physics.y = gy + ((margem.physics.cfg && margem.physics.cfg.cg) || 0.55); }
+            if (margem.mesh) margem.mesh.position.set(margem.x, gy + 0.06, margem.z);
+          }
+          camera.near = 0.2;
+          camera.fov = 36;
           camera.updateProjectionMatrix();
-          const y = c.y + 0.06;
-          const z = c.maxZ - 6;
-          camera.position.set(c.x, y, z);
-          camera.lookAt(c.x, y - 1.15, z - 24);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, y, z - 24);
+          camera.position.set(player.x + 4.8, y + 0.42, player.z + 0.15);
+          camera.lookAt(player.x, y + 0.02, player.z);
+          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y + 0.02, player.z);
         };
-      `), 36);
-      await png('travessia-linha.png');
+      `), 48);
+      const corpo = await win.webContents.executeJavaScript(`(() => {
+        const s = WaterBodies.superficie(player.x, player.z);
+        const fora = WaterBodies.superficie(player.x, player.z + 40);
+        const c = window.__carroMargem;
+        return JSON.stringify({ pe: player.y, superficie: s && s.y, fundo: s && (s.y - s.depth), imerso: s ? +(s.y - player.y).toFixed(2) : null, fora: fora, carroY: c && c.y, carroChao: c && Hq(c.x, c.z), ripple: WaterBodies.estado && null });
+      })()`);
+      console.log('CORPO ' + corpo);
+      await png('corpo-na-agua.png');
 
       await pose(aim(`
-        const c = window.__wbCentro('lago');
+        const L = WaterBodies.lakes[0];
         window.__camHook = () => {
-          camera.near = 0.5;
-          camera.fov = 50;
+          player.x = L.x;
+          player.z = L.z + 6;
+          player.vx = player.vz = 0;
+          const s = WaterBodies.superficie(player.x, player.z);
+          const y = s ? s.y : L.waterY;
+          camera.near = 0.15;
+          camera.fov = 42;
           camera.updateProjectionMatrix();
-          camera.position.set(c.x + 6, c.y + 7.5, c.maxZ + 18);
-          camera.lookAt(c.x - 6, c.y + 0.25, c.maxZ - 4);
-          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 1);
+          camera.position.set(player.x + 2.4, y + 0.55, player.z + 1.7);
+          camera.lookAt(player.x + 0.55, y - 0.04, player.z - 0.2);
+          if (typeof camTarget !== 'undefined') camTarget.set(player.x + 0.55, y - 0.04, player.z - 0.2);
         };
       `), 28);
-      await png('margem-molhada.png');
+      await png('ripple-corpo.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
@@ -223,7 +255,7 @@ app.whenReady().then(async () => {
           prova: window.__prova || null
         };
       })()`);
-      const names = ['travessia-linha.png', 'margem-molhada.png'];
+      const names = ['corpo-na-agua.png', 'ripple-corpo.png'];
       const files = names.map(n => {
         const p = shot(n);
         const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
