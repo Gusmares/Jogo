@@ -10,9 +10,9 @@ button, input, select { font: inherit; color: inherit; }
 button { background: var(--panel2); border: 1px solid var(--line2); border-radius: var(--r); padding: 5px 10px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 button:hover:not(:disabled) { border-color: #4a5563; background: #222833; }
 button:disabled { opacity: 0.4; cursor: default; }
-button.on, button.toggle.on { border-color: var(--acc); color: #fff; background: rgba(255, 46, 136, 0.14); }
-button.primary { background: var(--acc); border-color: var(--acc); color: #fff; font-weight: 600; }
-button.primary:hover:not(:disabled) { background: #ff4b99; }
+button.on, button.toggle.on { border-color: var(--acc); color: #fff; background: rgba(82, 224, 192, 0.14); }
+button.primary { background: var(--acc); border-color: var(--acc); color: #06231e; font-weight: 600; }
+button.primary:hover:not(:disabled) { background: #77f0d4; border-color: #77f0d4; }
 button.danger:hover:not(:disabled) { border-color: var(--bad); color: #ffb3b3; }
 button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 button.primary svg { fill: currentColor; stroke: none; }
@@ -158,7 +158,7 @@ body.ed-sk #edRight .ed-sec.grow h3 { display: none; }
 .ed-sk-scope { padding: 6px 8px; border-radius: var(--r); font-size: 11.5px; font-weight: 700; letter-spacing: 0.04em; border: 1px solid var(--line2); background: var(--panel2); color: var(--dim); }
 .ed-sk-scope:empty { display: none; }
 .ed-sk-scope.all { border-color: #3a6ea8; color: #9cc8f5; background: rgba(58, 110, 168, 0.14); }
-.ed-sk-scope.anim { border-color: var(--acc); color: #ffb3d4; background: rgba(255, 46, 136, 0.14); }
+.ed-sk-scope.anim { border-color: var(--acc); color: #baffef; background: rgba(82, 224, 192, 0.14); }
 .ed-sk-warn { margin-top: 5px; padding: 5px 8px; border-radius: var(--r); font-size: 11.5px; color: var(--acc2); background: rgba(255, 176, 46, 0.1); border: 1px solid rgba(255, 176, 46, 0.4); }
 .ed-sk-warn[hidden] { display: none; }
 .ed-sk-fields .ed-field { grid-template-columns: 78px 1fr; }
@@ -167,7 +167,7 @@ body.ed-sk #edRight .ed-sec.grow h3 { display: none; }
 .ed-sk-clips { max-height: 180px; }
 .ed-sk-clip { justify-content: flex-start; padding: 2px 6px; border-color: transparent; background: transparent; font-size: 12px; width: 100%; }
 .ed-sk-clip small { color: var(--faint); } .ed-sk-clip i { margin-left: auto; font-style: normal; color: var(--acc); }
-.ed-sk-clip.on { background: rgba(255, 46, 136, 0.14); border-color: var(--acc); color: #fff; }
+.ed-sk-clip.on { background: rgba(82, 224, 192, 0.14); border-color: var(--acc); color: #fff; }
 .ed-sk-sec { color: var(--faint); font-size: 11px; padding: 3px 2px; }
 .ed-sk-status { display: block; margin-top: 6px; font-size: 12px; color: var(--ok); } .ed-sk-status.dirty { color: var(--acc2); }
 #edSkBar { position: absolute; left: 10px; top: 10px; z-index: 3; pointer-events: none; padding: 5px 12px; border-radius: 16px; background: rgba(12, 14, 18, 0.88); border: 1px solid #3a6ea8; color: #cfe3f8; font-size: 12px; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -193,7 +193,7 @@ body.ed-ae #viewport canvas#c { cursor: grab; }
 #aeLeft h4 { margin: 0; font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--faint); }
 #aeLeft input[type=search] { width: 100%; } .ae-list { flex: 1; overflow: auto; min-height: 90px; background: var(--field); border: 1px solid var(--line); border-radius: var(--r); padding: 3px; }
 .ae-sec-t { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--faint); padding: 5px 4px 2px; } .ae-none { color: var(--faint); font-size: 11.5px; padding: 4px; }
-.ae-item { width: 100%; justify-content: flex-start; padding: 2px 6px; border-color: transparent; background: transparent; font-size: 12px; gap: 5px; } .ae-item small { margin-left: auto; color: var(--faint); font-size: 10.5px; } .ae-item.on { background: rgba(255, 46, 136, 0.14); border-color: var(--acc); color: #fff; }
+.ae-item { width: 100%; justify-content: flex-start; padding: 2px 6px; border-color: transparent; background: transparent; font-size: 12px; gap: 5px; } .ae-item small { margin-left: auto; color: var(--faint); font-size: 10.5px; } .ae-item.on { background: rgba(82, 224, 192, 0.14); border-color: var(--acc); color: #fff; }
 .ae-badge { font-style: normal; font-size: 9.5px; padding: 0 5px; border-radius: 8px; border: 1px solid var(--line2); color: var(--dim); } .ae-badge.sub { border-color: #3a6ea8; color: #9cc8f5; } .ae-badge.bad { border-color: var(--bad); color: #ffb3b3; }
 .ae-form { display: flex; flex-direction: column; gap: 4px; flex: none; } .ae-form input[type=text] { width: 100%; } .ae-lab { font-size: 11px; color: var(--dim); } .ae-fhead { display: flex; flex-direction: column; } .ae-fhead small { color: var(--faint); font: 11px var(--mono); }
 .ae-sub { font-size: 11.5px; color: #9cc8f5; background: rgba(58, 110, 168, 0.14); border: 1px solid #3a6ea8; border-radius: var(--r); padding: 4px 7px; }
@@ -1106,3 +1106,53 @@ body.ed-terrain #edInspector { overflow-x: hidden; }
 .ed-field > .ed-slider { min-width: 0; }
 .ed-slider input[type=range] { min-width: 0; width: 100%; }
 body.ed-terrain .ed-sv { flex: none; width: 46px; }
+
+/* —— JOG-9: chrome limpo (marca teal + toolbar ícone, sem rosa residual) —— */
+:root {
+  --acc: #52e0c0;
+  --acc2: #c7a875;
+  --acc-soft: rgba(82, 224, 192, .14);
+}
+.ed-mark {
+  color: #05251e;
+  background: linear-gradient(145deg, #71f0d0, #32bda5);
+  box-shadow: 0 3px 12px rgba(82, 224, 192, .18);
+}
+button.primary {
+  color: #06231e;
+  background: #52e0c0;
+  border-color: #52e0c0;
+  box-shadow: 0 4px 14px rgba(82, 224, 192, .16);
+}
+button.primary:hover:not(:disabled) {
+  color: #041a16;
+  background: #77f0d4;
+  border-color: #77f0d4;
+}
+button.on, button.toggle.on {
+  color: #dffff8;
+  background: rgba(82, 224, 192, .14);
+  border-color: rgba(82, 224, 192, .45);
+}
+/* Biblioteca: só 2 abas — grade de 3 colunas deixava buraco */
+#edLeft .ed-tabs { grid-template-columns: 1fr 1fr; }
+#edLeft .ed-tabs button { min-height: 44px; }
+/* Transformar: ícone + atalho (como Visualização compacta) */
+.ed-transform-tools button span { display: none; }
+.ed-transform-tools button { min-width: 34px; justify-content: center; padding: 4px 6px; }
+.ed-tool-label { opacity: .72; }
+/* Header menos alto; cena ganha pixels */
+#edApp { grid-template-rows: 74px minmax(0, 1fr) 26px; }
+#edTop { grid-template-rows: 38px 36px; padding: 0 10px; }
+.ed-topline { gap: 8px; }
+.ed-command-nav { gap: 2px; padding-left: 6px; }
+.ed-command-menu > summary { min-height: 28px; padding: 0 8px; font-size: 12px; }
+.ed-toolbar { gap: 5px; }
+.ed-toolbar-group { padding-right: 6px; }
+.ed-view-badge {
+  border-color: rgba(82, 224, 192, .35);
+  background: rgba(12, 22, 26, .78);
+}
+.ed-view-badge i { background: var(--acc); box-shadow: 0 0 8px rgba(82, 224, 192, .55); }
+.ed-panel-icon, .ed-sec-icon { color: var(--acc); background: var(--acc-soft); }
+#edStatus { border-top-color: #343941; }
