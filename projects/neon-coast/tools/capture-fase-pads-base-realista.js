@@ -137,5 +137,6 @@ app.whenReady().then(async () => {
     }
   });
 
-  win.loadURL('http://127.0.0.1:' + server.address().port + '/index.html?map=maps/vale-do-sul.json&test=-48,32,2064,200');
+  /* nossao: grain do SAO some no close; evidência da pele sem speckles de depth */
+  win.loadURL('http://127.0.0.1:' + server.address().port + '/index.html?map=maps/vale-do-sul.json&test=-48,32,2064,200&nossao=1');
 });

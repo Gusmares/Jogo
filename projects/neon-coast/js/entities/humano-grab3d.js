@@ -42,7 +42,43 @@ const HumanoGrab = (() => {
   }
 
   /* NÃO troca material do GLB por HumanoMat.pele — a base Grab3D é 1 malha multi-atlas;
-     forçar SSS na peça inteira deixa camisa/cabelo/pele no mesmo tom “barro”. */
+     forçar SSS na peça inteira deixa camisa/cabelo/pele no mesmo tom “barro”.
+     Tom: o atlas Meshy + saturação do post deixam a pele “laranja”; esfria e dessatura
+     um pouco no albedo (roupa/cabelo no mesmo atlas — leve de propósito). */
+  function toneAlbedo(shader) {
+    if (/uGrabTone/.test(shader.fragmentShader)) return;
+    shader.uniforms.uGrabTone = { value: new THREE.Vector3(0.86, 0.90, 0.98) };
+    shader.uniforms.uGrabSat = { value: 0.68 };
+    shader.uniforms.uGrabGrain = { value: 0.7 };
+    /* troca o sample do map por 5 taps (mata grain Meshy) + tom frio/dessat */
+    shader.fragmentShader =
+      'uniform vec3 uGrabTone;uniform float uGrabSat;uniform float uGrabGrain;\n' +
+      shader.fragmentShader.replace('#include <map_fragment>', `
+#ifdef USE_MAP
+{
+  vec2 _gt = vec2(1.0) / vec2(textureSize(map, 0));
+  vec4 _t0 = texture2D(map, vUv);
+  vec4 _tb = _t0
+    + texture2D(map, vUv + vec2(_gt.x, 0.0))
+    + texture2D(map, vUv - vec2(_gt.x, 0.0))
+    + texture2D(map, vUv + vec2(0.0, _gt.y))
+    + texture2D(map, vUv - vec2(0.0, _gt.y));
+  _tb *= 0.2;
+  vec4 texelColor = mapTexelToLinear(mix(_t0, _tb, uGrabGrain));
+  diffuseColor *= texelColor;
+}
+#endif
+{
+  diffuseColor.rgb *= uGrabTone;
+  float _gLum = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+  diffuseColor.rgb = mix(vec3(_gLum), diffuseColor.rgb, uGrabSat);
+  float _warm = max(0.0, diffuseColor.r - max(diffuseColor.g, diffuseColor.b) * 0.95);
+  diffuseColor.r -= _warm * 0.48;
+  diffuseColor.g += _warm * 0.1;
+  diffuseColor.b += _warm * 0.22;
+}`);
+  }
+
   function upgradeMaterials(root) {
     root.traverse(o => {
       if (!o.isMesh) return;
@@ -54,17 +90,35 @@ const HumanoGrab = (() => {
         const m = mats[i];
         if (!m) continue;
         m.skinning = !!o.isSkinnedMesh;
-        m.fog = true;
+        /* fog direcional no close pinta a pele de pôr-do-sol; personagem sem fog */
+        m.fog = false;
+        if (m.color) m.color.setRGB(0.96, 0.97, 1.0);
         if (m.map) {
           if (typeof THREE.sRGBEncoding !== 'undefined') m.map.encoding = THREE.sRGBEncoding;
-          m.map.anisotropy = Math.max(m.map.anisotropy || 1, 4);
+          m.map.anisotropy = Math.max(m.map.anisotropy || 1, 8);
+          m.map.minFilter = THREE.LinearMipmapLinearFilter;
+          m.map.magFilter = THREE.LinearFilter;
+          m.map.generateMipmaps = true;
           m.map.needsUpdate = true;
         }
-        if (m.normalMap) m.normalMap.needsUpdate = true;
-        if (m.roughness == null) m.roughness = 0.62;
-        if (m.metalness == null) m.metalness = 0.04;
-        /* um toque de ambiente pra close-up sem estourar o atlas */
-        if (m.envMapIntensity == null && m.isMeshStandardMaterial) m.envMapIntensity = 0.85;
+        if (m.normalMap) {
+          /* normal Meshy é ruidoso no close — reduz bastante o grain “areia” */
+          m.normalMap.minFilter = THREE.LinearMipmapLinearFilter;
+          m.normalMap.magFilter = THREE.LinearFilter;
+          if (m.normalScale) m.normalScale.set(0.28, 0.28);
+          m.normalMap.needsUpdate = true;
+        }
+        /* roughness/metal maps do atlas costumam ser speckled; albedo + rough fixo fica mais limpo */
+        if (m.roughnessMap) { m.roughnessMap = null; }
+        if (m.metalnessMap) { m.metalnessMap = null; }
+        if (m.aoMap) { m.aoMap = null; }
+        m.roughness = 0.56;
+        m.metalness = 0.02;
+        if (m.isMeshStandardMaterial) m.envMapIntensity = 0.55;
+        /* setter de fog/onBeforeCompile (post.js) encadeia o FOGDIR mesmo com fog:false */
+        m.onBeforeCompile = function (shader) { toneAlbedo(shader); };
+        m.customProgramCacheKey = function () { return 'grab3d|tone-v5'; };
+        m.userData.grabTone = true;
         m.needsUpdate = true;
       }
       o.material = mats.length === 1 ? mats[0] : mats;
