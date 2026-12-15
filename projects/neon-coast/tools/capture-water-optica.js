@@ -174,9 +174,9 @@ app.whenReady().then(async () => {
           camera.near = 0.2;
           camera.fov = 36;
           camera.updateProjectionMatrix();
-          camera.position.set(player.x + 4.8, y + 0.42, player.z + 0.15);
-          camera.lookAt(player.x, y + 0.02, player.z);
-          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y + 0.02, player.z);
+          camera.position.set(player.x - 4.6, y + 0.48, player.z + 2.6);
+          camera.lookAt(player.x, y + 0.12, player.z);
+          if (typeof camTarget !== 'undefined') camTarget.set(player.x, y + 0.12, player.z);
         };
       `), 48);
       const corpo = await win.webContents.executeJavaScript(`(() => {

@@ -75,14 +75,14 @@ try { WaterBodies = (() => {
       float damp = smoothstep(0.02, 0.38, aDepth);
       p += disp * damp;
       float rd = length(p.xz - uRipple.xy);
-      float aten = smoothstep(0.35, 0.75, rd) * (1.0 - smoothstep(3.0, max(uRipple.w, 1.2), rd));
-      float onda = sin(rd * 2.8 - uWbTime * 3.0) * uRipple.z * aten;
+      float aten = smoothstep(0.35, 0.75, rd) * (1.0 - smoothstep(2.4, max(uRipple.w, 1.2), rd));
+      float onda = sin(rd * 3.4 - uWbTime * 2.6) * uRipple.z * aten;
       p.y += onda;
       vEta = s0;
       vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
       if (rd > 0.3 && uRipple.z > 0.001) {
-        float cs = cos(rd * 2.8 - uWbTime * 3.0) * 2.8 * uRipple.z * aten;
-        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 0.65;
+        float cs = cos(rd * 3.4 - uWbTime * 2.6) * 3.4 * uRipple.z * aten;
+        vGrad += vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd * 2.4;
       }
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
@@ -140,6 +140,12 @@ try { WaterBodies = (() => {
       float fres = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.4) * 0.58;
       vec2 offset = viewN.xy * (0.5 + 0.22 * clamp(thick, 0.0, 2.0)) * (1.0 - fres * 0.35);
       offset = clamp(offset, vec2(-0.08), vec2(0.08));
+      float rdR = length(vWorld.xz - uRipple.xy);
+      float atenR = smoothstep(0.35, 0.75, rdR) * (1.0 - smoothstep(2.4, max(uRipple.w, 1.2), rdR));
+      if (rdR > 0.25 && uRipple.z > 0.001) {
+        vec2 dirR = (vWorld.xz - uRipple.xy) / rdR;
+        offset += dirR * cos(rdR * 3.4 - uWbTime * 2.6) * atenR * 0.16;
+      }
       vec3 bottom = vec3(0.15, 0.16, 0.09);
       if (uGrab > 0.5) {
         vec2 uvr = clamp(uv + offset, vec2(0.002), vec2(0.998));
@@ -189,10 +195,6 @@ try { WaterBodies = (() => {
       float arrive = smoothstep(0.0, 0.85, vEta);
       float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2);
       outc = mix(outc, vec3(0.84, 0.84, 0.84), clamp(foam * 0.82, 0.0, 0.78));
-      float rdR = length(vWorld.xz - uRipple.xy);
-      float anel = smoothstep(0.35, 0.75, rdR) * (1.0 - smoothstep(3.0, max(uRipple.w, 1.2), rdR));
-      float crista = smoothstep(0.9, 0.99, sin(rdR * 2.8 - uWbTime * 3.0));
-      outc += vec3(0.36) * crista * anel * smoothstep(0.02, 0.08, uRipple.z);
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
@@ -909,14 +911,14 @@ try { WaterBodies = (() => {
     ripple.x = player.x;
     ripple.z = player.z;
     const v = Math.hypot(player.vx || 0, player.vz || 0);
-    ripple.amp = Math.min(0.24, 0.2 + v * 0.008);
+    ripple.amp = Math.min(0.38, 0.34 + v * 0.004);
   }
   function rippleY(x, z) {
     if (ripple.amp < 0.001) return 0;
     const dx = x - ripple.x, dz = z - ripple.z, rd = Math.hypot(dx, dz);
-    const aten = degrau(0.35, 0.75, rd) * (1 - degrau(3.0, Math.max(ripple.raio, 1.2), rd));
+    const aten = degrau(0.35, 0.75, rd) * (1 - degrau(2.4, Math.max(ripple.raio, 1.2), rd));
     const t = mat.uniforms.uWbTime.value;
-    return Math.sin(rd * 2.8 - t * 3.0) * ripple.amp * aten;
+    return Math.sin(rd * 3.4 - t * 2.6) * ripple.amp * aten;
   }
   function superficie(x, z) {
     const body = corpoEm(x, z);
@@ -1103,14 +1105,9 @@ try { WaterBodies = (() => {
     if (!corpo) return;
     mostrarCorpo(corpo);
     const prevClear = renderer.autoClear;
-    renderer.autoClear = false;
+    renderer.autoClear = true;
     renderer.setRenderTarget(POST.rt);
-    for (let i = 0; i < corpo.objs.length; i++) {
-      const o = corpo.objs[i];
-      if (!o.visible) continue;
-      o.updateMatrixWorld(true);
-      render(o, camera);
-    }
+    render(scene, camera);
     renderer.autoClear = prevClear;
   }
   function blitCena(src, dst) {
