@@ -38,7 +38,7 @@ try { WaterBodies = (() => {
       vFlow = aFlow;
       vTint = aTint;
       vec3 p = position;
-      float amp = mix(0.012, 0.05, clamp(aDepth / 1.35, 0.0, 1.0));
+      float amp = mix(0.02, 0.07, clamp(aDepth / 1.35, 0.0, 1.0));
       float spd = length(aFlow);
       vec2 dir = spd > 0.05 ? aFlow : vec2(0.72, 0.28);
       vec2 side = vec2(-dir.y, dir.x);
@@ -70,7 +70,6 @@ try { WaterBodies = (() => {
     uniform float uGrab;
     uniform float uDepthOk;
     uniform float uLinear;
-    uniform float uDebug;
     float wbViewZ(float z) {
       return (uNear * uFar) / ((uFar - uNear) * z - uFar);
     }
@@ -78,20 +77,15 @@ try { WaterBodies = (() => {
       return uLinear > 0.5 ? pow(max(c, vec3(0.0)), vec3(2.2)) : c;
     }
     float wbCaustic(vec2 p) {
-      vec2 q = p;
-      q.x += sin(q.y * 2.7 + uWbTime * 0.55) * 0.32;
-      q.y += cos(q.x * 2.2 - uWbTime * 0.42) * 0.32;
-      float v = sin(q.x * 5.1) * sin(q.y * 4.7);
-      return pow(1.0 - abs(v), 7.0);
+      vec2 q = p + vec2(sin(p.y * 1.6 + uWbTime * 0.65), cos(p.x * 1.4 - uWbTime * 0.5)) * 0.4;
+      float a = sin(q.x * 3.1) * sin(q.y * 2.7);
+      float b = sin((q.x + q.y) * 4.6 + uWbTime * 0.8);
+      return clamp(pow(1.0 - abs(a), 4.0) * 0.75 + pow(1.0 - abs(b), 7.0), 0.0, 1.0);
     }
     void main() {
-      vec3 nGeo = cross(dFdx(vWorld), dFdy(vWorld));
-      float nLen = length(nGeo);
-      vec3 n = nLen > 1e-5 ? nGeo / nLen : vec3(0.0, 1.0, 0.0);
-      if (n.y < 0.0) n = -n;
-      float hx = sin(vWorld.x * 5.6 + uWbTime * 1.7) * cos(vWorld.z * 4.3 - uWbTime * 0.85);
-      float hz = cos(vWorld.x * 4.2 - uWbTime * 1.25) * sin(vWorld.z * 5.7 + uWbTime * 0.55);
-      n = normalize(n + vec3(hx, 0.0, hz) * 0.38);
+      float hx = cos(vWorld.x * 1.6 + uWbTime * 1.25) * 0.055 + cos(vWorld.z * 0.7 - uWbTime * 0.4) * 0.03;
+      float hz = cos(vWorld.z * 1.45 - uWbTime * 1.05) * 0.055 + sin(vWorld.x * 0.55 + uWbTime * 0.55) * 0.03;
+      vec3 n = normalize(vec3(-hx, 1.0, -hz));
       if (vDepth < 0.012) discard;
       vec3 viewDir = normalize(uCameraPos - vWorld);
       float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
@@ -103,7 +97,7 @@ try { WaterBodies = (() => {
       float thick = geoThick;
       vec2 uv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
       vec3 viewN = normalize(mat3(viewMatrix) * n);
-      vec2 offset = clamp(viewN.xy * 0.018 * clamp(thick, 0.0, 1.3) * (0.3 + 0.7 * (1.0 - F)), vec2(-0.02), vec2(0.02));
+      vec2 offset = clamp(viewN.xy * 0.05 * clamp(thick, 0.15, 1.6) * (0.25 + 0.75 * (1.0 - F)), vec2(-0.05), vec2(0.05));
       vec3 shallowCol = vTint * vec3(1.35, 1.55, 1.22);
       vec3 deepCol = vTint * vec3(0.16, 0.30, 0.36);
       vec3 bottom = mix(shallowCol, deepCol, smoothstep(0.15, 2.5, vDepth));
@@ -121,43 +115,40 @@ try { WaterBodies = (() => {
         }
         bottom = texture2D(uScene, uvr).rgb;
       }
-      thick = clamp(thick, 0.0, 8.0);
-      vec3 sigmaA = mix(vec3(0.85, 0.26, 0.11), vec3(1.2, 0.62, 0.32), river);
+      thick = clamp(thick, 0.0, 5.0);
+      vec3 sigmaA = mix(vec3(0.50, 0.11, 0.04), vec3(0.32, 0.16, 0.09), river);
       vec3 T = exp(-sigmaA * thick);
-      float scatK = mix(0.08, 0.28, river);
+      vec3 veil = mix(vec3(0.84, 0.96, 1.06), vec3(0.97, 0.93, 0.80), river);
+      vec3 col = bottom * T * mix(vec3(1.0), veil, mix(0.32, 0.12, river) * (1.0 - F));
+      vec3 milk = uLinear > 0.5
+        ? mix(vec3(0.012, 0.055, 0.16), vec3(0.34, 0.28, 0.14), river)
+        : mix(vec3(0.10, 0.34, 0.58), vec3(0.64, 0.54, 0.34), river);
+      float scatK = mix(0.36, 2.1, river);
       float scatAmt = 1.0 - exp(-scatK * thick);
-      vec3 deepAbs = wbLin(mix(vec3(0.10, 0.40, 0.62), vec3(0.42, 0.34, 0.16), river));
-      vec3 scatCol = wbLin(mix(vec3(0.22, 0.58, 0.55), vec3(0.58, 0.44, 0.24), river));
-      float phase = 0.55 + 0.45 * max(dot(viewDir, L), 0.0);
-      float cover = clamp(1.0 - (T.r * 0.2 + T.g * 0.55 + T.b * 0.25), 0.0, 1.0);
-      vec3 col = mix(bottom * T, deepAbs, smoothstep(0.22, 0.78, cover));
-      col += scatCol * scatAmt * 0.28 * phase * (0.35 + 0.65 * sunUp);
-      vec3 film = wbLin(mix(vec3(0.18, 0.50, 0.72), vec3(0.48, 0.40, 0.20), river));
-      col = mix(col, col * vec3(0.55, 0.78, 0.92) + film * 0.7, 0.72 * (1.0 - F));
-      vec2 cp = vWorld.xz * 0.28 + offset * 10.0;
-      float cau = clamp(wbCaustic(cp) * 0.65 + wbCaustic(cp * 1.7 + 3.0) * 0.55, 0.0, 1.0);
-      float cauMask = sunUp * (1.0 - F) * exp(-thick * 0.1);
-      col *= mix(1.0, mix(0.32, 2.7, cau), cauMask);
-      float mote = fract(sin(dot(floor(vWorld.xz * 5.5 + vec2(uWbTime * 0.15, -uWbTime * 0.22)), vec2(127.1, 311.7))) * 43758.5453);
-      mote = smoothstep(0.88, 0.99, mote);
-      col += scatCol * mote * (0.08 + 0.42 * river) * (1.0 - exp(-thick * 0.9)) * (1.0 - F);
-      float shore = 1.0 - smoothstep(0.03, 0.55, vDepth);
-      float rip = 0.55 + 0.45 * sin(vWorld.x * 1.7 + vWorld.z * 1.25 + uWbTime * 1.35);
-      col = mix(col, wbLin(vec3(0.86, 0.92, 0.88)), shore * rip * 0.72 * (uGrab > 0.5 ? (1.0 - smoothstep(0.15, 0.7, thick)) : 1.0));
-      vec3 sky = wbLin(uFogColor * vec3(0.72, 0.84, 1.02) + vec3(0.12, 0.18, 0.28));
+      col = mix(col, milk, scatAmt * (0.5 + 0.5 * sunUp) * (1.0 - F * 0.35));
+      vec2 cp = vWorld.xz * 0.62;
+      float cau = pow(clamp(wbCaustic(cp) * 0.7 + wbCaustic(cp * 1.8 + 0.8) * 0.55, 0.0, 1.0), 2.2);
+      float cauMask = sunUp * (1.0 - smoothstep(0.12, 0.7, F)) * exp(-thick * 0.55) * mix(1.0, 0.22, river);
+      vec3 cauLight = uLinear > 0.5 ? vec3(0.42, 0.5, 0.32) : vec3(0.7, 0.8, 0.5);
+      col += cauLight * cau * cauMask;
+      float mote = fract(sin(dot(floor(vWorld.xz * 3.2 + vec2(uWbTime * 0.18, -uWbTime * 0.12)), vec2(127.1, 311.7))) * 43758.5453);
+      col += milk * smoothstep(0.8, 0.97, mote) * river * 0.45 * (1.0 - F);
+      float shore = (1.0 - smoothstep(0.02, 0.18, vDepth)) * (0.5 + 0.5 * sin(vWorld.x * 2.4 + vWorld.z * 1.7 + uWbTime * 1.5));
+      vec3 foam = uLinear > 0.5 ? vec3(0.45, 0.52, 0.50) : vec3(0.9, 0.94, 0.92);
+      col = mix(col, foam, shore * 0.28 * (1.0 - F));
+      vec3 sky = uLinear > 0.5 ? vec3(0.26, 0.46, 0.82) : vec3(0.62, 0.78, 0.98);
       float ndh = max(dot(reflect(-L, n), viewDir), 0.0);
-      float spec = pow(ndh, 32.0);
-      float cell = fract(sin(dot(floor(vWorld.xz * 7.0 + uWbTime * vec2(0.35, -0.2)), vec2(12.9898, 78.233))) * 43758.5453);
-      float glint = smoothstep(0.72, 0.96, cell) * pow(ndh, 48.0);
-      float glitter = (spec * 0.9 + glint * 2.4) * sunUp;
-      vec3 sunC = wbLin(clamp(uSunColor, vec3(0.0), vec3(1.25)));
-      vec3 outc = mix(col, sky * (0.42 + 0.58 * F), F);
-      outc += sunC * glitter * (uLinear > 0.5 ? 3.4 : 1.35);
+      float spec = pow(ndh, 56.0);
+      float cell = fract(sin(dot(floor(vWorld.xz * 8.0 + uWbTime * vec2(0.7, -0.4)), vec2(12.9898, 78.233))) * 43758.5453);
+      float glint = smoothstep(0.88, 0.985, cell) * pow(ndh, 18.0);
+      float glitter = (spec * 0.85 + glint * 1.8) * sunUp;
+      vec3 sunC = uLinear > 0.5 ? vec3(1.05, 0.88, 0.5) : vec3(1.05, 0.92, 0.62);
+      vec3 outc = mix(col, sky, smoothstep(0.06, 0.58, F));
+      outc += sunC * glitter;
       float dist = length(uCameraPos - vWorld);
-      float fogF = clamp((dist - 50.0) / 640.0, 0.0, 1.0);
-      outc = mix(outc, wbLin(uFogColor), fogF * (uGrab > 0.5 ? 0.42 : 1.0));
-      float alpha = uGrab > 0.5 ? 1.0 : mix(0.42, 0.9, smoothstep(0.05, 1.2, vDepth));
-      if (uDebug > 0.5) { gl_FragColor = vec4(0.05, 0.42, 0.92, 1.0); return; }
+      float fogF = clamp((dist - 120.0) / 800.0, 0.0, 1.0);
+      outc = mix(outc, uLinear > 0.5 ? sky * 0.8 : uFogColor, fogF * 0.25);
+      float alpha = uGrab > 0.5 ? 1.0 : mix(0.38, 0.78, smoothstep(0.05, 1.4, vDepth));
       gl_FragColor = vec4(outc, alpha);
     }
   `;
@@ -181,12 +172,11 @@ try { WaterBodies = (() => {
       uFar: { value: 7000 },
       uGrab: { value: 0 },
       uDepthOk: { value: 0 },
-      uLinear: { value: 0 },
-      uDebug: { value: 0 }
+      uLinear: { value: 0 }
     },
     vertexShader: vert,
     fragmentShader: frag,
-    transparent: true,
+    transparent: false,
     depthWrite: false,
     depthTest: true,
     side: THREE.DoubleSide,
@@ -460,10 +450,10 @@ try { WaterBodies = (() => {
       const mesh = new THREE.Mesh(geoDe(slot.verts, slot.tint), mat);
       mesh.name = 'wb:' + slot.id;
       mesh.userData.bodyId = slot.id;
-      mesh.renderOrder = 2;
+      mesh.renderOrder = 4;
       mesh.castShadow = false;
       mesh.receiveShadow = false;
-      mesh.frustumCulled = true;
+      mesh.frustumCulled = false;
       root.add(mesh);
       const sphere = mesh.geometry.boundingSphere;
       state.tiles.push({
@@ -690,7 +680,6 @@ try { WaterBodies = (() => {
     u.uNear.value = cam.near;
     u.uFar.value = cam.far;
     if (typeof POST !== 'undefined') u.uLinear.value = POST.linear ? 1 : 0;
-    u.uDebug.value = typeof window !== 'undefined' && window.WB_DEBUG ? 1 : 0;
     if (typeof sunDir !== 'undefined') u.uSunDir.value.copy(sunDir);
     if (typeof sunLight !== 'undefined') {
       u.uSunColor.value.copy(sunLight.color);
@@ -776,6 +765,8 @@ try { WaterBodies = (() => {
     gl.blitFramebuffer(0, 0, src.width, src.height, 0, 0, dst.width, dst.height, gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT, gl.NEAREST);
     const err = gl.getError();
     if (scissor) gl.enable(gl.SCISSOR_TEST);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, ps.__webglFramebuffer);
+    renderer.setRenderTarget(null);
     renderer.setRenderTarget(src);
     return err === gl.NO_ERROR;
   }
@@ -805,6 +796,7 @@ try { WaterBodies = (() => {
     u.uGrab.value = 1;
     u.uDepthOk.value = depthOk ? 1 : 0;
     root.visible = true;
+    for (let i = 0; i < state.tiles.length; i++) state.tiles[i].mesh.visible = true;
     root.updateMatrixWorld(true);
     const prevClear = renderer.autoClear;
     renderer.autoClear = false;

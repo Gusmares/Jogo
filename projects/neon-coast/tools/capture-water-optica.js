@@ -46,6 +46,8 @@ app.whenReady().then(async () => {
       if (typeof started !== 'undefined') started = true;
       const ov = document.getElementById('overlay');
       if (ov) ov.style.display = 'none';
+      const ld = document.getElementById('sceneLoading');
+      if (ld) ld.hidden = true;
       document.body.classList.remove('in-menu');
     })()`);
   }
@@ -60,10 +62,43 @@ app.whenReady().then(async () => {
     })()`);
   }
   async function png(name) {
-    await reveal();
-    const file = shot(name);
-    fs.writeFileSync(file, (await win.webContents.capturePage()).toPNG());
-    console.log('SHOT ' + file);
+    const raw = await win.webContents.executeJavaScript(`(() => {
+      if (typeof paused !== 'undefined') paused = false;
+      if (typeof started !== 'undefined') started = true;
+      const ov = document.getElementById('overlay');
+      if (ov) ov.style.display = 'none';
+      const ld = document.getElementById('sceneLoading');
+      if (ld) ld.hidden = true;
+      document.body.classList.remove('in-menu');
+      if (typeof frame === 'function') frame((typeof last !== 'undefined' ? last : performance.now()) + 16);
+      const gl = renderer.getContext();
+      gl.finish();
+      const c = renderer.domElement;
+      const w = c.width, h = c.height;
+      const pix = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, pix);
+      let sum = 0;
+      for (let i = 0; i < pix.length; i += 16) sum += pix[i] + pix[i + 1] + pix[i + 2];
+      const out = document.createElement('canvas');
+      out.width = w; out.height = h;
+      const ctx = out.getContext('2d');
+      const img = ctx.createImageData(w, h);
+      for (let y = 0; y < h; y++) img.data.set(pix.subarray((h - 1 - y) * w * 4, (h - y) * w * 4), y * w * 4);
+      ctx.putImageData(img, 0, 0);
+      const dir = new THREE.Vector3();
+      camera.getWorldDirection(dir);
+      return JSON.stringify({
+        png: out.toDataURL('image/png'),
+        cam: [camera.position.x, camera.position.y, camera.position.z],
+        dir: [dir.x, dir.y, dir.z],
+        sum, w, h
+      });
+    })()`);
+    const data = JSON.parse(raw);
+    fs.writeFileSync(shot(name), Buffer.from(data.png.replace(/^data:image\/png;base64,/, ''), 'base64'));
+    const r = n => Math.round(n * 100) / 100;
+    console.log('SHOT ' + name + ' cam ' + JSON.stringify(data.cam.map(r)) + ' dir ' + JSON.stringify(data.dir.map(r)) + ' sum ' + data.sum);
   }
 
   win.webContents.once('did-finish-load', async () => {
@@ -76,121 +111,159 @@ app.whenReady().then(async () => {
             let wb = false;
             try { wb = typeof WaterBodies !== 'undefined' && WaterBodies.ready; } catch (err) { wb = false; }
             if (wb && typeof startGame === 'function' && (typeof started === 'undefined' || !started)) { try { startGame(); } catch (err) {} }
-            if (wb && typeof started !== 'undefined' && started) { clearInterval(t); setTimeout(r, 800); }
+            const loading = typeof SceneRuntime !== 'undefined' && SceneRuntime.loading;
+            const ld = document.getElementById('sceneLoading');
+            if (wb && typeof started !== 'undefined' && started && !loading && !(ld && !ld.hidden)) { clearInterval(t); setTimeout(r, 600); }
             else if (performance.now() - t0 > 90000) { clearInterval(t); bad(new Error('agua nao montou')); }
           } catch (e) { clearInterval(t); bad(e); }
         }, 250);
       })`);
 
-      const pose = async (src) => {
+      await win.webContents.executeJavaScript(`window.__wbCentro = id => {
+        const meshes = WaterBodies.malhas().filter(m => m.name.indexOf(id) >= 0);
+        let sx=0,sy=0,sz=0,n=0,minZ=1e9,maxZ=-1e9,minX=1e9,maxX=-1e9;
+        meshes.forEach(m => { const p=m.geometry.attributes.position; if(!p) return; for (let i=0;i<p.count;i++){ const x=p.getX(i),y=p.getY(i),z=p.getZ(i); sx+=x; sy+=y; sz+=z; n++; if(z<minZ)minZ=z; if(z>maxZ)maxZ=z; if(x<minX)minX=x; if(x>maxX)maxX=x; } });
+        return { x:sx/Math.max(1,n), y:sy/Math.max(1,n), z:sz/Math.max(1,n), n, minZ, maxZ, minX, maxX };
+      }; 0`);
+      const bounds = JSON.parse(await win.webContents.executeJavaScript(`(() => {
+        const meshes = WaterBodies.malhas();
+        let minX=1e9,maxX=-1e9,minZ=1e9,maxZ=-1e9,minY=1e9,maxY=-1e9,n=0,vis=0;
+        meshes.forEach(m => { if (m.visible) vis++; const p=m.geometry.attributes.position; if(!p) return; for (let i=0;i<p.count;i+=8){ const x=p.getX(i),y=p.getY(i),z=p.getZ(i); if(x<minX)minX=x; if(x>maxX)maxX=x; if(z<minZ)minZ=z; if(z>maxZ)maxZ=z; if(y<minY)minY=y; if(y>maxY)maxY=y; n++; } });
+        const L = WaterBodies.lakes[0], R = WaterBodies.rivers[0];
+        const probe = (x,z) => ({ x, z, h: Hq(x,z), above: Hq(x,z) - (L ? L.waterY : 0) });
+        return JSON.stringify({ vis, n, minX, maxX, minZ, maxZ, minY, maxY, lake: L && [L.x, L.waterY, L.z, L.rx, L.rz], river: R && [R.x, R.waterY, R.z], samples: L ? [probe(L.x,L.z), probe(L.x,L.z+16), probe(L.x,L.z+26), probe(L.x,L.z+31)] : [] });
+      })()`));
+      console.log('BOUNDS ' + JSON.stringify(bounds));
+
+      const pose = async (src, n) => {
         await win.webContents.executeJavaScript(`(() => { ${src} })()`);
-        await frames(28);
+        await frames(n || 24);
       };
-      await pose(`
+      const aim = (extra) => `
+        camera.fov = 46;
+        camera.updateProjectionMatrix();
+        ${extra}
+      `;
+      await pose(aim(`
         const L = WaterBodies.lakes[0];
-        if (typeof player !== 'undefined' && player) { player.x = L.x; player.y = L.waterY + 2; player.z = L.z + 90; if (player.position) player.position.set(L.x, L.waterY + 2, L.z + 90); }
+        if (typeof player !== 'undefined' && player) { player.x = L.x + 90; player.y = L.waterY + 4; player.z = L.z + 90; if (player.position) player.position.set(player.x, player.y, player.z); if (player.mesh) player.mesh.visible = false; }
+        const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(L.x, L.waterY + 5.5, L.z + 16);
-          camera.lookAt(L.x + 2, L.waterY - 0.3, L.z - 8);
-          if (typeof camTarget !== 'undefined') camTarget.set(L.x, L.waterY, L.z);
+          camera.position.set(c.x, c.y + 1.35, c.maxZ - 1.1);
+          camera.lookAt(c.x, c.y - 0.45, c.maxZ - 4.4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.maxZ - 3);
         };
-      `);
-      await frames(50);
-      await png('transmissao-rasa.png');
+      `), 70);
+      await png('raso-fundo.png');
 
-      await pose(`
-        const L = WaterBodies.lakes[0];
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(L.x + 8, L.waterY + 3.6, L.z + 8);
-          camera.lookAt(L.x + 12, L.waterY - 1.2, L.z - 2);
-          if (typeof camTarget !== 'undefined') camTarget.set(L.x + 10, L.waterY, L.z);
+          camera.position.set(c.x + 3, c.y + 1.2, c.maxZ - 1.6);
+          camera.lookAt(c.x + 4, c.y - 0.55, c.maxZ - 4.6);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 3.5, c.y, c.maxZ - 3.2);
         };
-      `);
-      await png('causticas.png');
+      `));
+      await png('causticas-perto.png');
 
-      await pose(`
-        const L = WaterBodies.lakes[0];
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
         window.__camHook = () => {
-          camera.position.set(L.x, L.waterY + 1.7, L.z + 18);
-          camera.lookAt(L.x, L.waterY + 0.45, L.z - 20);
-          if (typeof camTarget !== 'undefined') camTarget.set(L.x, L.waterY, L.z - 6);
+          camera.position.set(c.x, c.y + 0.9, c.z + 2);
+          camera.lookAt(c.x, c.y - 0.35, c.z - 1.2);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x, c.y, c.z);
         };
-      `);
-      await png('fresnel-glitter.png');
+      `));
+      await png('fresnel-baixo.png');
 
-      await pose(`
-        const L = WaterBodies.lakes[0];
-        const sx = typeof sunDir !== 'undefined' ? sunDir.x : 0.2;
-        const sy = typeof sunDir !== 'undefined' ? Math.abs(sunDir.y) : 0.7;
-        const sz = typeof sunDir !== 'undefined' ? sunDir.z : 0.4;
+      await pose(aim(`
+        const c = window.__wbCentro('lago');
+        const L = { x: c.x, waterY: c.y, z: c.z };
+        const sx = typeof sunDir !== 'undefined' ? sunDir.x : -0.3;
+        const sy = typeof sunDir !== 'undefined' ? Math.abs(sunDir.y) : 0.84;
+        const sz = typeof sunDir !== 'undefined' ? sunDir.z : 0.45;
         const len = Math.hypot(sx, sy, sz) || 1;
         const vx = sx / len, vy = -sy / len, vz = sz / len;
-        const dist = 16;
         window.__camHook = () => {
+          const dist = 8;
           camera.position.set(L.x - vx * dist, L.waterY - vy * dist, L.z - vz * dist);
           camera.lookAt(L.x, L.waterY, L.z);
           if (typeof camTarget !== 'undefined') camTarget.set(L.x, L.waterY, L.z);
         };
-      `);
-      await png('brilho-sol.png');
+      `));
+      await png('glitter-sol.png');
 
-      await pose(`
-        const R = WaterBodies.rivers[0];
+      await pose(aim(`
+        const c = window.__wbCentro('corrego');
         window.__camHook = () => {
-          camera.position.set(R.x + 2, R.waterY + 2.3, R.z + 5);
-          camera.lookAt(R.x + 8, R.waterY - 0.4, R.z - 8);
-          if (typeof camTarget !== 'undefined') camTarget.set(R.x + 4, R.waterY, R.z - 2);
+          camera.position.set(c.x, c.y + 1.35, c.z + 1.2);
+          camera.lookAt(c.x + 0.8, c.y - 0.4, c.z - 1.4);
+          if (typeof camTarget !== 'undefined') camTarget.set(c.x + 0.4, c.y, c.z);
         };
-      `);
-      await png('corrego-turbidez.png');
+      `), 36);
+      await png('corrego-perto.png');
 
       const info = await win.webContents.executeJavaScript(`(() => {
         const e = WaterBodies.estado();
+        const gl = renderer.getContext();
+        const arr = (renderer.info && renderer.info.programs) || [];
+        const water = [];
+        const shaderErr = [];
+        for (let i = 0; i < arr.length; i++) {
+          const p = arr[i];
+          const key = String(p.cacheKey || '');
+          const d = p.diagnostics || null;
+          const vlog = d && d.vertexShader ? String(d.vertexShader.log || '') : '';
+          const flog = d && d.fragmentShader ? String(d.fragmentShader.log || '') : '';
+          const plog = d ? String(d.programLog || '') : '';
+          const bad = /error/i.test(vlog) || /error/i.test(flog) || /error/i.test(plog) || (d && d.runnable === false);
+          if (key.indexOf('uWbTime') >= 0 || key.indexOf('wbCaustic') >= 0) {
+            let link = null, infoLog = '';
+            try {
+              if (p.program) {
+                link = !!gl.getProgramParameter(p.program, gl.LINK_STATUS);
+                infoLog = String(gl.getProgramInfoLog(p.program) || '');
+              }
+            } catch (err) { infoLog = String(err && err.message || err); }
+            water.push({
+              name: 'water-body-optica',
+              typeName: p.name || '',
+              link,
+              programLog: infoLog.slice(0, 300),
+              vertexLog: vlog.slice(0, 300),
+              fragmentLog: flog.slice(0, 300),
+              diagnostics: d ? 'present' : 'none'
+            });
+          }
+          if (bad) shaderErr.push((p.name || 'shader') + ' ' + (vlog || flog || plog).slice(0, 180));
+        }
+        const meshes = WaterBodies.malhas().filter(m => m.visible);
+        const mat0 = meshes[0] && meshes[0].material;
+        const cur = mat0 ? renderer.properties.get(mat0).currentProgram : null;
         return {
           optica: e.optica, tilesVisible: e.tilesVisible, triangles: e.triangles,
           sun: typeof sunDir !== 'undefined' ? [sunDir.x, sunDir.y, sunDir.z] : null,
           linear: typeof POST !== 'undefined' ? !!POST.linear : null,
-          near: camera.near, far: camera.far
+          cam: [camera.position.x, camera.position.y, camera.position.z],
+          visibleMeshes: meshes.length,
+          currentProgram: !!cur,
+          waterProgram: water,
+          shaderErr
         };
       })()`);
-      fs.writeFileSync(shot('optica-report.json'), JSON.stringify({ info, errors: errors.slice(0, 40) }, null, 2));
-      console.log('INFO ' + JSON.stringify(info));
-
-      if (process.env.SKIP_ED === '1') {
-        clearTimeout(timer);
-        app.exit(info && info.optica && info.optica.grab > 0 ? 0 : 2);
-        return;
-      }
-      errors.length = 0;
-      await new Promise((resolve, reject) => {
-        win.webContents.once('did-finish-load', () => resolve());
-        win.webContents.once('did-fail-load', (_e, code, desc) => reject(new Error(desc || String(code))));
-        win.loadURL('http://127.0.0.1:' + port + '/__ed/editor.html');
+      const names = ['raso-fundo.png', 'causticas-perto.png', 'fresnel-baixo.png', 'glitter-sol.png', 'corrego-perto.png'];
+      const files = names.map(n => {
+        const p = shot(n);
+        const ok = fs.existsSync(p) && fs.statSync(p).size > 8000;
+        return { name: n, path: p, bytes: ok ? fs.statSync(p).size : 0, ok };
       });
-      const ed = await win.webContents.executeJavaScript(`(async () => {
-        for (let i = 0; i < 160 && (typeof ED === 'undefined' || document.getElementById('edBoot')); i++)
-          await new Promise(r => setTimeout(r, 400));
-        if (typeof ED === 'undefined' || typeof WaterBodies === 'undefined') return { ok: false };
-        await new Promise(r => setTimeout(r, 1800));
-        const L = WaterBodies.lakes[0];
-        const px = L.x, py = L.waterY + 6.2, pz = L.z + 14;
-        const lx = L.x + 2, ly = L.waterY - 0.3, lz = L.z - 10;
-        const dx = lx - px, dy = ly - py, dz = lz - pz;
-        const len = Math.hypot(dx, dy, dz) || 1;
-        const pitch = Math.asin(Math.max(-1, Math.min(1, dy / len)));
-        const cosP = Math.cos(pitch) || 1;
-        const yaw = Math.atan2(-(dx / len) / cosP, -(dz / len) / cosP);
-        fly.x = px; fly.y = py; fly.z = pz; fly.yaw = yaw; fly.pitch = pitch;
-        if (typeof edCamApply === 'function') edCamApply();
-        for (let i = 0; i < 30; i++) await new Promise(r => requestAnimationFrame(r));
-        return { ok: true, optica: WaterBodies.estado().optica, cam: [camera.position.x, camera.position.y, camera.position.z], lake: [L.x, L.waterY, L.z] };
-      })()`);
-      await png('editor-optica.png');
-      const payload = { info, ed, errors: errors.slice(0, 30) };
+      const waterOk = info && info.waterProgram && info.waterProgram.length > 0 && info.waterProgram.every(p => p.link === true && !/error/i.test((p.programLog || '') + (p.vertexLog || '') + (p.fragmentLog || '')));
+      const payload = { info, files, waterOk, errors: errors.filter(e => /shader|uTime|water-body|1282/i.test(e)).slice(0, 12) };
       fs.writeFileSync(shot('optica-report.json'), JSON.stringify(payload, null, 2));
-      console.log(JSON.stringify(payload));
+      console.log('INFO ' + JSON.stringify({ waterOk, waterProgram: info && info.waterProgram, shaderErr: info && info.shaderErr, files: files.map(f => f.ok + ' ' + f.bytes + ' ' + f.name) }));
       clearTimeout(timer);
-      app.exit(info && info.optica && info.optica.grab > 0 ? 0 : 2);
+      app.exit(waterOk && files.every(f => f.ok) ? 0 : 2);
+      return;
     } catch (e) {
       console.error('OPTICA FALHOU', e && e.message ? e.message : e);
       console.error('CONSOLE', JSON.stringify(errors.slice(0, 40)));

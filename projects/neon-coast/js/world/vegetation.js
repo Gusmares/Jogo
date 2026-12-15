@@ -338,7 +338,7 @@ const capimRasteiro=(()=>{
       compilar(sh);
       sh.uniforms.uTime=windU;
       if(soilCapim){sh.uniforms.soilTracksC={value:marcasSolo.textura};sh.uniforms.soilFocusC={value:marcasSolo.foco};sh.uniforms.soilDbgC=(window.__soilDbg||(window.__soilDbg={value:new THREE.Vector4()}));}
-      sh.vertexShader=(soilCapim?'uniform sampler2D soilTracksC;uniform vec2 soilFocusC;uniform vec4 soilDbgC;\n':'')+'uniform float uTime;\nattribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
+      sh.vertexShader=(soilCapim?'uniform sampler2D soilTracksC;uniform vec2 soilFocusC;uniform vec4 soilDbgC;\n':'')+'attribute vec4 recorteCapim;\nattribute vec2 alcanceCapim;\nvarying float distanciaCapim;\nvarying vec2 faixaCapim;\n'+sh.vertexShader
         .replace('#include <begin_vertex>',`#include <begin_vertex>
           #ifdef USE_INSTANCING
             float phCap=instanceMatrix[3].x*0.21+instanceMatrix[3].z*0.17;
