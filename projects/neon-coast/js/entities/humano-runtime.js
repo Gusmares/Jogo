@@ -117,7 +117,10 @@ const Humano = (() => {
     if (man.secoes && man.secoes.length) bin = await fetchBin(pasta + 'peca.bin');
     let map = null;
     if (man.material && man.material.difusa) {
-      try { map = await loadTex(pasta + man.material.difusa, { flipY: true }); } catch (e) { console.warn('tex humano', rel, e); }
+      try {
+        map = await loadTex(pasta + man.material.difusa, { flipY: true });
+        if (man.tipo === 'cabelo' && typeof CabeloFios !== 'undefined') CabeloFios.prepMap(map);
+      } catch (e) { console.warn('tex humano', rel, e); }
     }
     return (pecaCache[rel] = { rel, pasta, man, bin, map });
   }
@@ -263,10 +266,16 @@ const Humano = (() => {
       mesh.castShadow = peca.man.tipo !== 'olhos' && peca.man.tipo !== 'cilios';
       mesh.frustumCulled = false;
       if (peca.man.tipo === 'cabelo' || peca.man.tipo === 'olhos') mesh.renderOrder = 2;
+      /* cabelo por cima do couro (SSS) — reduz faixa quente na raiz */
+      if (peca.man.tipo === 'cabelo' && mesh.material) {
+        mesh.material.polygonOffset = true;
+        mesh.material.polygonOffsetFactor = -1;
+        mesh.material.polygonOffsetUnits = -1;
+      }
       mesh.bind(skeleton);
       group.add(mesh); meshes.push(mesh);
-      /* cascas (volume): off por padrão — scale no root afasta do couro; reativar com ?cabecasca=1 quando houver push na normal estável */
-      if (peca.man.tipo === 'cabelo' && typeof CabeloFios !== 'undefined' && /[?&]cabecasca=1/.test(location.search)) {
+      /* cascas: push na normal (bind pose); on por padrão, ?cabecasca=0 desliga */
+      if (peca.man.tipo === 'cabelo' && typeof CabeloFios !== 'undefined' && CabeloFios.shellsEnabled()) {
         const shells = CabeloFios.addShells(group, mesh, map, peca.man, skeleton);
         for (const s of shells) meshes.push(s);
       }
