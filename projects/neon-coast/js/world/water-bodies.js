@@ -55,10 +55,10 @@ try { WaterBodies = (() => {
       float wsp = length(uWind);
       vec2 wind = wsp > 0.15 ? uWind / wsp : vec2(0.86, -0.37);
       vec2 flow = length(aFlow) > 0.04 ? normalize(aFlow) : wind;
-      vec2 travel = normalize(mix(wind, flow, river));
+      vec2 travel = normalize(mix(wind, flow, river * 0.22));
       vec2 side = vec2(-travel.y, travel.x);
-      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.72));
-      vec2 d2 = normalize(mix(normalize(travel * 0.78 - side * 0.42), travel, river * 0.72));
+      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.15));
+      vec2 d2 = normalize(mix(normalize(travel * 0.78 - side * 0.42), travel, river * 0.15));
       float gust = clamp(wsp / 5.5, 0.4, 1.25);
       float pace = mix(0.9, 1.35, clamp(wsp / 9.0, 0.0, 1.0));
       float wave = max(aOpt.x, 0.05);
@@ -84,7 +84,7 @@ try { WaterBodies = (() => {
       disp += vec3(steep * A1 * d1.x * c1, A1 * s1, steep * A1 * d1.y * c1);
       disp += vec3(steep * A2 * d2.x * c2, A2 * s2, steep * A2 * d2.y * c2);
       float damp = smoothstep(0.02, 0.38, aDepth);
-      float sheet = max(smoothstep(0.55, 0.85, river), 1.0 - smoothstep(1.02, 1.28, aDepth));
+      float sheet = smoothstep(0.72, 0.9, river);
       p += disp * damp * (1.0 - sheet);
       float rd = length(p.xz - uRipple.xy);
       float aten = smoothstep(0.45, 1.05, rd) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rd));
@@ -155,9 +155,9 @@ try { WaterBodies = (() => {
       float wsp = length(uWind);
       vec2 wind = wsp > 0.15 ? uWind / wsp : vec2(0.86, -0.37);
       vec2 flow = length(vFlow) > 0.04 ? normalize(vFlow) : wind;
-      vec2 travel = normalize(mix(wind, flow, river));
+      vec2 travel = normalize(mix(wind, flow, river * 0.22));
       vec2 side = vec2(-travel.y, travel.x);
-      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.72));
+      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.15));
       float gust = clamp(wsp / 5.5, 0.4, 1.25);
       float pace = mix(0.9, 1.35, clamp(wsp / 9.0, 0.0, 1.0));
       float wave = max(vOpt.x, 0.05);
@@ -231,26 +231,19 @@ try { WaterBodies = (() => {
         }
       }
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
-      float rasa = max(smoothstep(0.55, 0.85, river), 1.0 - smoothstep(1.02, 1.28, vDepth));
-      if (rasa > 0.35) {
-        float yb = dot(bottom, vec3(0.299, 0.587, 0.114));
-        bottom = mix(bottom, vec3(yb * 0.16, yb * 0.22, yb * 0.08), rasa);
-        bottom = mix(bottom, vec3(0.02, 0.034, 0.016), rasa * 0.98);
-      }
       vec3 sigmaA = vec3(0.05, 0.032, 0.15) * max(vOpt.z, 0.0);
-      sigmaA *= mix(1.0, 14.0, rasa);
       vec3 T = exp(-sigmaA * thick);
       vec3 diaLeito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
       float gaze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.4);
       vec3 noiteLeito = bottom * mix(0.58, 0.16, gaze);
       vec3 leito = mix(noiteLeito, diaLeito, sunUp);
-      float claro = clamp(vTint.r, 0.0, 1.0) * (1.0 - rasa);
+      float claro = clamp(vTint.r, 0.0, 1.0);
       vec3 col = mix(leito * T, leito, claro);
       vec3 milk = uLinear > 0.5 ? vec3(0.16, 0.15, 0.125) : vec3(0.62, 0.58, 0.5);
       col += milk * (1.0 - exp(-0.7 * thick)) * vOpt.w * (1.0 - fres);
       vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
-      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river) * (1.0 - rasa);
+      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river);
       vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
       col += cauLight * cau * cauMask * 0.34;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
@@ -260,30 +253,28 @@ try { WaterBodies = (() => {
       float comp = 1.0 / (1.0 + peak);
       reflected *= mix(comp, 1.0, 1.0 - sunUp);
       reflected *= mix(1.0, mix(5.5, 1.0, smoothstep(0.45, 1.6, peak)), 1.0 - sunUp);
-      float grade = rasa > 0.45 ? 0.0 : 1.0;
+      float grade = river > 0.72 ? 0.0 : 1.0;
       float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32 * grade;
       float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32 * grade;
       vec3 nWet = normalize(vec3(-grad.x - rx, 1.0, -grad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
       vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
       float espelho = smoothstep(0.28, 0.7, gaze) * (1.0 - sunUp);
-      vec3 lamina = vec3(0.062, 0.118, 0.038);
-      float chapa = rasa * sunUp;
-      col = mix(col, lamina, chapa);
-      col = mix(col, reflected, espelho * 0.88 * (1.0 - chapa));
-      vec3 outc = mix(col, reflected, fres * (1.0 - chapa));
-      outc += sunC * pow(ndh, 48.0) * sunUp * 0.14 * (1.0 - chapa);
+      col = mix(col, reflected, espelho * 0.88);
+      vec3 outc = mix(col, reflected, fres);
+      outc += sunC * pow(ndh, 48.0) * sunUp * 0.14;
       vec2 gv = vWorld.xz * 18.0 + uWbTime * vec2(0.06, -0.04);
       vec2 f = fract(gv) - 0.5;
       float hsh = fract(sin(dot(floor(gv), vec2(127.1, 311.7))) * 43758.5453);
       float spark = smoothstep(0.07, 0.0, length(f)) * step(0.993, hsh) * smoothstep(0.975, 0.998, ndh);
-      outc += sunC * spark * sunUp * 0.85 * (1.0 - chapa);
+      outc += sunC * spark * sunUp * 0.85;
       float noite = 1.0 - sunUp;
       outc += noite * (wbPoste(uLamp0, nWet, viewDir) + wbPoste(uLamp1, nWet, viewDir) + wbPoste(uLamp2, nWet, viewDir) + wbPoste(uLamp3, nWet, viewDir));
       float shore = smoothstep(1.15, 0.08, vDepth);
       shore *= smoothstep(1.15, 0.4, vDepth);
       float arrive = smoothstep(0.0, 0.85, vEta);
-      float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2) * (1.0 - chapa);
+      float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2);
+      if (river > 0.72) foam *= 0.12;
       outc = mix(outc, vec3(0.84, 0.84, 0.84), clamp(foam * 0.82, 0.0, 0.78));
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
@@ -725,6 +716,10 @@ try { WaterBodies = (() => {
     if (excluido(x, z, body)) return false;
     const lago = lagoDoRio(body);
     if (dentro(x, z, body) && !(lago && dentro(x, z, lago))) return true;
+    if (body.kind === 'river' && lago && body.spline && dentro(x, z, lago)) {
+      const boca = body.spline[body.spline.length - 1];
+      if (Math.hypot(x - boca[0], z - boca[1]) < 12 && Hq(x, z) < lago.level - 0.04) return true;
+    }
     if (body.center && body.kind !== 'river') {
       const c = cunhaBoca(x, z) || (beiraEsq(x, z) ? parBoca() : null);
       if (c && Hq(x, z) < c.yA - 0.045) return true;
@@ -839,12 +834,30 @@ try { WaterBodies = (() => {
       const nl = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx);
       return nl > 0.004 && Math.abs(ny) / nl > 0.96;
     };
+    const bocaRio = body.spline[body.spline.length - 1];
+    const lagoRio = lagoDoRio(body);
     for (let t = 0; t < out.length; t += 3) {
       if (!dePe(out[t], out[t + 1], out[t + 2])) continue;
-      const key = body.id;
+      const A = out[t], B = out[t + 1], C = out[t + 2];
+      const cx = (A.x + B.x + C.x) / 3, cz = (A.z + B.z + C.z) / 3;
+      const distB = Math.hypot(cx - bocaRio[0], cz - bocaRio[1]);
+      const perto = distB < 70 || (lagoRio && dentro(cx, cz, lagoRio));
+      const optUso = perto && lagoRio ? optDe(lagoRio) : opt;
+      const key = perto ? body.id + ':boca' : body.id;
       let slot = bucket.get(key);
-      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: true });
-      slot.verts.push(out[t], out[t + 1], out[t + 2]);
+      if (!slot) bucket.set(key, slot = { id: perto && lagoRio ? lagoRio.id : body.id, opt: optUso, verts: [], rio: !perto });
+      if (perto && lagoRio) {
+        const solda = (v) => {
+          const d = Math.hypot(v.x - bocaRio[0], v.z - bocaRio[1]);
+          const u = Math.max(0, Math.min(1, (d - 4) / 18));
+          const k = u * u * (3 - 2 * u);
+          v.y = lagoRio.level * (1 - k) + v.y * k;
+          v.fx *= 0.05 + 0.95 * k;
+          v.fz *= 0.05 + 0.95 * k;
+        };
+        solda(A); solda(B); solda(C);
+      }
+      slot.verts.push(A, B, C);
     }
     body.tris = out.length / 3;
     body.step = step;
@@ -876,12 +889,10 @@ try { WaterBodies = (() => {
     }
     const opt = optDe(body);
     for (let t = 0; t < out.length; t += 3) {
-      const A = out[t], B = out[t + 1], C = out[t + 2];
-      const rasaTri = (A.depth + B.depth + C.depth) / 3 < 1.22;
-      const key = rasaTri ? body.id + ':rasa' : body.id;
+      const key = body.id;
       let slot = bucket.get(key);
-      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: rasaTri });
-      slot.verts.push(A, B, C);
+      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: false });
+      slot.verts.push(out[t], out[t + 1], out[t + 2]);
     }
     body.tris = out.length / 3;
     body.step = step;
@@ -1292,6 +1303,29 @@ try { WaterBodies = (() => {
         if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
         n++;
       }
+    }
+    const raio = 36;
+    const ixR0 = Math.round((boca[0] - raio - X0) / CS), ixR1 = Math.round((boca[0] + raio - X0) / CS);
+    const izR0 = Math.round((boca[1] - raio - Z0) / CS), izR1 = Math.round((boca[1] + raio - Z0) / CS);
+    for (let iz = izR0; iz <= izR1; iz++) for (let ix = ixR0; ix <= ixR1; ix++) {
+      if (ix < 2 || iz < 2 || ix >= NX - 1 || iz >= NZ - 1) continue;
+      const x = X0 + ix * CS, z = Z0 + iz * CS;
+      const dx = x - boca[0], dz = z - boca[1];
+      const dist = Math.hypot(dx, dz);
+      if (dist > raio) continue;
+      if (!dentro(x, z, p.lago) && !dentro(x, z, p.rio)) continue;
+      const i = iz * W1 + ix;
+      const h = HG[i];
+      if (h <= yA - 1.2 || h > yA - 0.02) continue;
+      const u = Math.max(0, Math.min(1, (dist - 22) / 14));
+      const k = u * u * (3 - 2 * u);
+      const piso = (yA - 1.35) * (1 - k) + h * k;
+      if (h <= piso) continue;
+      if (!baseHG.has(i)) baseHG.set(i, h);
+      HG[i] = piso;
+      if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
+      if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
+      n++;
     }
     return n ? { ix0, ix1, iz0, iz1 } : null;
   }
