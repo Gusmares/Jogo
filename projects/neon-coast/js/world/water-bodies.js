@@ -84,7 +84,8 @@ try { WaterBodies = (() => {
       disp += vec3(steep * A1 * d1.x * c1, A1 * s1, steep * A1 * d1.y * c1);
       disp += vec3(steep * A2 * d2.x * c2, A2 * s2, steep * A2 * d2.y * c2);
       float damp = smoothstep(0.02, 0.38, aDepth);
-      p += disp * damp;
+      float sheet = smoothstep(0.72, 0.9, river);
+      p += disp * damp * (1.0 - sheet);
       float rd = length(p.xz - uRipple.xy);
       float aten = smoothstep(0.45, 1.05, rd) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rd));
       float onda = sin(rd * 2.1 - uWbTime * 2.2) * uRipple.z * aten;
@@ -219,7 +220,7 @@ try { WaterBodies = (() => {
           }
         }
         bottom = texture2D(uScene, uvr).rgb;
-        if (river > 0.55) {
+        if (river > 0.72) {
           vec2 px = vec2(9.0) / max(uResolution, vec2(1.0));
           vec3 acc = bottom;
           acc += texture2D(uScene, clamp(uvr + vec2(px.x, 0.0), vec2(0.002), vec2(0.998))).rgb;
@@ -252,8 +253,9 @@ try { WaterBodies = (() => {
       float comp = 1.0 / (1.0 + peak);
       reflected *= mix(comp, 1.0, 1.0 - sunUp);
       reflected *= mix(1.0, mix(5.5, 1.0, smoothstep(0.45, 1.6, peak)), 1.0 - sunUp);
-      float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32;
-      float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32;
+      float grade = river > 0.72 ? 0.0 : 1.0;
+      float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32 * grade;
+      float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32 * grade;
       vec3 nWet = normalize(vec3(-grad.x - rx, 1.0, -grad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
       vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
@@ -272,6 +274,7 @@ try { WaterBodies = (() => {
       shore *= smoothstep(1.15, 0.4, vDepth);
       float arrive = smoothstep(0.0, 0.85, vEta);
       float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2);
+      if (river > 0.72) foam *= 0.12;
       outc = mix(outc, vec3(0.84, 0.84, 0.84), clamp(foam * 0.82, 0.0, 0.78));
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
@@ -576,10 +579,6 @@ try { WaterBodies = (() => {
     if (hit.y == null || !p.m || !p.s) return hit.y == null ? p.boca : hit.y;
     return hermiteCota(p.ys[hit.seg], p.ys[hit.seg + 1], p.m[hit.seg], p.m[hit.seg + 1], (p.s[hit.seg + 1] - p.s[hit.seg]) || 1, hit.t);
   }
-  function gradiente(x, z, body) {
-    const e = 0.4;
-    return [(cota(x + e, z, body) - cota(x - e, z, body)) / (2 * e), (cota(x, z + e, body) - cota(x, z - e, body)) / (2 * e)];
-  }
   function cavar(body) {
     const perfil = declive.get(body.id);
     let lago = null;
@@ -641,19 +640,21 @@ try { WaterBodies = (() => {
           const x = pts[s][0] + (pts[s + 1][0] - pts[s][0]) * t;
           const z = pts[s][1] + (pts[s + 1][1] - pts[s][1]) * t;
           const yAgua = cota(x, z, body);
-          if (Hq(x, z) < yAgua - 0.12) continue;
           const ixC = Math.round((x - X0) / CS), izC = Math.round((z - Z0) / CS);
-          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+          for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
             const jx = ixC + dx, jz = izC + dz;
             if (jx < 1 || jz < 1 || jx >= NX || jz >= NZ) continue;
             const px = X0 + jx * CS, pz = Z0 + jz * CS;
-            if (Math.hypot(px - x, pz - z) > CS * 0.9) continue;
-            if (!dentro(px, pz, body) && !(lago && dentro(px, pz, lago))) continue;
+            const dist = Math.hypot(px - x, pz - z);
+            if (lago && dentro(px, pz, lago)) continue;
+            const noLeito = dentro(px, pz, body);
+            if (!noLeito && (dist > (body.halfW || 6) + 4)) continue;
+            if (noLeito && dist > (body.halfW || 6) + 0.5) continue;
             const ii = jz * W1 + jx;
             const yv = baseHG.has(ii) ? baseHG.get(ii) : HG[ii];
-            if (yv > yAgua + 2.2) continue;
+            if (!noLeito && (yv > yAgua + 0.9 || yv < yAgua - 0.4)) continue;
             if (!baseHG.has(ii)) baseHG.set(ii, HG[ii]);
-            const alvoC = yAgua - 0.45;
+            const alvoC = yAgua - 0.5;
             if (HG[ii] > alvoC) HG[ii] = alvoC;
             if (jx < ix0) ix0 = jx; if (jx > ix1) ix1 = jx;
             if (jz < iz0) iz0 = jz; if (jz > iz1) iz1 = jz;
@@ -726,7 +727,7 @@ try { WaterBodies = (() => {
     const yAgua = cota(x, z, body);
     const inn = noCorpo(x, z, body);
     const wet = inn && h < yAgua - 0.045;
-    const g = body.kind === 'river' ? gradiente(x, z, body) : [0, 0];
+    const g = [0, 0];
     return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, yAgua - h), yAgua, sx: g[0], sz: g[1] };
   }
   function cheio(c, body) {
@@ -744,7 +745,7 @@ try { WaterBodies = (() => {
       if (wet) { x0 = mx; z0 = mz; } else { x1 = mx; z1 = mz; }
     }
     const f = fluxo(x0, z0, body);
-    const g = body.kind === 'river' ? gradiente(x0, z0, body) : [0, 0];
+    const g = [0, 0];
     return { x: x0, y: cota(x0, z0, body), z: z0, depth: 0.04, fx: f[0], fz: f[1], sx: g[0], sz: g[1] };
   }
   function fan(out, pts) {
