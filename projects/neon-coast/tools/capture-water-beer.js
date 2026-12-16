@@ -149,10 +149,10 @@ app.whenReady().then(async () => {
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.08; camera.fov = 60; camera.updateProjectionMatrix();
-          camera.position.set(112, 27.8, 2036);
-          camera.lookAt(112, 24.2, 2041);
-          if (typeof camTarget !== 'undefined') camTarget.set(112, 24.2, 2041);
+          camera.near = 0.08; camera.fov = 52; camera.updateProjectionMatrix();
+          camera.position.set(120, 26.7, 2034);
+          camera.lookAt(138, 25.4, 2026);
+          if (typeof camTarget !== 'undefined') camTarget.set(138, 25.4, 2026);
         };
       `);
       await png(shot('lago-raso.png'));
@@ -160,10 +160,10 @@ app.whenReady().then(async () => {
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.08; camera.fov = 55; camera.updateProjectionMatrix();
-          camera.position.set(104, 36, 2050);
-          camera.lookAt(104, 23, 2012);
-          if (typeof camTarget !== 'undefined') camTarget.set(104, 23, 2012);
+          camera.near = 0.08; camera.fov = 48; camera.updateProjectionMatrix();
+          camera.position.set(104, 26.8, 2038);
+          camera.lookAt(104, 25.0, 1995);
+          if (typeof camTarget !== 'undefined') camTarget.set(104, 25.0, 1995);
         };
       `);
       await png(shot('lago-fundo.png'));
@@ -171,10 +171,10 @@ app.whenReady().then(async () => {
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.08; camera.fov = 58; camera.updateProjectionMatrix();
-          camera.position.set(30.6, 33.4, 2136.3);
-          camera.lookAt(23.5, 30.5, 2126);
-          if (typeof camTarget !== 'undefined') camTarget.set(23.5, 30.5, 2126);
+          camera.near = 0.08; camera.fov = 50; camera.updateProjectionMatrix();
+          camera.position.set(22, 33.8, 2142);
+          camera.lookAt(36, 31.2, 2118);
+          if (typeof camTarget !== 'undefined') camTarget.set(36, 31.2, 2118);
         };
       `);
       await png(shot('corrego-leitoso.png'));
