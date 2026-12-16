@@ -31,6 +31,7 @@ try { WaterBodies = (() => {
     attribute vec2 aFlow;
     attribute vec3 aTint;
     attribute vec4 aOpt;
+    attribute vec2 aSlope;
     uniform float uWbTime;
     uniform vec2 uWind;
     uniform vec4 uRipple;
@@ -86,7 +87,7 @@ try { WaterBodies = (() => {
       float onda = sin(rd * 2.1 - uWbTime * 2.2) * uRipple.z * aten;
       p.y += onda;
       vEta = s0;
-      vGrad = (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
+      vGrad = aSlope + (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
       if (rd > 0.4 && uRipple.z > 0.001) {
         float cs = cos(rd * 2.1 - uWbTime * 2.2) * 2.1 * uRipple.z * aten;
         vec2 gR = vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd;
@@ -187,6 +188,15 @@ try { WaterBodies = (() => {
           }
         }
         bottom = texture2D(uScene, uvr).rgb;
+        if (river > 0.55) {
+          vec2 px = vec2(9.0) / max(uResolution, vec2(1.0));
+          vec3 acc = bottom;
+          acc += texture2D(uScene, clamp(uvr + vec2(px.x, 0.0), vec2(0.002), vec2(0.998))).rgb;
+          acc += texture2D(uScene, clamp(uvr - vec2(px.x, 0.0), vec2(0.002), vec2(0.998))).rgb;
+          acc += texture2D(uScene, clamp(uvr + vec2(0.0, px.y), vec2(0.002), vec2(0.998))).rgb;
+          acc += texture2D(uScene, clamp(uvr - vec2(0.0, px.y), vec2(0.002), vec2(0.998))).rgb;
+          bottom = acc * 0.2;
+        }
       }
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
       vec3 sigmaA = vec3(0.05, 0.032, 0.15) * max(vOpt.z, 0.0);
@@ -535,6 +545,10 @@ try { WaterBodies = (() => {
     if (hit.y == null || !p.m || !p.s) return hit.y == null ? p.boca : hit.y;
     return hermiteCota(p.ys[hit.seg], p.ys[hit.seg + 1], p.m[hit.seg], p.m[hit.seg + 1], (p.s[hit.seg + 1] - p.s[hit.seg]) || 1, hit.t);
   }
+  function gradiente(x, z, body) {
+    const e = 0.4;
+    return [(cota(x + e, z, body) - cota(x - e, z, body)) / (2 * e), (cota(x, z + e, body) - cota(x, z - e, body)) / (2 * e)];
+  }
   function cavar(body) {
     const perfil = declive.get(body.id);
     let lago = null;
@@ -558,15 +572,73 @@ try { WaterBodies = (() => {
       const yAgua = cota(x, z, body);
       const garganta = lago && dentro(x, z, lago);
       if (garganta && y0 <= lago.level - 0.12) continue;
-      const alvo = garganta ? lago.level - 0.4 : yAgua - depth;
+      let alvo = garganta ? lago.level - 0.4 : yAgua - depth;
+      let wUse = w;
+      if (body.kind === 'river' && perfil && body.spline) {
+        const hit = distSpline(x, z, body.spline, perfil.ys);
+        const eLat = hit.d / (body.halfW || 6);
+        const ds = (perfil.s[hit.seg + 1] - perfil.s[hit.seg]) || 1;
+        const sHere = perfil.s[hit.seg] + hit.t * ds;
+        const falta = perfil.s[perfil.s.length - 1] - sHere;
+        const naBoca = falta < 18 && falta > -8 && eLat < 0.88 && y0 < yAgua + 1.5;
+        const noLeito = eLat < 0.62 || naBoca || (garganta && eLat < 0.5 && y0 > yAgua - 0.3);
+        if (noLeito) {
+          alvo = yAgua - 0.5;
+          if (!naBoca && eLat > 0.5) {
+            const u = Math.min(1, (eLat - 0.5) / 0.22);
+            const k = u * u * (3 - 2 * u);
+            wUse *= 1 - k;
+          }
+        } else wUse = 0;
+      } else if (body.center && body.kind !== 'river') {
+        let boca = null;
+        for (let bi = 0; bi < state.bodies.length; bi++) {
+          const rio = state.bodies[bi];
+          if (rio.spline && rio.spline.length > 1) boca = rio.spline[rio.spline.length - 1];
+        }
+        if (boca && Math.hypot(x - boca[0], z - boca[1]) < 24) {
+          alvo = y0 > yAgua + 1.7 ? y0 : Math.max(alvo, yAgua - 0.55);
+        }
+      }
       const abaixoMar = yAgua < WL - 0.02;
       if (y0 > yAgua + 3.6) continue;
       if (!abaixoMar && !(y0 > WL + 0.35)) continue;
-      const carved = lerp(y0, Math.min(y0, alvo), w);
+      const carved = lerp(y0, Math.min(y0, alvo), wUse);
       if (carved < HG[i]) HG[i] = carved;
       if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
       if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
       n++;
+    }
+    if (body.kind === 'river' && perfil && body.spline) {
+      const pts = body.spline;
+      for (let s = 0; s < pts.length - 1; s++) {
+        const len = Math.hypot(pts[s + 1][0] - pts[s][0], pts[s + 1][1] - pts[s][1]) || 1;
+        const steps = Math.max(1, Math.ceil(len / 2));
+        for (let k = 0; k <= steps; k++) {
+          const t = k / steps;
+          const x = pts[s][0] + (pts[s + 1][0] - pts[s][0]) * t;
+          const z = pts[s][1] + (pts[s + 1][1] - pts[s][1]) * t;
+          const yAgua = cota(x, z, body);
+          if (Hq(x, z) < yAgua - 0.12) continue;
+          const ixC = Math.round((x - X0) / CS), izC = Math.round((z - Z0) / CS);
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            const jx = ixC + dx, jz = izC + dz;
+            if (jx < 1 || jz < 1 || jx >= NX || jz >= NZ) continue;
+            const px = X0 + jx * CS, pz = Z0 + jz * CS;
+            if (Math.hypot(px - x, pz - z) > CS * 0.9) continue;
+            if (!dentro(px, pz, body) && !(lago && dentro(px, pz, lago))) continue;
+            const ii = jz * W1 + jx;
+            const yv = baseHG.has(ii) ? baseHG.get(ii) : HG[ii];
+            if (yv > yAgua + 2.2) continue;
+            if (!baseHG.has(ii)) baseHG.set(ii, HG[ii]);
+            const alvoC = yAgua - 0.45;
+            if (HG[ii] > alvoC) HG[ii] = alvoC;
+            if (jx < ix0) ix0 = jx; if (jx > ix1) ix1 = jx;
+            if (jz < iz0) iz0 = jz; if (jz > iz1) iz1 = jz;
+            n++;
+          }
+        }
+      }
     }
     return n ? { ix0, ix1, iz0, iz1 } : null;
   }
@@ -585,10 +657,13 @@ try { WaterBodies = (() => {
     const yAgua = cota(x, z, body);
     const inn = !excluido(x, z, body) && dentro(x, z, body);
     const wet = inn && h < yAgua - 0.045;
-    return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, yAgua - h), yAgua };
+    const g = body.kind === 'river' ? gradiente(x, z, body) : [0, 0];
+    return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, yAgua - h), yAgua, sx: g[0], sz: g[1] };
   }
-  function cheio(c) {
-    return { x: c.x, y: c.yAgua, z: c.z, depth: Math.max(0.035, c.depth), fx: c.flow[0], fz: c.flow[1] };
+  function cheio(c, body) {
+    let depth = Math.max(0.035, c.depth);
+    if (body && body.kind === 'river' && c.depth > 0.28) depth = Math.max(depth, Math.min(body.depth || 1.2, 1.15));
+    return { x: c.x, y: c.yAgua, z: c.z, depth, fx: c.flow[0], fz: c.flow[1], sx: c.sx || 0, sz: c.sz || 0 };
   }
   function cruza(a, b, body) {
     let x0 = a.wet ? a.x : b.x, z0 = a.wet ? a.z : b.z;
@@ -600,7 +675,8 @@ try { WaterBodies = (() => {
       if (wet) { x0 = mx; z0 = mz; } else { x1 = mx; z1 = mz; }
     }
     const f = fluxo(x0, z0, body);
-    return { x: x0, y: cota(x0, z0, body), z: z0, depth: 0.04, fx: f[0], fz: f[1] };
+    const g = body.kind === 'river' ? gradiente(x0, z0, body) : [0, 0];
+    return { x: x0, y: cota(x0, z0, body), z: z0, depth: 0.04, fx: f[0], fz: f[1], sx: g[0], sz: g[1] };
   }
   function fan(out, pts) {
     for (let i = 1; i < pts.length - 1; i++) out.push(pts[0], pts[i], pts[i + 1]);
@@ -608,7 +684,7 @@ try { WaterBodies = (() => {
   function celula(c0, c1, c2, c3, body, out) {
     const m = (c0.wet ? 1 : 0) | (c1.wet ? 2 : 0) | (c2.wet ? 4 : 0) | (c3.wet ? 8 : 0);
     if (!m) return;
-    const P = c => cheio(c);
+    const P = c => cheio(c, body);
     const E = (a, b) => cruza(a, b, body);
     if (m === 15) { out.push(P(c0), P(c3), P(c1), P(c1), P(c3), P(c2)); return; }
     if (m === 1) { fan(out, [P(c0), E(c0, c3), E(c0, c1)]); return; }
@@ -626,7 +702,80 @@ try { WaterBodies = (() => {
     if (m === 13) { fan(out, [P(c3), P(c0), E(c0, c1), E(c2, c1), P(c2)]); return; }
     if (m === 14) { fan(out, [E(c0, c1), P(c1), P(c2), P(c3), E(c3, c0)]); return; }
   }
+  function eixoRio(body, step) {
+    const pts = body.spline;
+    const out = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const ax = pts[i][0], az = pts[i][1], bx = pts[i + 1][0], bz = pts[i + 1][1];
+      const len = Math.hypot(bx - ax, bz - az) || 1;
+      const n = Math.max(1, Math.round(len / step));
+      const tx = (bx - ax) / len, tz = (bz - az) / len;
+      for (let k = 0; k < n; k++) {
+        const t = k / n;
+        out.push({ x: ax + (bx - ax) * t, z: az + (bz - az) * t, nx: -tz, nz: tx });
+      }
+    }
+    const ult = pts[pts.length - 1], prev = out[out.length - 1];
+    out.push({ x: ult[0], z: ult[1], nx: prev.nx, nz: prev.nz });
+    return out;
+  }
+  function malharRio(body, banda, bucket) {
+    const mul = banda <= 0 ? 1 : banda === 1 ? 2.4 : 4.6;
+    const step = 0.36 * mul;
+    const half = body.halfW || 6;
+    const eixo = eixoRio(body, step);
+    const cols = Math.max(2, Math.round((half * 2) / step));
+    const gw = cols + 1;
+    const grid = new Array(eixo.length * gw);
+    for (let j = 0; j < eixo.length; j++) {
+      const e = eixo[j];
+      for (let i = 0; i <= cols; i++) {
+        const off = (i / cols * 2 - 1) * half;
+        grid[j * gw + i] = canto(e.x + e.nx * off, e.z + e.nz * off, body);
+      }
+    }
+    const out = [];
+    const longo = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+    const partir = (c0, c1, c2, c3) => {
+      if (Math.max(longo(c0, c1), longo(c1, c2), longo(c2, c3), longo(c3, c0)) <= 0.55) {
+        celula(c0, c1, c2, c3, body, out);
+        return;
+      }
+      const mid = (a, b) => canto((a.x + b.x) * 0.5, (a.z + b.z) * 0.5, body);
+      const m01 = mid(c0, c1), m12 = mid(c1, c2), m23 = mid(c2, c3), m30 = mid(c3, c0), mm = mid(m01, m23);
+      celula(c0, m01, mm, m30, body, out);
+      celula(m01, c1, m12, mm, body, out);
+      celula(mm, m12, c2, m23, body, out);
+      celula(m30, mm, m23, c3, body, out);
+    };
+    for (let j = 0; j < eixo.length - 1; j++) for (let i = 0; i < cols; i++) {
+      const a = j * gw + i;
+      partir(grid[a], grid[a + 1], grid[a + 1 + gw], grid[a + gw]);
+    }
+    const opt = optDe(body);
+    const dePe = (a, b, c) => {
+      const ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+      const vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+      const ny = uz * vx - ux * vz;
+      const nl = Math.hypot(uy * vz - uz * vy, ny, ux * vy - uy * vx);
+      return nl > 0.004 && Math.abs(ny) / nl > 0.96;
+    };
+    for (let t = 0; t < out.length; t += 3) {
+      if (!dePe(out[t], out[t + 1], out[t + 2])) continue;
+      const key = body.id;
+      let slot = bucket.get(key);
+      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: true });
+      slot.verts.push(out[t], out[t + 1], out[t + 2]);
+    }
+    body.tris = out.length / 3;
+    body.step = step;
+    body.band = banda;
+  }
   function malharCorpo(body, banda, bucket) {
+    if (body.kind === 'river' && body.spline && body.spline.length > 1 && declive.has(body.id)) {
+      malharRio(body, banda, bucket);
+      return;
+    }
     let step = passoMalha(body, banda);
     const box = limites(body, step);
     let cols = Math.max(1, Math.ceil((box.x1 - box.x0) / step));
@@ -651,7 +800,7 @@ try { WaterBodies = (() => {
       const A = out[t], B = out[t + 1], C = out[t + 2];
       const key = body.id;
       let slot = bucket.get(key);
-      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [] });
+      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: false });
       slot.verts.push(A, B, C);
     }
     body.tris = out.length / 3;
@@ -660,7 +809,7 @@ try { WaterBodies = (() => {
   }
   function geoDe(verts, opt) {
     const n = verts.length;
-    const pos = new Float32Array(n * 3), depth = new Float32Array(n), flow = new Float32Array(n * 2), col = new Float32Array(n * 3), o = new Float32Array(n * 4);
+    const pos = new Float32Array(n * 3), depth = new Float32Array(n), flow = new Float32Array(n * 2), col = new Float32Array(n * 3), o = new Float32Array(n * 4), slope = new Float32Array(n * 2);
     const fw = opt.flow;
     for (let i = 0; i < n; i++) {
       const v = verts[i];
@@ -668,6 +817,7 @@ try { WaterBodies = (() => {
       depth[i] = v.depth; flow[i * 2] = v.fx * fw; flow[i * 2 + 1] = v.fz * fw;
       col[i * 3] = opt.clarity; col[i * 3 + 1] = 0; col[i * 3 + 2] = 0;
       o[i * 4] = opt.wave; o[i * 4 + 1] = opt.length; o[i * 4 + 2] = opt.turbidity; o[i * 4 + 3] = opt.milk;
+      slope[i * 2] = v.sx || 0; slope[i * 2 + 1] = v.sz || 0;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -675,6 +825,7 @@ try { WaterBodies = (() => {
     g.setAttribute('aFlow', new THREE.BufferAttribute(flow, 2));
     g.setAttribute('aTint', new THREE.BufferAttribute(col, 3));
     g.setAttribute('aOpt', new THREE.BufferAttribute(o, 4));
+    g.setAttribute('aSlope', new THREE.BufferAttribute(slope, 2));
     g.computeBoundingSphere();
     return g;
   }
@@ -686,11 +837,20 @@ try { WaterBodies = (() => {
     }
     state.tiles = [];
   }
+  let matRio = null;
+  function materialRio() {
+    if (!matRio) {
+      matRio = mat.clone();
+      matRio.uniforms = mat.uniforms;
+      matRio.depthWrite = true;
+    }
+    return matRio;
+  }
   function publicarMalhas(bucket) {
     limparMalhas();
     for (const slot of bucket.values()) {
       if (!slot.verts.length) continue;
-      const mesh = new THREE.Mesh(geoDe(slot.verts, slot.opt), mat);
+      const mesh = new THREE.Mesh(geoDe(slot.verts, slot.opt), slot.rio ? materialRio() : mat);
       mesh.name = 'wb:' + slot.id;
       mesh.userData.bodyId = slot.id;
       mesh.renderOrder = 4;
@@ -1057,7 +1217,8 @@ try { WaterBodies = (() => {
       band: body.band || 0,
       tris: body.tris || 0,
       wetCells: body.wetCells || 0,
-      perfil: declive.has(body.id) ? declive.get(body.id).ys.slice() : null
+      perfil: declive.has(body.id) ? declive.get(body.id).ys.slice() : null,
+      step: body.step || 0
     };
   }
   function estado() {

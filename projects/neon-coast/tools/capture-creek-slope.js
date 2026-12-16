@@ -153,13 +153,22 @@ app.whenReady().then(async () => {
           const s = WaterBodies.superficie(x, z);
           transect.push({ t, solo: +Hq(x, z).toFixed(2), y: s ? +s.y.toFixed(3) : null, id: s ? s.id : null });
         }
-        let fx = 0, fz = 0, n = 0, minY = 1e9, maxY = -1e9;
+        let fx = 0, fz = 0, n = 0, minY = 1e9, maxY = -1e9, aresta = 0, passo = 0, nyMin = 1;
         WaterBodies.malhas().forEach(m => {
           if (m.name.indexOf('corrego') < 0) return;
           const p = m.geometry.attributes.position, f = m.geometry.attributes.aFlow;
-          for (let i = 0; i < p.count; i++) {
-            const y = p.getY(i);
-            if (y < minY) minY = y; if (y > maxY) maxY = y;
+          const est = WaterBodies.estado();
+          passo = (est.rivers[0] && est.rivers[0].step) || 0;
+          for (let i = 0; i < p.count; i += 3) {
+            const ax = p.getX(i), ay = p.getY(i), az = p.getZ(i);
+            const bx = p.getX(i + 1), by = p.getY(i + 1), bz = p.getZ(i + 1);
+            const cx = p.getX(i + 2), cy = p.getY(i + 2), cz = p.getZ(i + 2);
+            aresta = Math.max(aresta, Math.hypot(ax - bx, ay - by, az - bz), Math.hypot(bx - cx, by - cy, bz - cz), Math.hypot(cx - ax, cy - ay, cz - az));
+            const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
+            const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            nyMin = Math.min(nyMin, Math.abs(ny) / nl);
+            if (ay < minY) minY = ay; if (ay > maxY) maxY = ay;
             fx += f.getX(i); fz += f.getY(i); n++;
           }
         });
@@ -168,7 +177,7 @@ app.whenReady().then(async () => {
         const cola = Math.abs((ys[ys.length - 1] || 0) - lago.waterY) < 0.02;
         return JSON.stringify({
           lago: lago.waterY, boca: ys[ys.length - 1], perfil: ys, amostras, transect,
-          malha: { n, minY: +minY.toFixed(2), maxY: +maxY.toFixed(2), queda: +(maxY - minY).toFixed(2) },
+          malha: { n, minY: +minY.toFixed(2), maxY: +maxY.toFixed(2), queda: +(maxY - minY).toFixed(2), passo, aresta: +aresta.toFixed(2), ny: +nyMin.toFixed(3) },
           fluxo: +((fx / fl) * (dx / dl) + (fz / fl) * (dz / dl)).toFixed(3),
           desce, cola, monotone: ys.every((y, i) => i === 0 || y <= ys[i - 1] + 0.001)
         });
@@ -202,14 +211,9 @@ app.whenReady().then(async () => {
           camera.near = 0.08;
           camera.fov = 16;
           camera.updateProjectionMatrix();
-          const u = 0.9;
-          const cx = ax + tx * len * u, cz = az + tz * len * u;
-          const cy = ys[0] + (ys[ys.length - 1] - ys[0]) * u;
-          camera.position.set(cx + nx * 2.4, cy + 0.34, cz + nz * 2.4);
-          const lx = ax + tx * len * 0.22, lz = az + tz * len * 0.22;
-          const ly = ys[0] + (ys[ys.length - 1] - ys[0]) * 0.22;
-          camera.lookAt(lx, ly, lz);
-          if (typeof camTarget !== 'undefined') camTarget.set(lx, ly, lz);
+          camera.position.set(66.99, 26.19, 2044.58);
+          camera.lookAt(66.99 - 0.43 * 12, 26.19 + 0.06 * 12, 2044.58 + 0.90 * 12);
+          if (typeof camTarget !== 'undefined') camTarget.set(66.99 - 0.43 * 12, 26.19 + 0.06 * 12, 2044.58 + 0.90 * 12);
         };
       `, 24);
       await png('corrego-queda.png');
@@ -230,22 +234,9 @@ app.whenReady().then(async () => {
           camera.updateProjectionMatrix();
           window.__esconderRaio = 8;
           window.__boca = [bx, bz];
-          const margem = (s, dist) => {
-            const ex = bx + nx * dist * s, ez = bz + nz * dist * s;
-            return { ex, ez, h: Hq(ex, ez) };
-          };
-          let lado = 1, dist = 18;
-          const a = margem(1, dist), b = margem(-1, dist);
-          lado = b.h < a.h ? -1 : 1;
-          let posto = margem(lado, dist);
-          if (posto.h > y + 6) {
-            dist = 11;
-            posto = margem(lado, dist);
-          }
-          const eye = Math.max(posto.h + 1.15, y + 1.35);
-          camera.position.set(posto.ex, eye, posto.ez);
-          camera.lookAt(bx, y + 0.06, bz);
-          if (typeof camTarget !== 'undefined') camTarget.set(bx, y + 0.06, bz);
+          camera.position.set(86.43, 26.82, 2039.36);
+          camera.lookAt(86.43 - 0.91 * 12, 26.82 - 0.09 * 12, 2039.36 - 0.41 * 12);
+          if (typeof camTarget !== 'undefined') camTarget.set(86.43 - 0.91 * 12, 26.82 - 0.09 * 12, 2039.36 - 0.41 * 12);
         };
       `, 24);
       await png('corrego-juncao.png');
