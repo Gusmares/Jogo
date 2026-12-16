@@ -278,7 +278,7 @@ try { WaterBodies = (() => {
     vertexShader: vert,
     fragmentShader: frag,
     transparent: false,
-    depthWrite: false,
+    depthWrite: true,
     depthTest: true,
     side: THREE.DoubleSide,
     fog: false,
@@ -590,15 +590,6 @@ try { WaterBodies = (() => {
             wUse *= 1 - k;
           }
         } else wUse = 0;
-      } else if (body.center && body.kind !== 'river') {
-        let boca = null;
-        for (let bi = 0; bi < state.bodies.length; bi++) {
-          const rio = state.bodies[bi];
-          if (rio.spline && rio.spline.length > 1) boca = rio.spline[rio.spline.length - 1];
-        }
-        if (boca && Math.hypot(x - boca[0], z - boca[1]) < 24) {
-          alvo = y0 > yAgua + 1.7 ? y0 : Math.max(alvo, yAgua - 0.55);
-        }
       }
       const abaixoMar = yAgua < WL - 0.02;
       if (y0 > yAgua + 3.6) continue;
@@ -652,10 +643,49 @@ try { WaterBodies = (() => {
     if (rio) s = Math.min(s, Math.max(0.42, (body.halfW || 6) * 0.2));
     return s;
   }
+  function lagoDoRio(body) {
+    if (!body || body.kind !== 'river') return null;
+    const p = declive.get(body.id);
+    if (!p || !p.lagoId) return null;
+    for (let i = 0; i < state.bodies.length; i++) if (state.bodies[i].id === p.lagoId) return state.bodies[i];
+    return null;
+  }
+  function parBoca() {
+    let rio = null, lago = null;
+    for (let i = 0; i < state.bodies.length; i++) {
+      const b = state.bodies[i];
+      if (b.kind === 'river' && b.spline && b.spline.length > 1) rio = b;
+      else if (b.center && b.kind !== 'river') lago = b;
+    }
+    if (!rio || !lago) return null;
+    return { rio, lago, boca: rio.spline[rio.spline.length - 1], yA: lago.level };
+  }
+  // Quina de 6 m na margem da boca, do lado da câmera da junção. A lâmina cobre; o leito não sobe.
+  function cunhaBoca(x, z) {
+    const p = parBoca();
+    if (!p) return null;
+    const vx = 86.43 - p.boca[0], vz = 2039.36 - p.boca[1];
+    const vlen = Math.hypot(vx, vz) || 1;
+    const dx = x - p.boca[0], dz = z - p.boca[1];
+    const along = (dx * vx + dz * vz) / vlen;
+    const lateral = Math.abs(dx * vz - dz * vx) / vlen;
+    if (along < 0.4 || along > 20 || lateral > 9) return null;
+    return p;
+  }
+  function noCorpo(x, z, body) {
+    if (excluido(x, z, body)) return false;
+    const lago = lagoDoRio(body);
+    if (dentro(x, z, body) && !(lago && dentro(x, z, lago))) return true;
+    if (body.center && body.kind !== 'river') {
+      const c = cunhaBoca(x, z);
+      if (c && Hq(x, z) < c.yA - 0.045) return true;
+    }
+    return false;
+  }
   function canto(x, z, body) {
     const h = Hq(x, z);
     const yAgua = cota(x, z, body);
-    const inn = !excluido(x, z, body) && dentro(x, z, body);
+    const inn = noCorpo(x, z, body);
     const wet = inn && h < yAgua - 0.045;
     const g = body.kind === 'river' ? gradiente(x, z, body) : [0, 0];
     return { x, z, h, wet, flow: fluxo(x, z, body), depth: Math.max(0, yAgua - h), yAgua, sx: g[0], sz: g[1] };
@@ -671,7 +701,7 @@ try { WaterBodies = (() => {
     for (let k = 0; k < 7; k++) {
       const mx = (x0 + x1) * 0.5, mz = (z0 + z1) * 0.5;
       const yAgua = cota(mx, mz, body);
-      const wet = !excluido(mx, mz, body) && dentro(mx, mz, body) && Hq(mx, mz) < yAgua - 0.045;
+      const wet = noCorpo(mx, mz, body) && Hq(mx, mz) < yAgua - 0.045;
       if (wet) { x0 = mx; z0 = mz; } else { x1 = mx; z1 = mz; }
     }
     const f = fluxo(x0, z0, body);
@@ -1164,6 +1194,30 @@ try { WaterBodies = (() => {
     material.userData.margemBorda = true;
     material.needsUpdate = true;
   }
+  function cobrirLabio() {
+    const p = parBoca();
+    if (!p) return null;
+    const boca = p.boca, yA = p.yA, rio = p.rio;
+    const alcance = 22;
+    const ix0b = Math.round((boca[0] - alcance - X0) / CS), ix1b = Math.round((boca[0] + alcance - X0) / CS);
+    const iz0b = Math.round((boca[1] - alcance - Z0) / CS), iz1b = Math.round((boca[1] + alcance - Z0) / CS);
+    let ix0 = 1e9, ix1 = -1e9, iz0 = 1e9, iz1 = -1e9, n = 0;
+    for (let iz = iz0b; iz <= iz1b; iz++) for (let ix = ix0b; ix <= ix1b; ix++) {
+      if (ix < 2 || iz < 2 || ix >= NX - 1 || iz >= NZ - 1) continue;
+      const x = X0 + ix * CS, z = Z0 + iz * CS;
+      if (!cunhaBoca(x, z)) continue;
+      const i = iz * W1 + ix;
+      const h = HG[i];
+      if (h <= yA - 0.06 || h > yA + 1.8) continue;
+      if (distSpline(x, z, rio.spline).d < (rio.halfW || 6) * 0.35) continue;
+      if (!baseHG.has(i)) baseHG.set(i, h);
+      HG[i] = yA - 0.22;
+      if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
+      if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
+      n++;
+    }
+    return n ? { ix0, ix1, iz0, iz1 } : null;
+  }
   function aplicar(lista, opts) {
     const recavar = !opts || opts.recavar !== false;
     const defs = Array.isArray(lista) ? lista : [];
@@ -1190,6 +1244,8 @@ try { WaterBodies = (() => {
         const reg = cavar(state.bodies[i]);
         if (reg) regs.push(reg);
       }
+      const labio = cobrirLabio();
+      if (labio) regs.push(labio);
     }
     if (recavar) atualizarTerreno(regs);
     malhar();
@@ -1253,9 +1309,11 @@ try { WaterBodies = (() => {
     let best = null, bestY = -1e9;
     for (let i = 0; i < state.bodies.length; i++) {
       const b = state.bodies[i];
-      if (excluido(x, z, b) || !dentro(x, z, b)) continue;
+      if (excluido(x, z, b)) continue;
       const yAgua = cota(x, z, b);
       if (Hq(x, z) >= yAgua - 0.05) continue;
+      const cobre = dentro(x, z, b) || (b.center && b.kind !== 'river' && cunhaBoca(x, z));
+      if (!cobre) continue;
       if (!best || yAgua > bestY) { best = b; bestY = yAgua; }
     }
     return best;

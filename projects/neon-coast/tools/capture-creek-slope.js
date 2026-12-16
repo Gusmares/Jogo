@@ -175,8 +175,26 @@ app.whenReady().then(async () => {
         const fl = Math.hypot(fx, fz) || 1;
         const desce = ys.length > 1 && ys[0] > ys[ys.length - 1] + 0.8;
         const cola = Math.abs((ys[ys.length - 1] || 0) - lago.waterY) < 0.02;
+        const margem = [];
+        const vx = 86.43 - boca[0], vz = 2039.36 - boca[1], vl = Math.hypot(vx, vz) || 1;
+        for (let t = 0; t <= 22; t += 2) {
+          const x = boca[0] + vx / vl * t, z = boca[1] + vz / vl * t;
+          const s = WaterBodies.superficie(x, z);
+          margem.push({ t, solo: +Hq(x, z).toFixed(2), y: s ? +s.y.toFixed(3) : null, id: s ? s.id : null });
+        }
+        let sobre = 0;
+        WaterBodies.malhas().forEach(m => {
+          if (m.name.indexOf('corrego') < 0) return;
+          const p = m.geometry.attributes.position;
+          for (let i = 0; i < p.count; i += 3) {
+            const x = (p.getX(i) + p.getX(i + 1) + p.getX(i + 2)) / 3;
+            const z = (p.getZ(i) + p.getZ(i + 1) + p.getZ(i + 2)) / 3;
+            const u = (x - 104) / 48, v = (z - 2010) / 32;
+            if (u * u + v * v < 0.98) sobre++;
+          }
+        });
         return JSON.stringify({
-          lago: lago.waterY, boca: ys[ys.length - 1], perfil: ys, amostras, transect,
+          lago: lago.waterY, boca: ys[ys.length - 1], perfil: ys, amostras, transect, margem, sobre,
           malha: { n, minY: +minY.toFixed(2), maxY: +maxY.toFixed(2), queda: +(maxY - minY).toFixed(2), passo, aresta: +aresta.toFixed(2), ny: +nyMin.toFixed(3) },
           fluxo: +((fx / fl) * (dx / dl) + (fz / fl) * (dz / dl)).toFixed(3),
           desce, cola, monotone: ys.every((y, i) => i === 0 || y <= ys[i - 1] + 0.001)
@@ -188,7 +206,8 @@ app.whenReady().then(async () => {
         await win.webContents.executeJavaScript(`(() => { ${src} })()`);
         await frames(n || 20);
       };
-      await pose(`
+      const soJuncao = process.argv.indexOf('juncao') >= 0;
+      if (!soJuncao) await pose(`
         const ov = document.getElementById('overlay');
         if (ov) ov.style.display = 'none';
         const ld = document.getElementById('sceneLoading');
@@ -216,9 +235,14 @@ app.whenReady().then(async () => {
           if (typeof camTarget !== 'undefined') camTarget.set(66.99 - 0.43 * 12, 26.19 + 0.06 * 12, 2044.58 + 0.90 * 12);
         };
       `, 24);
-      await png('corrego-queda.png');
+      if (!soJuncao) await png('corrego-queda.png');
 
       await pose(`
+        const ov = document.getElementById('overlay');
+        if (ov) ov.style.display = 'none';
+        const ld = document.getElementById('sceneLoading');
+        if (ld) ld.hidden = true;
+        document.body.classList.remove('in-menu');
         const est = WaterBodies.estado();
         const lago = est.lakes[0];
         const pts = (MAPDATA.waterBodies || []).find(b => b.id === 'corrego-mandiri').spline;
