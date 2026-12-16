@@ -84,7 +84,7 @@ try { WaterBodies = (() => {
       disp += vec3(steep * A1 * d1.x * c1, A1 * s1, steep * A1 * d1.y * c1);
       disp += vec3(steep * A2 * d2.x * c2, A2 * s2, steep * A2 * d2.y * c2);
       float damp = smoothstep(0.02, 0.38, aDepth);
-      float sheet = smoothstep(0.72, 0.9, river);
+      float sheet = max(smoothstep(0.55, 0.85, river), 1.0 - smoothstep(1.02, 1.28, aDepth));
       p += disp * damp * (1.0 - sheet);
       float rd = length(p.xz - uRipple.xy);
       float aten = smoothstep(0.45, 1.05, rd) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rd));
@@ -231,19 +231,26 @@ try { WaterBodies = (() => {
         }
       }
       thick = clamp(thick + vTint.r * 0.0, 0.0, 4.0);
+      float rasa = max(smoothstep(0.55, 0.85, river), 1.0 - smoothstep(1.02, 1.28, vDepth));
+      if (rasa > 0.35) {
+        float yb = dot(bottom, vec3(0.299, 0.587, 0.114));
+        bottom = mix(bottom, vec3(yb * 0.16, yb * 0.22, yb * 0.08), rasa);
+        bottom = mix(bottom, vec3(0.02, 0.034, 0.016), rasa * 0.98);
+      }
       vec3 sigmaA = vec3(0.05, 0.032, 0.15) * max(vOpt.z, 0.0);
+      sigmaA *= mix(1.0, 14.0, rasa);
       vec3 T = exp(-sigmaA * thick);
       vec3 diaLeito = max(bottom * 1.15 + vec3(0.05, 0.08, 0.02), vec3(0.16, 0.24, 0.08));
       float gaze = pow(1.0 - clamp(viewDir.y, 0.0, 1.0), 2.4);
       vec3 noiteLeito = bottom * mix(0.58, 0.16, gaze);
       vec3 leito = mix(noiteLeito, diaLeito, sunUp);
-      float claro = clamp(vTint.r, 0.0, 1.0);
+      float claro = clamp(vTint.r, 0.0, 1.0) * (1.0 - rasa);
       vec3 col = mix(leito * T, leito, claro);
       vec3 milk = uLinear > 0.5 ? vec3(0.16, 0.15, 0.125) : vec3(0.62, 0.58, 0.5);
       col += milk * (1.0 - exp(-0.7 * thick)) * vOpt.w * (1.0 - fres);
       vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
-      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river);
+      float cauMask = sunUp * (1.0 - fres) * exp(-thick * 0.18) * mix(1.0, 0.55, river) * (1.0 - rasa);
       vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
       col += cauLight * cau * cauMask * 0.34;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
@@ -253,28 +260,30 @@ try { WaterBodies = (() => {
       float comp = 1.0 / (1.0 + peak);
       reflected *= mix(comp, 1.0, 1.0 - sunUp);
       reflected *= mix(1.0, mix(5.5, 1.0, smoothstep(0.45, 1.6, peak)), 1.0 - sunUp);
-      float grade = river > 0.72 ? 0.0 : 1.0;
+      float grade = rasa > 0.45 ? 0.0 : 1.0;
       float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32 * grade;
       float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32 * grade;
       vec3 nWet = normalize(vec3(-grad.x - rx, 1.0, -grad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
       vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
       float espelho = smoothstep(0.28, 0.7, gaze) * (1.0 - sunUp);
-      col = mix(col, reflected, espelho * 0.88);
-      vec3 outc = mix(col, reflected, fres);
-      outc += sunC * pow(ndh, 48.0) * sunUp * 0.14;
+      vec3 lamina = vec3(0.062, 0.118, 0.038);
+      float chapa = rasa * sunUp;
+      col = mix(col, lamina, chapa);
+      col = mix(col, reflected, espelho * 0.88 * (1.0 - chapa));
+      vec3 outc = mix(col, reflected, fres * (1.0 - chapa));
+      outc += sunC * pow(ndh, 48.0) * sunUp * 0.14 * (1.0 - chapa);
       vec2 gv = vWorld.xz * 18.0 + uWbTime * vec2(0.06, -0.04);
       vec2 f = fract(gv) - 0.5;
       float hsh = fract(sin(dot(floor(gv), vec2(127.1, 311.7))) * 43758.5453);
       float spark = smoothstep(0.07, 0.0, length(f)) * step(0.993, hsh) * smoothstep(0.975, 0.998, ndh);
-      outc += sunC * spark * sunUp * 0.85;
+      outc += sunC * spark * sunUp * 0.85 * (1.0 - chapa);
       float noite = 1.0 - sunUp;
       outc += noite * (wbPoste(uLamp0, nWet, viewDir) + wbPoste(uLamp1, nWet, viewDir) + wbPoste(uLamp2, nWet, viewDir) + wbPoste(uLamp3, nWet, viewDir));
       float shore = smoothstep(1.15, 0.08, vDepth);
       shore *= smoothstep(1.15, 0.4, vDepth);
       float arrive = smoothstep(0.0, 0.85, vEta);
-      float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2);
-      if (river > 0.72) foam *= 0.12;
+      float foam = shore * mix(0.28, 1.0, arrive) * (1.0 - fres * 0.2) * (1.0 - chapa);
       outc = mix(outc, vec3(0.84, 0.84, 0.84), clamp(foam * 0.82, 0.0, 0.78));
       float alpha = uGrab > 0.5 ? 1.0 : mix(0.28, 0.62, smoothstep(0.05, 1.6, vDepth));
       gl_FragColor = vec4(outc, alpha);
@@ -868,9 +877,10 @@ try { WaterBodies = (() => {
     const opt = optDe(body);
     for (let t = 0; t < out.length; t += 3) {
       const A = out[t], B = out[t + 1], C = out[t + 2];
-      const key = body.id;
+      const rasaTri = (A.depth + B.depth + C.depth) / 3 < 1.22;
+      const key = rasaTri ? body.id + ':rasa' : body.id;
       let slot = bucket.get(key);
-      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: false });
+      if (!slot) bucket.set(key, slot = { id: body.id, opt, verts: [], rio: rasaTri });
       slot.verts.push(A, B, C);
     }
     body.tris = out.length / 3;
