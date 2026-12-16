@@ -247,8 +247,8 @@ try { WaterBodies = (() => {
       vec3 leito = mix(noiteLeito, diaLeito, sunUp);
       float claro = clamp(vTint.r, 0.0, 1.0) * rasa;
       vec3 col = mix(leito * T, leito, claro);
-      vec3 milk = uLinear > 0.5 ? vec3(0.16, 0.15, 0.125) : vec3(0.62, 0.58, 0.5);
-      col += milk * (1.0 - exp(-0.7 * thick)) * vOpt.w * (1.0 - fres);
+      vec3 milk = uLinear > 0.5 ? vec3(0.78, 0.82, 0.74) : vec3(0.86, 0.84, 0.78);
+      col += milk * (1.0 - exp(-2.2 * thick)) * vOpt.w * (1.0 - fres * 0.45);
       vec2 cp = vWorld.xz * 2.35;
       float cau = wbCaustic(cp);
       float cauMask = sunUp * (1.0 - fres) * exp(-thick * 1.7) * mix(1.0, 0.4, river);
@@ -666,6 +666,39 @@ try { WaterBodies = (() => {
             if (HG[ii] > alvoC) HG[ii] = alvoC;
             if (jx < ix0) ix0 = jx; if (jx > ix1) ix1 = jx;
             if (jz < iz0) iz0 = jz; if (jz > iz1) iz1 = jz;
+            n++;
+          }
+        }
+      }
+    }
+    if (body.kind === 'river' && body.spline && body.spline.length > 1) {
+      const boca = body.spline[body.spline.length - 1];
+      const meia = (body.halfW || 6) + 24;
+      for (let volta = 0; volta < 4; volta++) {
+        for (let iz = izA; iz <= izB; iz++) for (let ix = ixA; ix <= ixB; ix++) {
+          const x = X0 + ix * CS, z = Z0 + iz * CS;
+          if (Math.hypot(x - boca[0], z - boca[1]) < 22) continue;
+          const hit = distSpline(x, z, body.spline);
+          if (!hit || hit.d > meia) continue;
+          const i = iz * W1 + ix;
+          const h = HG[i];
+          const yAgua = cota(x, z, body);
+          if (!(h > yAgua + 0.35)) continue;
+          let baixo = h;
+          for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+            if (!dx && !dz) continue;
+            const jx = ix + dx, jz = iz + dz;
+            if (jx < 1 || jz < 1 || jx >= NX || jz >= NZ) continue;
+            const hv = HG[jz * W1 + jx];
+            if (hv < baixo) baixo = hv;
+          }
+          if (h - baixo < 1.35) continue;
+          const alvo = Math.max(baixo + 0.42, yAgua - 0.2);
+          if (alvo < h) {
+            if (!baseHG.has(i)) baseHG.set(i, h);
+            HG[i] = alvo;
+            if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
+            if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
             n++;
           }
         }

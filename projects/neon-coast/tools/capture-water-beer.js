@@ -145,6 +145,8 @@ app.whenReady().then(async () => {
         scene.traverse(o => { if (o.name === 'capim rasteiro') o.visible = false; });
         camera.near = 0.08;
       `;
+      const soLeite = process.argv.indexOf('leitoso') >= 0;
+      if (!soLeite) {
       await pose(base + `
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
@@ -167,17 +169,19 @@ app.whenReady().then(async () => {
         };
       `);
       await png(shot('lago-fundo.png'));
+      }
       await pose(base + `
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
           if (player.mesh) player.mesh.visible = false;
-          camera.near = 0.08; camera.fov = 50; camera.updateProjectionMatrix();
-          camera.position.set(22, 33.8, 2142);
-          camera.lookAt(36, 31.2, 2118);
-          if (typeof camTarget !== 'undefined') camTarget.set(36, 31.2, 2118);
+          camera.near = 0.08; camera.fov = 30; camera.updateProjectionMatrix();
+          camera.position.set(29.6, 32.35, 2140);
+          camera.lookAt(33.2, 30.7, 2118);
+          if (typeof camTarget !== 'undefined') camTarget.set(33.2, 30.7, 2118);
         };
       `);
       await png(shot('corrego-leitoso.png'));
+      if (!soLeite) {
       await pose(base + `
         window.__camHook = () => {
           player.x = 400; player.z = 400; player.y = 50; player.vx = player.vz = player.vy = 0;
@@ -189,6 +193,7 @@ app.whenReady().then(async () => {
         };
       `);
       await png(path.join(__dirname, '_boca.png'));
+      }
       const info = await win.webContents.executeJavaScript(`(() => {
         const gl = renderer.getContext();
         const arr = (renderer.info && renderer.info.programs) || [];
