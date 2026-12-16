@@ -39,7 +39,8 @@ try { WaterBodies = (() => {
     varying vec2 vFlow;
     varying vec3 vTint;
     varying vec3 vWorld;
-    varying vec2 vGrad;
+    varying vec2 vSlope;
+    varying vec2 vXZ;
     varying float vEta;
     varying vec4 vOpt;
     void main() {
@@ -47,6 +48,8 @@ try { WaterBodies = (() => {
       vFlow = aFlow;
       vTint = aTint;
       vOpt = aOpt;
+      vSlope = aSlope;
+      vXZ = position.xz;
       vec3 p = position;
       float river = clamp(length(aFlow) * 3.0, 0.0, 1.0);
       float wsp = length(uWind);
@@ -87,14 +90,6 @@ try { WaterBodies = (() => {
       float onda = sin(rd * 2.1 - uWbTime * 2.2) * uRipple.z * aten;
       p.y += onda;
       vEta = s0;
-      vGrad = aSlope + (A0 * k0 * c0 * travel + A1 * k1 * c1 * d1 * 0.32) * 0.72;
-      if (rd > 0.4 && uRipple.z > 0.001) {
-        float cs = cos(rd * 2.1 - uWbTime * 2.2) * 2.1 * uRipple.z * aten;
-        vec2 gR = vec2(cs * (p.x - uRipple.x), cs * (p.z - uRipple.y)) / rd;
-        float gL = length(gR);
-        if (gL > 0.2) gR *= 0.2 / gL;
-        vGrad += gR;
-      }
       vec4 world = modelMatrix * vec4(p, 1.0);
       vWorld = world.xyz;
       gl_Position = projectionMatrix * viewMatrix * world;
@@ -106,7 +101,8 @@ try { WaterBodies = (() => {
     varying vec2 vFlow;
     varying vec3 vTint;
     varying vec3 vWorld;
-    varying vec2 vGrad;
+    varying vec2 vSlope;
+    varying vec2 vXZ;
     varying float vEta;
     varying vec4 vOpt;
     uniform vec3 uSunDir;
@@ -119,6 +115,7 @@ try { WaterBodies = (() => {
     uniform vec3 uFogColor;
     uniform vec3 uCameraPos;
     uniform float uWbTime;
+    uniform vec2 uWind;
     uniform sampler2D uScene;
     uniform sampler2D uDepth;
     uniform vec4 uRipple;
@@ -152,8 +149,42 @@ try { WaterBodies = (() => {
       float lado = 1.0 - clamp(vd.y, 0.0, 1.0);
       return uLampCor * alcance * lamp.w * (ndl * 0.05 * (1.0 - lado) + spec * (0.45 + lado * 1.7));
     }
+    vec2 wbGrad() {
+      float river = clamp(length(vFlow) * 3.0, 0.0, 1.0);
+      float wsp = length(uWind);
+      vec2 wind = wsp > 0.15 ? uWind / wsp : vec2(0.86, -0.37);
+      vec2 flow = length(vFlow) > 0.04 ? normalize(vFlow) : wind;
+      vec2 travel = normalize(mix(wind, flow, river));
+      vec2 side = vec2(-travel.y, travel.x);
+      vec2 d1 = normalize(mix(normalize(travel * 0.86 + side * 0.5), travel, river * 0.72));
+      float gust = clamp(wsp / 5.5, 0.4, 1.25);
+      float pace = mix(0.9, 1.35, clamp(wsp / 9.0, 0.0, 1.0));
+      float wave = max(vOpt.x, 0.05);
+      float kS = max(vOpt.y, 0.4);
+      float ampK = mix(1.0, 0.38, river) * gust * wave;
+      float k0 = 1.12 * kS;
+      float k1 = 2.05 * kS;
+      float A0 = 0.09 * ampK;
+      float A1 = 0.048 * ampK;
+      float w0 = sqrt(9.81 * k0) * pace;
+      float w1 = sqrt(9.81 * k1) * pace;
+      float ph0 = k0 * dot(travel, vXZ) - w0 * uWbTime;
+      float ph1 = k1 * dot(d1, vXZ) - w1 * uWbTime;
+      vec2 g = vSlope + (A0 * k0 * cos(ph0) * travel + A1 * k1 * cos(ph1) * d1 * 0.32) * 0.72;
+      float rd = length(vXZ - uRipple.xy);
+      if (rd > 0.4 && uRipple.z > 0.001) {
+        float aten = smoothstep(0.45, 1.05, rd) * (1.0 - smoothstep(2.6, max(uRipple.w, 1.2), rd));
+        float cs = cos(rd * 2.1 - uWbTime * 2.2) * 2.1 * uRipple.z * aten;
+        vec2 gR = vec2(cs * (vXZ.x - uRipple.x), cs * (vXZ.y - uRipple.y)) / rd;
+        float gL = length(gR);
+        if (gL > 0.2) gR *= 0.2 / gL;
+        g += gR;
+      }
+      return g;
+    }
     void main() {
-      vec3 n = normalize(vec3(-vGrad.x, 1.0, -vGrad.y));
+      vec2 grad = wbGrad();
+      vec3 n = normalize(vec3(-grad.x, 1.0, -grad.y));
       if (vDepth < 0.012) discard;
       vec3 viewDir = normalize(uCameraPos - vWorld);
       float ndv = clamp(dot(n, viewDir), 0.0, 1.0);
@@ -182,7 +213,7 @@ try { WaterBodies = (() => {
           if (sz > 0.998) { uvr = clamp(uv, vec2(0.002), vec2(0.998)); sz = texture2D(uDepth, uvr).r; }
           if (sz > 0.0015 && sz < 0.998) {
             float sceneView = wbViewZ(sz);
-            float waterView = wbViewZ(gl_FragCoord.z);
+            float waterView = (viewMatrix * vec4(vWorld, 1.0)).z;
             float optical = max(waterView - sceneView, 0.0);
             if (optical > 0.04) thick = min(optical, geoThick * 1.35 + 0.2);
           }
@@ -215,7 +246,7 @@ try { WaterBodies = (() => {
       vec3 cauLight = uLinear > 0.5 ? vec3(1.12, 0.9, 0.48) : vec3(0.95, 0.78, 0.5);
       col += cauLight * cau * cauMask * 0.34;
       float mirrored = clamp(1.0 - uv.y, 0.02, 0.98);
-      vec2 skyUv = clamp(vec2(uv.x + vGrad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
+      vec2 skyUv = clamp(vec2(uv.x + grad.x * 0.12, mirrored), vec2(0.02), vec2(0.98));
       vec3 reflected = uGrab > 0.5 ? texture2D(uScene, skyUv).rgb : vec3(0.42, 0.4, 0.36);
       float peak = max(reflected.r, max(reflected.g, reflected.b));
       float comp = 1.0 / (1.0 + peak);
@@ -223,7 +254,7 @@ try { WaterBodies = (() => {
       reflected *= mix(1.0, mix(5.5, 1.0, smoothstep(0.45, 1.6, peak)), 1.0 - sunUp);
       float rx = sin(vWorld.x * 2.6 + uWbTime * 0.9) * 0.32;
       float rz = sin(vWorld.z * 2.2 - uWbTime * 0.75 + vWorld.x * 0.2) * 0.32;
-      vec3 nWet = normalize(vec3(-vGrad.x - rx, 1.0, -vGrad.y - rz));
+      vec3 nWet = normalize(vec3(-grad.x - rx, 1.0, -grad.y - rz));
       float ndh = max(dot(reflect(-L, nWet), viewDir), 0.0);
       vec3 sunC = uLinear > 0.5 ? vec3(0.7, 0.56, 0.34) : vec3(0.85, 0.7, 0.45);
       float espelho = smoothstep(0.28, 0.7, gaze) * (1.0 - sunUp);
@@ -278,7 +309,7 @@ try { WaterBodies = (() => {
     vertexShader: vert,
     fragmentShader: frag,
     transparent: false,
-    depthWrite: true,
+    depthWrite: false,
     depthTest: true,
     side: THREE.DoubleSide,
     fog: false,
@@ -672,12 +703,20 @@ try { WaterBodies = (() => {
     if (along < 0.4 || along > 20 || lateral > 9) return null;
     return p;
   }
+  // Resto de quina à esquerda da câmera da junção. Só a célula que ainda toca a água.
+  function beiraEsq(x, z) {
+    const lx = -0.412, lz = 0.911;
+    const dx = x - 86.43, dz = z - 2039.36;
+    const along = dx * lx + dz * lz;
+    const side = Math.abs(dx * lz - dz * lx);
+    return along > 0.2 && along < 14 && side < 9;
+  }
   function noCorpo(x, z, body) {
     if (excluido(x, z, body)) return false;
     const lago = lagoDoRio(body);
     if (dentro(x, z, body) && !(lago && dentro(x, z, lago))) return true;
     if (body.center && body.kind !== 'river') {
-      const c = cunhaBoca(x, z);
+      const c = cunhaBoca(x, z) || (beiraEsq(x, z) ? parBoca() : null);
       if (c && Hq(x, z) < c.yA - 0.045) return true;
     }
     return false;
@@ -751,7 +790,7 @@ try { WaterBodies = (() => {
   }
   function malharRio(body, banda, bucket) {
     const mul = banda <= 0 ? 1 : banda === 1 ? 2.4 : 4.6;
-    const step = 0.36 * mul;
+    const step = (banda <= 0 ? 0.18 : 0.36) * mul;
     const half = body.halfW || 6;
     const eixo = eixoRio(body, step);
     const cols = Math.max(2, Math.round((half * 2) / step));
@@ -1211,10 +1250,37 @@ try { WaterBodies = (() => {
       if (h <= yA - 0.06 || h > yA + 1.8) continue;
       if (distSpline(x, z, rio.spline).d < (rio.halfW || 6) * 0.35) continue;
       if (!baseHG.has(i)) baseHG.set(i, h);
-      HG[i] = yA - 0.22;
+      const fundo = yA - 1.35;
+      if (h > fundo) HG[i] = fundo;
       if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
       if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
       n++;
+    }
+    const camx = 86.43, camz = 2039.36;
+    const ixL0 = Math.round((camx - 14 - X0) / CS), ixL1 = Math.round((camx + 6 - X0) / CS);
+    const izL0 = Math.round((camz - 6 - Z0) / CS), izL1 = Math.round((camz + 14 - Z0) / CS);
+    for (let pass = 0; pass < 2; pass++) {
+      for (let iz = izL0; iz <= izL1; iz++) for (let ix = ixL0; ix <= ixL1; ix++) {
+        if (ix < 2 || iz < 2 || ix >= NX - 1 || iz >= NZ - 1) continue;
+        const x = X0 + ix * CS, z = Z0 + iz * CS;
+        if (!beiraEsq(x, z)) continue;
+        const i = iz * W1 + ix;
+        const h = HG[i];
+        if (h <= yA - 0.06 || h > yA + 2.0) continue;
+        if (distSpline(x, z, rio.spline).d < (rio.halfW || 6) * 0.35) continue;
+        let toca = false;
+        for (let nz = -1; nz <= 1 && !toca; nz++) for (let nx = -1; nx <= 1; nx++) {
+          if (!nx && !nz) continue;
+          if (HG[i + nz * W1 + nx] < yA - 0.08) toca = true;
+        }
+        if (!toca) continue;
+        if (!baseHG.has(i)) baseHG.set(i, h);
+        const fundoE = yA - 1.35;
+        if (h > fundoE) HG[i] = fundoE;
+        if (ix < ix0) ix0 = ix; if (ix > ix1) ix1 = ix;
+        if (iz < iz0) iz0 = iz; if (iz > iz1) iz1 = iz;
+        n++;
+      }
     }
     return n ? { ix0, ix1, iz0, iz1 } : null;
   }
@@ -1312,7 +1378,7 @@ try { WaterBodies = (() => {
       if (excluido(x, z, b)) continue;
       const yAgua = cota(x, z, b);
       if (Hq(x, z) >= yAgua - 0.05) continue;
-      const cobre = dentro(x, z, b) || (b.center && b.kind !== 'river' && cunhaBoca(x, z));
+      const cobre = dentro(x, z, b) || (b.center && b.kind !== 'river' && (cunhaBoca(x, z) || beiraEsq(x, z)));
       if (!cobre) continue;
       if (!best || yAgua > bestY) { best = b; bestY = yAgua; }
     }
